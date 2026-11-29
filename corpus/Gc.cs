@@ -333,6 +333,7 @@ namespace Corpus
             // WORM gate (gap 4): refuse LOUD before touching anything; an
             // empty (metadata-only) plan passes through untouched.
             Hardening.ThrowIfWormBlocked(_wormMode, plan, _log);
+            var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
             // Crash-safe order: manifests + layouts first, then index rows,
             // then pack files. A crash between steps only orphans pack
             // bytes — never a live chunk. Single-writer assumption: no
@@ -353,6 +354,8 @@ namespace Corpus
                 // indexed); absent when the pack predates ECC or ECC is off.
                 File.Delete(PackEcc.SidecarPath(path));
             }
+            CorpusEventSource.Log.GcReclaimed(plan.DeadBytes);
+            if (sw != null) CorpusEventSource.Log.GcCompleted(sw.Elapsed.TotalMilliseconds);
             _log.Info($"gc: dropped {plan.DropManifests.Count} snapshots, {plan.DeadChunks} chunks, {plan.DeadBytes} bytes, {plan.DropPacks.Count} packs");
         }
     }

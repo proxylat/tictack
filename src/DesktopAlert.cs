@@ -292,7 +292,7 @@ namespace TicTack
                 var readTask = Task.Run(() => Console.ReadLine());
                 var waitMs = _timeoutSeconds > 0 ? _timeoutSeconds * 1000 : System.Threading.Timeout.Infinite;
                 if (!readTask.Wait(waitMs)) return defaultOnTimeout;
-                var ans = (readTask.Result ?? string.Empty).Trim().ToLowerInvariant();
+                var ans = (readTask.GetAwaiter().GetResult() ?? string.Empty).Trim().ToLowerInvariant();
                 return ans == "y" || ans == "yes" || ans == "c" || ans == "continue";
             }
             catch { return defaultOnTimeout; }

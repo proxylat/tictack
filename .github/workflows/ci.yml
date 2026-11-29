@@ -40,9 +40,9 @@ jobs:
         run: |
           # Windows-gated tests early-return on Linux and would report false
           # passes; exclude them on ubuntu so they report skipped instead.
-          # (On windows-latest the full suite runs, including Category=Windows.)
-          FILTER=""
-          if [ "$RUNNER_OS" = "Linux" ]; then FILTER="--filter Category!=Windows"; fi
+          # Perf tests run in the dedicated perf-gate job.
+          FILTER="--filter Category!=Perf"
+          if [ "$RUNNER_OS" = "Linux" ]; then FILTER="--filter Category!=Windows&Category!=Perf"; fi
           # shellcheck disable=SC2086
           dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore $FILTER --settings tests/coverlet.runsettings --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
       - name: Analyze hang dumps
@@ -91,7 +91,31 @@ jobs:
       - name: Build application
         run: dotnet build corpus/Corpus.csproj --configuration Release --no-restore
       - name: Run tests
-        run: dotnet test corpus/tests/Corpus.Tests.csproj --configuration Release --no-restore
+        run: dotnet test corpus/tests/Corpus.Tests.csproj --configuration Release --no-restore --filter "Category!=Perf" --logger "trx;LogFileName=corpus-results.trx" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
+      - name: Analyze hang dumps
+        if: failure() && matrix.os == 'ubuntu-latest'
+        run: |
+          shopt -s nullglob globstar
+          dumps=(corpus/tests/TestResults/**/*.dmp)
+          if [ ${#dumps[@]} -eq 0 ]; then echo "no hang dumps"; exit 0; fi
+          if command -v dnx >/dev/null 2>&1; then
+            PSTACKS="dnx dotnet-pstacks"; DDUMP="dnx dotnet-dump"
+          else
+            dotnet tool install -g dotnet-pstacks dotnet-dump || true
+            export PATH="$PATH:$HOME/.dotnet/tools"
+            PSTACKS="dotnet-pstacks"; DDUMP="dotnet-dump"
+          fi
+          for d in "${dumps[@]}"; do
+            $PSTACKS "$d" > "${d%.dmp}.pstacks.txt" 2>&1 || true
+            $DDUMP analyze "$d" -c threads -c syncblk -c 'clrstack -all' -c exit > "${d%.dmp}.sos.txt" 2>&1 || true
+          done
+      - name: Upload corpus test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: corpus-results-${{ matrix.os }}
+          path: corpus/tests/TestResults/
+          if-no-files-found: ignore
 
   static:
     runs-on: ubuntu-latest
@@ -103,12 +127,49 @@ jobs:
           # Pinned: a new rule release must not turn the gate red on its own.
           pipx install 'semgrep==1.177.0'
           semgrep --config r/csharp --metrics off --json -o semgrep.json src corpus
+      - name: ast-grep banked rules
+        run: |
+          npm install -g @ast-grep/cli@0.45.0
+          ast-grep scan
       - name: Upload semgrep results
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: static-results
           path: semgrep.json
+          if-no-files-found: ignore
+
+  perf-gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Run public perf & telemetry harness (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: bash perf/run-perf.sh --mode ci
+      - name: Run public perf & telemetry harness (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: pwsh -File perf/run-perf.ps1 -Mode ci
+      - name: Publish Step Summary
+        if: always()
+        shell: bash
+        run: |
+          sum=$(ls -1t perf-out/*/SUMMARY.md 2>/dev/null | head -1 || true)
+          if [ -n "$sum" ]; then cat "$sum" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload perf artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-summary-${{ matrix.os }}
+          path: perf-out/
           if-no-files-found: ignore
 
   native-windows:
@@ -160,7 +221,7 @@ jobs:
     # Tag push (v*) after green gates: AOT exe + version-stamped .iss
     # installer, attached to the GitHub Release automatically.
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [test, corpus, native-windows]
+    needs: [test, corpus, static, native-windows, perf-gate]
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -199,7 +260,7 @@ jobs:
     # binary cannot create VSS snapshots (ComWrappers NotSupportedException).
     # Revisit only with a ComWrappers IVssBackupComponents implementation.
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [test, corpus, native-windows]
+    needs: [test, corpus, static, native-windows, perf-gate]
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:

@@ -10,6 +10,8 @@
 
 **One-way file synchronization, system image backup, and third-party automations.**
 
+Written in C#/.NET, profiled and verified with Windows Performance Toolkit (WPT), `perf`, `valgrind`, eBPF (`bpftrace`), and `.NET` diagnostics.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512bd4.svg)](https://dotnet.microsoft.com)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-informational.svg)](https://proxylat.github.io/tictack/)

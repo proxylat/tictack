@@ -603,7 +603,14 @@ namespace Corpus
                 done += chunk.Data.Length;
                 reporter.Report(done);
                 if (!packedThisImage.Contains(item.Hex) && !_index.TryGet(item.Digest, out _))
+                {
                     PackNewFullChunk(item.Digest, item.Hex, chunk.Data, chunkBytes, window, packedThisImage, ref newChunks);
+                    CorpusEventSource.Log.ChunkWritten(chunk.Data.Length, chunk.Data.Length);
+                }
+                else
+                {
+                    CorpusEventSource.Log.ChunkDeduped(chunk.Data.Length);
+                }
             }
             window.Drain();
             pack.Complete();

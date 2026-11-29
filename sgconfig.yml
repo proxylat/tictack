@@ -1,0 +1,4 @@
+# ast-grep project config for TicTack + Corpus.
+# Run `ast-grep scan` from the repo root (also gated in CI `static` job).
+ruleDirs:
+  - rules

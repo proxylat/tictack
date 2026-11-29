@@ -33,21 +33,24 @@ namespace Corpus
             if (percent == 0)
                 return new DeepVerifySummary(0, 0, manifest.Chunks.Count);
 
-            var selected = SelectCandidates(manifest.Chunks, percent, manifest.Generation);
-            if (selected.Count == 0)
+            var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
+            try
             {
-                log.Info($"deep-verify snapshot {manifest.Generation}: no stored chunks to check");
-                return new DeepVerifySummary(0, 0, manifest.Chunks.Count);
-            }
+                var selected = SelectCandidates(manifest.Chunks, percent, manifest.Generation);
+                if (selected.Count == 0)
+                {
+                    log.Info($"deep-verify snapshot {manifest.Generation}: no stored chunks to check");
+                    return new DeepVerifySummary(0, 0, manifest.Chunks.Count);
+                }
 
-            var packsDir = Path.Combine(storeRoot, "packs");
-            var landingDir = Path.Combine(storeRoot, "landing");
-            var keyPath = Path.Combine(storeRoot, "id.key");
-            if (!File.Exists(keyPath))
-                throw new InvalidDataException($"store {storeRoot} has no id.key");
-            var key = File.ReadAllBytes(keyPath);
+                var packsDir = Path.Combine(storeRoot, "packs");
+                var landingDir = Path.Combine(storeRoot, "landing");
+                var keyPath = Path.Combine(storeRoot, "id.key");
+                if (!File.Exists(keyPath))
+                    throw new InvalidDataException($"store {storeRoot} has no id.key");
+                var key = File.ReadAllBytes(keyPath);
 
-            var failed = 0;
+                var failed = 0;
             using var index = new ChunkIndex(dbPath);
             DeltaChunkReader? deltaReader = deltaCodec != null ? new DeltaChunkReader(index, packsDir, landingDir, key, deltaCodec) : null;
             foreach (var ci in selected)
@@ -62,6 +65,11 @@ namespace Corpus
             else
                 log.Info($"deep-verify snapshot {manifest.Generation}: {selected.Count}/{manifest.Chunks.Count} chunks OK");
             return new DeepVerifySummary(selected.Count, failed, manifest.Chunks.Count);
+            }
+            finally
+            {
+                if (sw != null) CorpusEventSource.Log.VerifyCompleted(sw.Elapsed.TotalMilliseconds);
+            }
         }
 
         // Deterministic per generation (stable arithmetic seed, never

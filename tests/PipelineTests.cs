@@ -645,4 +645,137 @@ public class PipelineTests : IDisposable
         Assert.DoesNotContain(_log.Messages, m => m.StartsWith("ERR:Delete guard"));
     }
 
+    [Fact]
+    public async Task InitialSync_PerBatchDirSync_CopiesAndUpsertsState()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tictack-batch-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(dir, "src");
+        var dst = Path.Combine(dir, "dst");
+        Directory.CreateDirectory(src);
+        try
+        {
+            var buf = new byte[512];
+            for (int i = 0; i < 50; i++)
+                File.WriteAllBytes(Path.Combine(src, $"file{i:D5}.txt"), buf);
+            var cfg = new SourceConfig { Path = src, Destination = dst, DebounceSeconds = 0.05, Sync = new SyncConfig { Verification = "size", DirSync = "per-batch" } };
+            var statePath = Path.Combine(dir, "state.db");
+            using (var db = new StateDb(statePath))
+            using (var pipeline = new SyncPipeline(cfg, new EventMonitor(), new DateSizeComparer(),
+                new CopyAction(new FileAccessor()), new RenameAction(), new ExponentialBackoffRetry(1, 0, 1),
+                new SizeValidator(), new NoVersioning(), new MirrorDeletion(), new RecordingLogger(), db))
+            {
+                Assert.True(await pipeline.RunOnceAsync());
+            }
+            for (int i = 0; i < 50; i++)
+                Assert.True(File.Exists(Path.Combine(dst, $"file{i:D5}.txt")));
+            using (var db = new StateDb(statePath))
+            {
+                var s = await db.GetFullStateAsync("file00000.txt");
+                Assert.True(s.HasValue);
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task InitialSync_LogsProgressAndSummaryCounts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tictack-prog-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(dir, "src");
+        var dst = Path.Combine(dir, "dst");
+        Directory.CreateDirectory(src);
+        try
+        {
+            var buf = new byte[64];
+            for (int i = 0; i < 1000; i++)
+                File.WriteAllBytes(Path.Combine(src, $"file{i:D5}.txt"), buf);
+            var log = new RecordingLogger();
+            var cfg = new SourceConfig { Path = src, Destination = dst, DebounceSeconds = 0.05, Sync = new SyncConfig { Verification = "size" } };
+            using var pipeline = new SyncPipeline(cfg, new EventMonitor(), new DateSizeComparer(),
+                new CopyAction(new FileAccessor()), new RenameAction(), new ExponentialBackoffRetry(1, 0, 1),
+                new SizeValidator(), new NoVersioning(), new MirrorDeletion(), log);
+            Assert.True(await pipeline.RunOnceAsync());
+            Assert.Contains(log.Messages, m => m.StartsWith("DBG:") && m.Contains("Initial sync progress: 1000 scanned"));
+            Assert.Contains(log.Messages, m => m.Contains("Sync complete") && m.Contains("(1000 scanned, 1000 copied"));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task Watcher_SingleChange_CopiesExactlyOnce()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tictack-once-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(dir, "src");
+        var dst = Path.Combine(dir, "dst");
+        Directory.CreateDirectory(src);
+        try
+        {
+            var buf = new byte[512];
+            for (int i = 0; i < 5; i++)
+                File.WriteAllBytes(Path.Combine(src, $"file{i:D5}.txt"), buf);
+            var monitor = new EventMonitor();
+            var copy = new RecordingAction(new CopyAction(new FileAccessor()));
+            var log = new RecordingLogger();
+            var cfg = new SourceConfig { Path = src, Destination = dst, DebounceSeconds = 0.05, Sync = new SyncConfig { Verification = "size" } };
+            using var pipeline = new SyncPipeline(cfg, monitor, new DateSizeComparer(), copy, new RenameAction(),
+                new ExponentialBackoffRetry(1, 0, 1), new SizeValidator(), new NoVersioning(), new MirrorDeletion(), log);
+
+            pipeline.Start();
+            WaitFor(() => copy.Calls.Count >= 5 && log.Messages.Any(m => m.Contains("Sync complete")), "initial sync complete");
+            var before = copy.Calls.Count;
+
+            var target = Path.Combine(src, "file00002.txt");
+            File.WriteAllText(target, "changed");
+            monitor.Fire(ChangeType.Modified, target);
+            WaitFor(() => copy.Calls.Count > before, "the changed file");
+
+            var settled = copy.Calls.Count;
+            var stable = 0;
+            for (int i = 0; i < 30 && stable < 3; i++)
+            {
+                await Task.Delay(200);
+                if (copy.Calls.Count != settled) { settled = copy.Calls.Count; stable = 0; }
+                else stable++;
+            }
+            Assert.Equal(3, stable);
+            Assert.Equal(before + 1, settled);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task SizeFilter_SkipsOversizedFiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tictack-szf-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(dir, "src");
+        var dst = Path.Combine(dir, "dst");
+        Directory.CreateDirectory(src);
+        try
+        {
+            var smallBuf = new byte[10 * 1024];
+            var bigBuf = new byte[2 * 1024 * 1024];
+            for (int i = 0; i < 3; i++)
+            {
+                File.WriteAllBytes(Path.Combine(src, $"file{i:D5}.small"), smallBuf);
+                File.WriteAllBytes(Path.Combine(src, $"file{i:D5}.big"), bigBuf);
+            }
+            var copy = new RecordingAction(new CopyAction(new FileAccessor()));
+            var cfg = new SourceConfig
+            {
+                Path = src, Destination = dst, DebounceSeconds = 0.05,
+                Filter = new FilterConfig { MaxFileSizeMb = "1" },
+                Sync = new SyncConfig { Verification = "size" }
+            };
+            using var pipeline = new SyncPipeline(cfg, new EventMonitor(), new DateSizeComparer(), copy, new RenameAction(),
+                new ExponentialBackoffRetry(1, 0, 1), new SizeValidator(), new NoVersioning(), new MirrorDeletion(), new RecordingLogger());
+
+            Assert.True(await pipeline.RunOnceAsync());
+            Assert.Equal(3, copy.Calls.Count);
+            var copied = Directory.GetFiles(dst).Select(Path.GetFileName).ToList();
+            Assert.Equal(3, copied.Count(f => f!.EndsWith(".small", StringComparison.Ordinal)));
+            Assert.DoesNotContain(copied, f => f!.EndsWith(".big", StringComparison.Ordinal));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
 }

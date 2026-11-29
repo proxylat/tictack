@@ -61,6 +61,7 @@ namespace TicTack
             if (!_directoryExists(_config.Path)) return;
             try
             {
+                var sw = TicTackEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
                 var shard = _verifyStore.GetCounter(ShardKey) % ShardCount;
                 if (shard < 0) shard += ShardCount;
                 var verified = 0;
@@ -85,6 +86,7 @@ namespace TicTack
                     _log.Debug("Scrub [" + _config.Path + "]: shard " + shard + "/" + ShardCount + ": " + verified + " verified, " + mismatched + " mismatched, " + skipped + " skipped");
                 else
                     _log.Debug("Scrub: shard " + shard + "/" + ShardCount + ": nothing to verify");
+                if (sw != null) TicTackEventSource.Log.ScrubCompleted(sw.Elapsed.TotalMilliseconds);
             }
             catch (Exception ex) { _log.Warn("Scrub failed [" + _config.Path + "]: " + ex.Message); }
         }

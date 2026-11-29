@@ -267,4 +267,48 @@ public sealed class MountTests : IDisposable
         BitConverter.GetBytes((uint)sealed_.Length).CopyTo(sealed_, 4);
         return sealed_;
     }
+
+    [Fact]
+    public void WebDavResolveContainedPath_AllowsValidAndBlocksTraversal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"corpus-webdav-test-{Guid.NewGuid():N}");
+        var subDir = Path.Combine(root, "sub");
+        var file = Path.Combine(subDir, "hello.txt");
+        Directory.CreateDirectory(subDir);
+        File.WriteAllText(file, "ok");
+
+        try
+        {
+            var (rootResolved, rootIsDir, rootTrav) = StreamWebDavMount.ResolveContainedPath(root, "/");
+            Assert.False(rootTrav);
+            Assert.True(rootIsDir);
+            Assert.Equal(Path.GetFullPath(root), rootResolved);
+
+            var (dirResolved, dirIsDir, dirTrav) = StreamWebDavMount.ResolveContainedPath(root, "/sub");
+            Assert.False(dirTrav);
+            Assert.True(dirIsDir);
+            Assert.Equal(Path.GetFullPath(subDir), dirResolved);
+
+            var (fileResolved, fileIsDir, fileTrav) = StreamWebDavMount.ResolveContainedPath(root, "/sub/hello.txt");
+            Assert.False(fileTrav);
+            Assert.False(fileIsDir);
+            Assert.Equal(Path.GetFullPath(file), fileResolved);
+
+            var (missResolved, missIsDir, missTrav) = StreamWebDavMount.ResolveContainedPath(root, "/sub/nope.txt");
+            Assert.False(missTrav);
+            Assert.False(missIsDir);
+            Assert.Null(missResolved);
+
+            foreach (var bad in new[] { "/../etc/passwd", "/sub/../../secret", "/sub/./hello.txt", "/sub/a\0b" })
+            {
+                var (badResolved, _, badTrav) = StreamWebDavMount.ResolveContainedPath(root, bad);
+                Assert.True(badTrav);
+                Assert.Null(badResolved);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

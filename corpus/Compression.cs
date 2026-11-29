@@ -31,6 +31,8 @@ namespace Corpus
 
         public static (byte[] Payload, byte Codec) Encode(byte[] plain, int level)
         {
+            var timed = CorpusEventSource.Log.IsEnabled();
+            var sw = timed ? System.Diagnostics.Stopwatch.StartNew() : null;
             var enc = _encoders.Value!;
             enc.Level = level;
             var bound = Compressor.GetCompressBound(plain.Length);
@@ -48,6 +50,7 @@ namespace Corpus
             finally
             {
                 ArrayPool<byte>.Shared.Return(buf);
+                if (sw != null) CorpusEventSource.Log.CompressCompleted(sw.Elapsed.TotalMilliseconds);
             }
         }
 

@@ -611,7 +611,7 @@ namespace Corpus
         private const long MaxCacheBytes = 64L * 1024 * 1024;
         // Bounded parallel-decode width, same clamp as Store.EncodeWindow.
         private static readonly int DecodeDop = Math.Clamp(Environment.ProcessorCount, 2, 16);
-        internal static int? DecodeDopOverride; // tests only: forces worker count
+        internal static int? DecodeDopOverride = null; // tests only: forces worker count
         private readonly SnapshotManifest _manifest;
         private readonly int _generation;
         private readonly string _packsDir;

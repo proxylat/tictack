@@ -29,6 +29,13 @@ namespace TicTack
         private readonly IncrementingPollingCounter _lockTimeoutsCounter;
         private readonly EventCounter _copyTime;
         private readonly EventCounter _fsyncTime;
+        private readonly EventCounter _dirWalkTime;
+        private readonly EventCounter _usnReadTime;
+        private readonly EventCounter _stateDbBatchTime;
+        private readonly EventCounter _hashTime;
+        private readonly EventCounter _versioningTime;
+        private readonly EventCounter _deletionTime;
+        private readonly EventCounter _scrubTime;
         private readonly List<DiagnosticCounter> _queueCounters = new List<DiagnosticCounter>();
         private readonly object _lock = new object();
 
@@ -75,6 +82,13 @@ namespace TicTack
                 DisplayName = "Fsync time",
                 DisplayUnits = "ms"
             };
+            _dirWalkTime = new EventCounter("dir-walk-ms", this) { DisplayName = "Directory walk", DisplayUnits = "ms" };
+            _usnReadTime = new EventCounter("usn-read-ms", this) { DisplayName = "USN journal read", DisplayUnits = "ms" };
+            _stateDbBatchTime = new EventCounter("statedb-batch-ms", this) { DisplayName = "StateDb batch", DisplayUnits = "ms" };
+            _hashTime = new EventCounter("hash-time-ms", this) { DisplayName = "Hash verify", DisplayUnits = "ms" };
+            _versioningTime = new EventCounter("versioning-ms", this) { DisplayName = "Versioning", DisplayUnits = "ms" };
+            _deletionTime = new EventCounter("deletion-ms", this) { DisplayName = "Deletion", DisplayUnits = "ms" };
+            _scrubTime = new EventCounter("scrub-ms", this) { DisplayName = "Scrub", DisplayUnits = "ms" };
         }
 
         // NOTE: every public helper below is [NonEvent]. Without it, EventSource
@@ -95,6 +109,14 @@ namespace TicTack
 
         [NonEvent]
         public void FsyncCompleted(double milliseconds) => _fsyncTime.WriteMetric((float)milliseconds);
+
+        [NonEvent] public void DirWalkCompleted(double milliseconds) => _dirWalkTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void UsnReadCompleted(double milliseconds) => _usnReadTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void StateDbBatchCompleted(double milliseconds) => _stateDbBatchTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void HashCompleted(double milliseconds) => _hashTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void VersioningCompleted(double milliseconds) => _versioningTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void DeletionCompleted(double milliseconds) => _deletionTime.WriteMetric((float)milliseconds);
+        [NonEvent] public void ScrubCompleted(double milliseconds) => _scrubTime.WriteMetric((float)milliseconds);
 
         [NonEvent]
         public void CopyFailed() => Interlocked.Increment(ref _copyErrors);
@@ -172,6 +194,13 @@ namespace TicTack
                 _lockTimeoutsCounter.Dispose();
                 _copyTime.Dispose();
                 _fsyncTime.Dispose();
+                _dirWalkTime.Dispose();
+                _usnReadTime.Dispose();
+                _stateDbBatchTime.Dispose();
+                _hashTime.Dispose();
+                _versioningTime.Dispose();
+                _deletionTime.Dispose();
+                _scrubTime.Dispose();
                 lock (_lock)
                 {
                     foreach (var c in _queueCounters) c.Dispose();

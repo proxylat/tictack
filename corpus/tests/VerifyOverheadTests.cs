@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace Corpus;
 
@@ -6,6 +7,7 @@ namespace Corpus;
 // Volume: 8 MiB, chunkMib 1 → 8 chunks, pattern [zeros|text|random|mixed] x2
 // (same seeds/shapes as EndToEndTests + CompressionCurveTests, Linux-safe).
 // Asserts correctness only (Verify true); timings are output, not asserted.
+[Trait("Category", "Perf")]
 public sealed class VerifyOverheadTests : IDisposable
 {
     private const int Mib = 1024 * 1024;
@@ -75,5 +77,7 @@ public sealed class VerifyOverheadTests : IDisposable
         var overhead = captureMs > 0 ? 100.0 * verifyMs / captureMs : 0;
         _output.WriteLine($"volume_bytes={manifest.VolumeLength} chunks={manifest.Chunks.Count} chunk_mib=1 zstd=3");
         _output.WriteLine($"capture_ms={captureMs:F1} verify_ms={verifyMs:F1} overhead_pct={overhead:F1}");
+        _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"[PERF_METRIC] {{\"suite\":\"corpus-unit-perf\",\"name\":\"verify_overhead_pct\",\"unit\":\"pct\",\"value\":{overhead:F2}}}"));
     }
 }

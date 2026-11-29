@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace Corpus;
 
@@ -9,6 +10,7 @@ namespace Corpus;
 //   mixed  = half text + half Random(43) (typical block)
 //   random = Random(42) full (encrypted/compressed guest data, incompressible)
 // Asserts correctness only (round-trip + no-growth); timings are output, not asserted.
+[Trait("Category", "Perf")]
 public sealed class CompressionCurveTests
 {
     private const int Mib = 1024 * 1024;
@@ -58,6 +60,13 @@ public sealed class CompressionCurveTests
                 Assert.True(payload.Length <= plain.Length, $"{name} L{level} grew: {payload.Length} > {plain.Length}");
                 var ratio = 100.0 * payload.Length / plain.Length;
                 _output.WriteLine($"{level},{name},{plain.Length},{payload.Length},{ratio:F2},{encodeMs:F1},{sw.Elapsed.TotalMilliseconds:F1},{codec}");
+                if (level == 3 && (name == "text" || name == "mixed"))
+                {
+                    _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"[PERF_METRIC] {{\"suite\":\"corpus-unit-perf\",\"name\":\"zstd_l3_{name}_ratio_pct\",\"unit\":\"pct\",\"value\":{ratio:F2}}}"));
+                    _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"[PERF_METRIC] {{\"suite\":\"corpus-unit-perf\",\"name\":\"zstd_l3_{name}_encode_ms\",\"unit\":\"ms\",\"value\":{encodeMs:F2}}}"));
+                }
             }
         }
     }

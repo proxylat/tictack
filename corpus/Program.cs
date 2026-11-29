@@ -1262,7 +1262,7 @@ namespace Corpus
             log.Info("snapshot " + gen + " mounted at " + mount.MountPath + " (Ctrl+C to unmount)");
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-            try { Task.Delay(Timeout.Infinite, cts.Token).Wait(); } catch (AggregateException) { }
+            cts.Token.WaitHandle.WaitOne();
             return 0;
         }
 
