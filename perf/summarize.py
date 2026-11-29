@@ -251,19 +251,111 @@ def parse_perf_stat_csv(path):
     return out
 
 
+def _wpa_float(val):
+    if not val:
+        return 0.0
+    try:
+        return float(str(val).replace(",", "").strip())
+    except ValueError:
+        return 0.0
+
+
+def _wpa_proc(raw):
+    s = (raw or "").strip()
+    if " (" in s:
+        s = s.split(" (", 1)[0].strip()
+    return s
+
+
 def parse_wpa_csvs(wpa_dir):
-    """Summarize exported WPA CSVs (if present in Lab mode)."""
+    """Extract per-process metrics and top CPU hotspots from exported WPA CSVs."""
+    import csv as _csv
     d = Path(wpa_dir)
     if not d.is_dir():
         return {}
-    summary = {"tables": []}
+    summary = {"tables": [], "processes": {}, "cpu_hotspots": []}
+    procs = {}
+
+    def get_p(name):
+        p = _wpa_proc(name)
+        if not p:
+            return None
+        return procs.setdefault(p, {
+            "cpu_ms": 0.0, "wait_ms": 0.0,
+            "file_ops": 0, "file_mb": 0.0,
+            "disk_ops": 0, "disk_mb": 0.0,
+            "hard_faults": 0, "handles": 0,
+            "commit_mb": 0.0, "valloc_mb": 0.0, "refset_mb": 0.0,
+        })
+
+    hotspots = {}
     for f in sorted(list(d.glob("*.csv")) + list(d.glob("*.csv.redacted"))):
+        name_l = f.name.lower()
+        rows_n = 0
         try:
-            with open(f, encoding="utf-8-sig", newline="") as fp:
-                rows = sum(1 for _ in fp) - 1
-            summary["tables"].append({"file": f.name, "rows": max(0, rows)})
+            with open(f, encoding="utf-8-sig", errors="replace", newline="") as fp:
+                reader = _csv.DictReader(fp)
+                for row in reader:
+                    rows_n += 1
+                    if "cpu_usage_(precise)" in name_l:
+                        st = get_p(row.get("New Process"))
+                        if st:
+                            st["cpu_ms"] += _wpa_float(row.get("CPU Usage (in view) (ms)"))
+                            # Waits column header may have encoding variance on µs
+                            w_key = next((k for k in row if k and k.startswith("Waits (")), None)
+                            if w_key:
+                                st["wait_ms"] += _wpa_float(row.get(w_key)) / 1000.0
+                    elif "cpu_usage_(sampled)" in name_l:
+                        p = _wpa_proc(row.get("Process"))
+                        stack = (row.get("Stack") or "").strip()
+                        w_ms = _wpa_float(row.get("Weight (in view) (ms)"))
+                        if p and stack and stack != "n/a" and w_ms > 0:
+                            leaf = stack.rsplit("/", 1)[-1].strip()
+                            if len(leaf) > 64:
+                                leaf = leaf[:61] + "..."
+                            hotspots[(p, leaf)] = hotspots.get((p, leaf), 0.0) + w_ms
+                    elif "file_i_o" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["file_ops"] += int(_wpa_float(row.get("Count")) or 1)
+                            st["file_mb"] += _wpa_float(row.get("Size (B)")) / 1048576.0
+                    elif "disk_usage" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["disk_ops"] += int(_wpa_float(row.get("Count")) or 1)
+                            st["disk_mb"] += _wpa_float(row.get("Size (B)")) / 1048576.0
+                    elif "hard_faults" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["hard_faults"] += int(_wpa_float(row.get("Count")) or 1)
+                    elif "handles_outstanding" in name_l:
+                        st = get_p(row.get("Creating Process"))
+                        if st:
+                            st["handles"] += int(_wpa_float(row.get("Count")) or 1)
+                    elif "total_commit" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["commit_mb"] += _wpa_float(row.get("Size (MB)"))
+                    elif "virtual_allocations" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["valloc_mb"] += _wpa_float(row.get("Committed Actual (B)")) / 1048576.0
+                    elif "reference_set" in name_l:
+                        st = get_p(row.get("Process"))
+                        if st:
+                            st["refset_mb"] += _wpa_float(row.get("Impact Size (Process View) (MB)"))
+            summary["tables"].append({"file": f.name, "rows": rows_n})
         except OSError:
             pass
+
+    for p, st in procs.items():
+        summary["processes"][p] = {
+            k: (round(v, 1) if isinstance(v, float) else v) for k, v in st.items()
+        }
+    summary["cpu_hotspots"] = [
+        {"process": p, "frame": fr, "weight_ms": round(w, 1)}
+        for (p, fr), w in sorted(hotspots.items(), key=lambda kv: kv[1], reverse=True)[:8]
+    ]
     return summary
 
 
@@ -592,12 +684,35 @@ def build_summary(run_dir):
             pmu_rows,
             {0, 1, 2, 3, 4, 5},
         ))
-    if wpa.get("tables"):
+    if wpa.get("processes"):
+        wpa_p_rows = []
+        for pname, st in sorted(wpa["processes"].items()):
+            wpa_p_rows.append([
+                fmt_num(st["cpu_ms"], 1),
+                fmt_num(st["wait_ms"], 1),
+                fmt_int(st["file_ops"]),
+                fmt_num(st["file_mb"], 1),
+                fmt_int(st["disk_ops"]),
+                fmt_num(st["disk_mb"], 1),
+                fmt_int(st["hard_faults"]),
+                fmt_int(st["handles"]),
+                fmt_num(st["commit_mb"], 1),
+                fmt_num(st["valloc_mb"], 1),
+                fmt_num(st["refset_mb"], 1),
+                pname,
+            ])
         tables.append((
-            "WPA Exported Tables (wpa_csv_sum)",
-            ["CSV File", "Rows"],
-            [[t["file"], str(t["rows"])] for t in wpa["tables"]],
-            {1},
+            "WPA Process Metrics Summary (wpa_process_sum)",
+            ["CPU (ms)", "Wait (ms)", "File Ops", "File (MB)", "Disk Ops", "Disk (MB)", "HardFlt", "Handles", "Commit (MB)", "VAlloc (MB)", "RefSet (MB)", "Process"],
+            wpa_p_rows,
+            {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+        ))
+    if wpa.get("cpu_hotspots"):
+        tables.append((
+            "WPA Top CPU Sampled Hotspots (wpa_cpu_hotspots_sum)",
+            ["Weight (ms)", "Process", "Leaf Frame"],
+            [[fmt_num(h["weight_ms"], 1), h["process"], h["frame"]] for h in wpa["cpu_hotspots"]],
+            {0},
         ))
     procmon_rows = parse_procmon_csv(run_dir)
     if procmon_rows:
