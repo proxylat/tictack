@@ -108,6 +108,19 @@ namespace Corpus
 
         public static OvfExportResult ExportOva(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci")
         {
+            var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
+            try
+            {
+                return ExportOvaCore(ovaPath, vmName, volumeLength, writeContent, uefi, storageController);
+            }
+            finally
+            {
+                if (sw != null) CorpusEventSource.Log.ExportCompleted(sw.Elapsed.TotalMilliseconds);
+            }
+        }
+
+        private static OvfExportResult ExportOvaCore(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci")
+        {
             ArgumentException.ThrowIfNullOrWhiteSpace(ovaPath);
             ArgumentNullException.ThrowIfNull(writeContent);
             var fullOva = Path.GetFullPath(ovaPath);

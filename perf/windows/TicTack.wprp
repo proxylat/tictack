@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WindowsPerformanceRecorder Version="1.0" Author="TicTack" Copyright="TicTack" Company="TicTack">
+  <Profiles>
+    <EventCollector Id="EC_TicTack" Name="TicTackEventCollector">
+      <BufferSize Value="1024" />
+      <Buffers Value="32" />
+    </EventCollector>
+
+    <EventProvider Id="EP_TicTack" Name="*TicTack" Level="5" />
+    <EventProvider Id="EP_Corpus" Name="*Corpus" Level="5" />
+
+    <Profile Id="TicTackEvents.Verbose.File" Name="TicTackEvents" Description="Custom TicTack &amp; Corpus EventSource providers (Verbose, File mode)" LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <EventCollectorId Value="EC_TicTack">
+          <EventProviders>
+            <EventProviderId Value="EP_TicTack" />
+            <EventProviderId Value="EP_Corpus" />
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>

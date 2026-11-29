@@ -55,6 +55,48 @@ namespace Corpus
             return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
         }
 
+        internal static (string? FullPath, bool IsDirectory, bool IsTraversal) ResolveContainedPath(string rootPath, string rawRel)
+        {
+            if (rawRel.IndexOf('\0') >= 0)
+                return (null, false, true);
+
+            var segments = rawRel.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+            foreach (var seg in segments)
+            {
+                if (seg is "." or "..")
+                    return (null, false, true);
+            }
+
+            var cur = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+            if (segments.Length == 0)
+                return Directory.Exists(cur) ? (cur, true, false) : (null, false, false);
+
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var seg in segments)
+            {
+                if (!Directory.Exists(cur))
+                    return (null, false, false);
+
+                string? matched = null;
+                foreach (var entry in Directory.EnumerateFileSystemEntries(cur))
+                {
+                    if (string.Equals(Path.GetFileName(entry), seg, cmp))
+                    {
+                        matched = entry;
+                        break;
+                    }
+                }
+                if (matched is null)
+                    return (null, false, false);
+
+                cur = matched;
+            }
+
+            if (Directory.Exists(cur))
+                return (cur, true, false);
+            return File.Exists(cur) ? (cur, false, false) : (null, false, false);
+        }
+
         private async Task ServeAsync(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
@@ -62,12 +104,9 @@ namespace Corpus
                 try
                 {
                     var ctx = await _listener.GetContextAsync().ConfigureAwait(false);
-                    var rel = Uri.UnescapeDataString(ctx.Request.Url?.AbsolutePath ?? "/").TrimStart('/');
-                    var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_backing.MountPath));
-                    var rootWithSep = root + Path.DirectorySeparatorChar;
-                    var full = string.IsNullOrEmpty(rel) ? root : Path.GetFullPath(Path.Combine(root, rel));
-                    var inRoot = string.Equals(full, root, StringComparison.Ordinal) || full.StartsWith(rootWithSep, StringComparison.Ordinal);
-                    if (!inRoot || rel.Contains("..", StringComparison.Ordinal) || rel.IndexOf('\0') >= 0)
+                    var rel = Uri.UnescapeDataString(ctx.Request.Url?.AbsolutePath ?? "/");
+                    var (full, isDir, isTraversal) = ResolveContainedPath(_backing.MountPath, rel);
+                    if (isTraversal)
                     {
                         ctx.Response.StatusCode = 403;
                     }
@@ -77,7 +116,11 @@ namespace Corpus
                         ctx.Response.AddHeader("Allow", "OPTIONS, GET, HEAD, PROPFIND");
                         ctx.Response.StatusCode = 200;
                     }
-                    else if (File.Exists(full))
+                    else if (full is null)
+                    {
+                        ctx.Response.StatusCode = 404;
+                    }
+                    else if (!isDir)
                     {
                         var bytes = await File.ReadAllBytesAsync(full, ct).ConfigureAwait(false);
                         ctx.Response.ContentLength64 = bytes.Length;
@@ -86,7 +129,7 @@ namespace Corpus
                     }
                     else
                     {
-                        ctx.Response.StatusCode = Directory.Exists(full) ? 200 : 404;
+                        ctx.Response.StatusCode = 200;
                     }
                     ctx.Response.Close();
                 }

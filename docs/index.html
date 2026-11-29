@@ -1132,34 +1132,34 @@
     <p class="article-lede">Three-phase profiling harness: live triage, static analysis, and throughput benchmarks.</p>
   </header>
 
-<h2 id="diag-harness">Profiling harness (<code>diag.ps1</code> / <code>diag.sh</code>)</h2>
-    <p>A three-phase harness in <code>benchmarks/</code> wraps the <code>dotnet-*</code> diagnostic tools, static analysis, the xUnit suite, and fixtured copy benchmarks. Every run writes <code>diag-out/&lt;timestamp&gt;-perf/</code> with a <code>SUMMARY.md</code> report.</p>
+<h2 id="diag-harness">Performance &amp; quality pipeline (<code>perf/</code>)</h2>
+    <p>Written in C#/.NET, using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> profiling tools. The unified pipeline in <code>perf/</code> (documented in <code>PERF.md</code>) instruments both <strong>TicTack</strong> and <strong>Corpus</strong> with <code>dotnet-counters</code>, <code>dotnet-gcstats</code>, <code>dotnet-gcdump</code>, <code>dotnet-pstacks</code>, and <code>dotnet-dump</code>, enforces zero warnings and static/structural gates, and outputs Nsight-style tables plus commit-over-commit regression deltas.</p>
 
     <div class="code-block">
       <div class="code-bar">
         <div class="tab-list" role="tablist">
-          <button type="button" class="tab-btn active" role="tab">Windows (diag.ps1)</button>
-          <button type="button" class="tab-btn" role="tab">Linux (diag.sh)</button>
+          <button type="button" class="tab-btn active" role="tab">Linux (CI &amp; Lab)</button>
+          <button type="button" class="tab-btn" role="tab">Windows (CI &amp; Lab)</button>
         </div>
         <button type="button" class="copy-btn">Copy</button>
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="cmd">benchmarks\diag.ps1</span> [-p1] [-p2] [-p3] [-Root DIR] [-Full] [-Dump] [PID|NAME] [-Published] [SCENARIOS...]
-<span class="cmd">benchmarks\diag.ps1</span> test [-Filter EXPR] [-WindowsOnly] [-Coverage] [-Elevated] [-NoBuild]</pre>
+        <pre><span class="cmd">./perf/verify-commit.sh</span>                  # builds + tests + semgrep/ast-grep/ripwire + perf gate
+<span class="cmd">./perf/run-perf.sh</span> --mode ci             # Idle + active load + Corpus + Nsight summary + delta
+<span class="cmd">./perf/linux/capture-lab.sh</span>              # Bare-metal PMU (perf stat) + bpftrace + fio + 100k load</pre>
       </div>
 
       <div class="tab-pane">
-        <pre><span class="cmd">benchmarks/diag.sh</span> [-p1] [-p2] [-p3] [--full] [--dump] [--io] [--kuni] [--published] [PID|NAME] [SCENARIOS...]
-<span class="cmd">benchmarks/diag.sh</span> test [--filter EXPR]</pre>
+        <pre><span class="cmd">pwsh -File perf\run-perf.ps1</span> -Mode ci
+<span class="cmd">pwsh -File perf\windows\capture-lab.ps1</span> -WithBattleTest -WithProcmon</pre>
       </div>
     </div>
 
-<h2 id="diag-phases">Three-phase workflow</h2>
+<h2 id="diag-phases">Pipeline stages</h2>
     <ul>
-      <li><strong>Phase 1 (Live triage and tracing):</strong> Escalates from thread states and CPU delta to <code>dotnet-counters</code> (including in-app <code>TicTack</code> metrics: files/bytes copied, copy+fsync latency, pending events). <code>-Full</code> adds <code>dotnet-gcstats</code>, <code>dotnet-gcdump</code> diffs, <code>dotnet-trace</code> + Speedscope flame graphs, PerfView GC captures on Windows, and <code>bpftrace</code> / <code>perf</code> / unified kernel+managed tracing (<code>--io</code>, <code>--kuni</code>) on Linux.</li>
-      <li><strong>Phase 2 (Static analysis and tests):</strong> Runs <code>semgrep --config r/csharp</code>, <code>ast-grep scan</code> against banked rules in <code>rules/</code>, and the xUnit test suite.</li>
-      <li><strong>Phase 3 (Fixtured throughput and BenchmarkDotNet):</strong> Generates a 2 GB fixture (9,000 small files + 1,000&times;1 MB + 10&times;100 MB), baselines filesystem <code>fsync</code> latency via <code>diskspd</code> (Windows) or <code>fio</code> (Linux), drops page caches (<code>RAMMap -Et</code> / <code>drop_caches</code>), and benchmarks <code>cold-initial</code>, <code>warm-noop</code>, <code>hash-verify</code>, and <code>workers=1|2|4</code> alongside <code>BenchmarkDotNet</code> microbenchmarks.</li>
+      <li><strong>CI &amp; Pre-Push Gate:</strong> Enforces 0 warnings (<code>TreatWarningsAsErrors</code>), runs unit/soak/battle-hermetic tests, runs <code>semgrep r/csharp</code>, <code>ast-grep scan</code> (<code>rules/</code>), and <code>ripwire --quality-delta</code>, then executes Idle + Active Max-Load scenarios for both TicTack (<code>TicTack</code> EventSource) and Corpus (<code>Corpus</code> EventSource) and compares against <code>perf/baselines/&lt;os&gt;.json</code> via <code>perf/delta.py</code>.</li>
+      <li><strong>Private Lab Profiling (Linux &amp; Windows):</strong> Unlocks Linux hardware PMU (<code>perf stat</code>) + unified <code>bpftrace</code> + <code>fio</code> + NativeAOT <code>valgrind</code>, and on Windows captures WPR/WPA (10 curated tables via <code>Profilers.wpaProfile</code>), PerfView, RAMMap/VMMap, Procmon CLI (<code>procmon_sum</code>), <code>cdb.exe</code> native dumps, <code>diskspd</code>, live NTFS VSS, and Hyper-V Gen 2 boot (<code>battle-test-w11.ps1</code>).</li>
     </ul>
 
 <h2 id="tests">Running tests</h2>

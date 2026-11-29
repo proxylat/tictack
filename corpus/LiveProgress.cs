@@ -200,7 +200,7 @@ namespace Corpus
                 if (pending != null && pending.IsCompleted)
                 {
                     _indexTask = null;
-                    try { _index = pending.Result; }
+                    try { _index = pending.GetAwaiter().GetResult(); }
                     catch { _index = null; } // Fall back to extent-offset display.
                 }
                 if (bytes < _total)

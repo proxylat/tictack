@@ -4,8 +4,10 @@ obj/
 *.log
 TestResults/
 BenchmarkDotNet.Artifacts/
-benchmarks/
-rules/
+/benchmarks/
+perf-out/
+diag-out/
+perf/baselines/lab-*.json
 service/win/TicTackSv.exe
 service/win/config.yaml
 service/win/*.dll

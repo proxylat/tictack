@@ -200,6 +200,7 @@ namespace TicTack
 
         public async Task UpsertBatchAsync(IEnumerable<(string path, long size, long mtime, string? fileId, long ctime, string? hash)> entries, CancellationToken token = default)
         {
+            var sw = TicTackEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
             await EnterAsync().ConfigureAwait(false);
             try
             {
@@ -228,7 +229,11 @@ namespace TicTack
                     tx.Commit();
                 }
             }
-            finally { _gate.Release(); }
+            finally
+            {
+                _gate.Release();
+                if (sw != null) TicTackEventSource.Log.StateDbBatchCompleted(sw.Elapsed.TotalMilliseconds);
+            }
         }
 
         // Unconditional overwrites for the identity/scrub writers. The

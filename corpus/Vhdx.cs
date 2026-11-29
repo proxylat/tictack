@@ -28,9 +28,11 @@ namespace Corpus
         {
             ArgumentNullException.ThrowIfNull(vhdxPath);
             ArgumentNullException.ThrowIfNull(writeContent);
+            var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
             using var file = new FileStream(vhdxPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 4 * 1024 * 1024, FileOptions.SequentialScan);
             using var disk = Disk.InitializeDynamic(file, Ownership.None, AlignedCapacity(volumeLength));
             writeContent(disk.Content);
+            if (sw != null) CorpusEventSource.Log.ExportCompleted(sw.Elapsed.TotalMilliseconds);
         }
 
         // Whole-disk bootable dynamic VHDX: synthesizes Protective MBR + Primary GPT
