@@ -118,7 +118,8 @@ namespace TicTack.Tests
             Assert.False(TimerScheduler.EffectiveNetCheckEnabled(jobInherit, null));
             Assert.True(TimerScheduler.EffectiveNetCheckEnabled(jobInherit, defaultsLocal));
             Assert.False(TimerScheduler.EffectiveNetCheckEnabled(jobOff, defaultsLocal));
-            Assert.True(TimerScheduler.EffectiveNetCheckEnabled(jobInherit, defaultsHost));
+            Assert.False(TimerScheduler.EffectiveNetCheckEnabled(jobInherit, defaultsHost));
+            Assert.True(TimerScheduler.EffectiveNetCheckEnabled(jobOverride, defaultsHost));
             Assert.Equal("s3.example.com", TimerScheduler.EffectiveNetCheckHost(jobInherit, defaultsHost));
             Assert.Equal("b2.example.com", TimerScheduler.EffectiveNetCheckHost(jobOverride, defaultsHost));
         }

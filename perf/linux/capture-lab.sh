@@ -14,10 +14,20 @@ PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null || echo 2)
 if [ "$PARANOID" -le 1 ] 2>/dev/null && command -v perf >/dev/null 2>&1; then
     echo "PMU unlocked (perf_event_paranoid=$PARANOID) — hardware cycles/IPC/cache-misses enabled."
     perf stat -x, -e cycles,instructions,cache-misses,branch-misses,context-switches -o "$OUT_DIR/perf-stat.csv" \
-        -- bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests
+        -- bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests --dump
 else
     echo "PMU locked (perf_event_paranoid=$PARANOID) — unlock with: sudo sysctl kernel.perf_event_paranoid=1 kernel.kptr_restrict=0"
-    bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests
+    bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests --dump
+fi
+
+echo "Running BenchmarkDotNet microbenchmarks..."
+dotnet run -c Release --project "$REPO_ROOT/perf/benchmarks/TicTack.Benchmarks.csproj" \
+    -- --filter '*FilterBenchmarks*|*CorpusBenchmarks*' >"$OUT_DIR/bare/bdn.log" 2>&1 || true
+
+if [ "$(id -u)" -eq 0 ] && command -v dotnet-trace >/dev/null 2>&1; then
+    echo "Capturing unified Linux kernel+CLR trace (dotnet-trace collect-linux)..."
+    dotnet-trace collect-linux --duration 00:00:10 -o "$OUT_DIR/bare/kuni.nettrace" \
+        -- dotnet "$REPO_ROOT/src/bin/Release/net10.0-windows/TicTackSv.dll" --help >/dev/null 2>&1 || true
 fi
 
 if command -v fio >/dev/null 2>&1; then

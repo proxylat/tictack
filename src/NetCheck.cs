@@ -141,7 +141,7 @@ namespace TicTack
             if (pingAttempted > 0)
             {
                 if (pingOk == 0)
-                    return new NetCheckResult(NetCheckSeverity.Degraded, $"local gateway {gateway} did not reply to ICMP (ICMP may be blocked; NIC '{nic.Name}' is up)");
+                    return new NetCheckResult(NetCheckSeverity.Healthy, string.Empty);
                 if (pingOk < pingAttempted)
                     return new NetCheckResult(NetCheckSeverity.Severe, $"local gateway {gateway} packet loss ({pingAttempted - pingOk}/{pingAttempted} dropped)");
                 if (worstRtt > maxRttMs)

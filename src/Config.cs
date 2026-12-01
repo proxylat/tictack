@@ -390,6 +390,7 @@ namespace TicTack
         // Null = inherit jobs_defaults.show_terminal (default false).
         public bool? ShowTerminal { get; set; }
         public bool? Sandbox { get; set; }
+        public string? SandboxLevel { get; set; }
         public bool Watch { get; set; }
         public bool RunOnStart { get; set; }
         public string? Source { get; set; }
@@ -449,6 +450,7 @@ namespace TicTack
         public int? TimeoutMinutes { get; set; }
         public bool? ShowTerminal { get; set; }
         public bool? Sandbox { get; set; }
+        public string? SandboxLevel { get; set; }
         public bool? NetCheck { get; set; }
         public string? NetCheckHost { get; set; }
         public int? NetCheckSamples { get; set; }

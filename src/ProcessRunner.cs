@@ -49,13 +49,36 @@ namespace TicTack
             return psi;
         }
 
-        public static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunAsync(
-            string command, string workingDir, bool redirect, CancellationToken ct = default, int timeoutMs = TimeoutMs, bool lowPriority = false, bool sandbox = false)
+        private static (Process? Proc, AppContainer.AppContainerProcess? Ac) StartChild(
+            string command, string workingDir, bool redirect, bool useAppContainer, string? sandboxName)
         {
-            using var p = Process.Start(CreateStartInfo(command, workingDir, redirect));
+            if (useAppContainer)
+            {
+                var paths = string.IsNullOrWhiteSpace(workingDir) ? null : new[] { workingDir };
+                var ac = AppContainer.TryStart(
+                    sandboxName ?? "job",
+                    "cmd.exe /c " + command,
+                    workingDir,
+                    paths,
+                    paths,
+                    allowNetwork: true,
+                    redirect: redirect);
+                if (ac != null)
+                    return (ac.Process, ac);
+            }
+            return (Process.Start(CreateStartInfo(command, workingDir, redirect)), null);
+        }
+
+        public static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunAsync(
+            string command, string workingDir, bool redirect, CancellationToken ct = default, int timeoutMs = TimeoutMs,
+            bool lowPriority = false, bool sandbox = false, string? sandboxLevel = null, string? sandboxName = null)
+        {
+            bool useAppContainer = OperatingSystem.IsWindows()
+                && string.Equals(sandboxLevel, "appcontainer", StringComparison.OrdinalIgnoreCase);
+            var (p, acProc) = StartChild(command, workingDir, redirect, useAppContainer, sandboxName);
             if (p == null) return (-1, string.Empty, string.Empty, false);
 
-            var childJob = sandbox ? ChildJobSandbox.Assign(p) : IntPtr.Zero;
+            var childJob = (sandbox || useAppContainer) ? ChildJobSandbox.Assign(p) : IntPtr.Zero;
             try
             {
                 if (lowPriority)
@@ -66,8 +89,8 @@ namespace TicTack
                 Task<string>? stdout = null, stderr = null;
                 if (redirect)
                 {
-                    stdout = p.StandardOutput.ReadToEndAsync();
-                    stderr = p.StandardError.ReadToEndAsync();
+                    stdout = (acProc?.Stdout ?? p.StandardOutput).ReadToEndAsync();
+                    stderr = (acProc?.Stderr ?? p.StandardError).ReadToEndAsync();
                 }
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -91,6 +114,8 @@ namespace TicTack
             finally
             {
                 ChildJobSandbox.Close(childJob);
+                if (acProc != null) acProc.Dispose();
+                else p.Dispose();
             }
         }
 
