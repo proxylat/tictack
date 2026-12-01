@@ -130,7 +130,7 @@ measure_proc() {
         g_pid=$!
     fi
     if [ "$depth" = "full" ] && [ -n "$T_GCDUMP" ] && [ -d "/proc/$pid" ]; then
-        $T_GCDUMP collect -p "$pid" -o "$BARE_DIR/${wid}-base.gcdump" >/dev/null 2>&1 || true
+        timeout 15 $T_GCDUMP collect -p "$pid" -o "$BARE_DIR/${wid}-base.gcdump" >/dev/null 2>&1 || true
     fi
 
     local stack_taken=0 dump_taken=0
@@ -158,7 +158,7 @@ measure_proc() {
         if [ "$stack_taken" -eq 0 ]; then
             ps -L -p "$pid" -o lwp,stat,wchan:24,comm >"$BARE_DIR/${wid}-threads.txt" 2>/dev/null || true
             if [ "$depth" = "full" ] && [ -n "$T_STACK" ]; then
-                $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 || true
+                timeout 15 $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 || true
             fi
             stack_taken=1
         fi
@@ -262,7 +262,7 @@ else
 fi
 
 measure_proc "tt-idle" "TicTackSv" "idle" "idle" 0 \
-    "timeout -s INT $TT_IDLE_S $TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full"
+    "timeout -k 2 -s TERM $TT_IDLE_S $TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full"
 
 TT_DIR="$WORK_ROOT/tt-load"
 mkdir -p "$TT_DIR/src" "$TT_DIR/dst" "$TT_DIR/state"
