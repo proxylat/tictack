@@ -85,6 +85,7 @@
     <Compile Include="../src/DriveGuard.cs" Link="src/DriveGuard.cs" />
     <Compile Include="../src/ParityScanner.cs" Link="src/ParityScanner.cs" />
     <Compile Include="../src/TrackedDeleter.cs" Link="src/TrackedDeleter.cs" />
+    <Compile Include="../src/AppContainer.cs" Link="src/AppContainer.cs" />
     <Compile Include="../src/ProcessRunner.cs" Link="src/ProcessRunner.cs" />
     <Compile Include="../src/SqliteBootstrap.cs" Link="src/SqliteBootstrap.cs" />
     <Compile Include="../src/OsCapture.cs" Link="src/OsCapture.cs" />

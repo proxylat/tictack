@@ -13,7 +13,6 @@ param(
     [string]$BattleWorkDir = $env:CORPUS_BATTLE_DIR,
     [string]$WprProfile = '',
     [switch]$WithBattleTest,
-    [switch]$WithDump,
     [switch]$KeepEtl
 )
 $ErrorActionPreference = 'Stop'
@@ -100,12 +99,11 @@ try {
         Remove-Item -LiteralPath $spdDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 1) JIT pass (TicTack + Corpus)
-    $pubArgs = @{ Mode = $Mode; OutDir = $OutDir; SkipTests = $true }
-    if ($WithDump) { $pubArgs['WithDump'] = $true }
+    # 1) JIT pass (TicTack + Corpus, with dotnet-dump + dotnet-symbol)
+    $pubArgs = @{ Mode = $Mode; OutDir = $OutDir; SkipTests = $true; WithDump = $true }
     & (Join-Path $repoRoot 'perf\run-perf.ps1') @pubArgs
 
-    # 2) NativeAOT pass (TicTackSv.exe --aot with EventSourceSupport=true)
+    # 2) NativeAOT pass (TicTackSv.exe --aot with EventSourceSupport=true + cdb.exe dump)
     $aotDir = Join-Path $OutDir 'aot-bin'
     $aotOut = Join-Path $OutDir 'aot'
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -113,8 +111,7 @@ try {
     $ErrorActionPreference = $prev
     $aotExe = Join-Path $aotDir 'TicTackSv.exe'
     if (Test-Path $aotExe) {
-        $aotArgs = @{ Mode = $Mode; OutDir = $aotOut; SkipTests = $true; AotExe = $aotExe }
-        if ($WithDump) { $aotArgs['WithDump'] = $true }
+        $aotArgs = @{ Mode = $Mode; OutDir = $aotOut; SkipTests = $true; AotExe = $aotExe; WithDump = $true }
         & (Join-Path $repoRoot 'perf\run-perf.ps1') @aotArgs
     }
 

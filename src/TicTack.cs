@@ -1461,6 +1461,42 @@ namespace TicTack
             var rs = cfg.RemoteSync;
             if (rs == null || !rs.HasAgent)
                 throw new InvalidOperationException("remote_sync.listen and remote_sync.root must be configured for --remote-agent.");
+            if (rs.Sandbox
+                && OperatingSystem.IsWindows()
+                && string.Equals(rs.SandboxLevel, "appcontainer", StringComparison.OrdinalIgnoreCase)
+                && !AppContainer.IsCurrentProcessAppContainer())
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe))
+                {
+                    var exeDir = Path.GetDirectoryName(exe) ?? string.Empty;
+                    var readPaths = new List<string>();
+                    if (!string.IsNullOrEmpty(exeDir)) readPaths.Add(exeDir);
+                    if (!string.IsNullOrEmpty(rs.Root)) readPaths.Add(rs.Root);
+                    var rawArgs = Environment.GetCommandLineArgs();
+                    var cmdSb = new System.Text.StringBuilder(ProcessRunner.QuoteArg(exe));
+                    for (int i = 1; i < rawArgs.Length; i++)
+                    {
+                        cmdSb.Append(' ').Append(ProcessRunner.QuoteArg(rawArgs[i]));
+                    }
+                    using var ac = AppContainer.TryStart(
+                        "RemoteAgent",
+                        cmdSb.ToString(),
+                        exeDir,
+                        readPaths,
+                        writePaths: null,
+                        allowNetwork: true,
+                        redirect: false,
+                        log: log);
+                    if (ac != null)
+                    {
+                        log.Info("Remote agent relaunched inside Windows AppContainer (pid=" + ac.Process.Id + ").");
+                        ac.Process.WaitForExit();
+                        return;
+                    }
+                    log.Warn("AppContainer unavailable for --remote-agent; falling back to Low Integrity.");
+                }
+            }
             using var agent = StartRemoteAgentIfConfigured(cfg, log);
             if (rs.Sandbox)
                 RemoteSandbox.Apply(log, rs.Root, rs.SandboxLevel);

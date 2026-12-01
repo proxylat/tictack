@@ -40,6 +40,7 @@
     <Compile Include="../src/SqliteBootstrap.cs" Link="shared/SqliteBootstrap.cs" />
     <Compile Include="../src/Logging.cs" Link="shared/Logging.cs" />
     <Compile Include="../src/DesktopAlert.cs" Link="shared/DesktopAlert.cs" />
+    <Compile Include="../src/AppContainer.cs" Link="shared/AppContainer.cs" />
     <Compile Include="../src/ProcessRunner.cs" Link="shared/ProcessRunner.cs" />
     <Compile Include="../src/ProcessHardening.cs" Link="shared/ProcessHardening.cs" />
     <Compile Include="../src/ConfigGuard.cs" Link="shared/ConfigGuard.cs" />

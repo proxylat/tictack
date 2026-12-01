@@ -110,6 +110,7 @@
     <Compile Include="../ReflinkExport.cs" Link="corpus/ReflinkExport.cs" />
     <Compile Include="../CompactState.cs" Link="corpus/CompactState.cs" />
     <Compile Include="../../src/Interfaces.cs" Link="shared/Interfaces.cs" />
+    <Compile Include="../../src/AppContainer.cs" Link="shared/AppContainer.cs" />
     <Compile Include="../../src/ProcessRunner.cs" Link="shared/ProcessRunner.cs" />
     <Compile Include="../../src/PathUtil.cs" Link="shared/PathUtil.cs" />
     <Compile Include="../../src/SqliteBootstrap.cs" Link="shared/SqliteBootstrap.cs" />

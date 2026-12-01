@@ -1129,10 +1129,10 @@
   <section class="doc-page" id="page-diagnostics">
 <header class="article-header">
     <h1 id="diagnostics">Diagnostics &amp; profiling</h1>
-    <p class="article-lede">Three-tier telemetry, code-quality, and hardware profiling pipeline for TicTack and Corpus.</p>
+    <p class="article-lede">Two-tier telemetry, code-quality, and automated deep hardware profiling pipeline for TicTack and Corpus.</p>
   </header>
 
-<h2 id="diag-harness">3-Tier Hierarchy (What Runs When)</h2>
+<h2 id="diag-harness">2-Tier Hierarchy (What Runs When)</h2>
     <p>Written in C#/.NET, using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> diagnostics. All telemetry feeds <code>perf/summarize.py</code> and <code>perf/delta.py</code> (with local <code>--auto-ratchet</code> when runs improve cleanly).</p>
 
     <div class="code-block">
@@ -1149,65 +1149,46 @@
                                 + dotnet-counters, gcstats, gcdump, stack, OS threads
                                 -> summarize.py -> delta.py vs perf/baselines/&lt;os&gt;.json
 
-TIER 2 — ON-DEMAND DEEP PROFILING (Hot-path tuning or regression triage)
-├── BenchmarkDotNet          -> dotnet run -c Release --project perf/benchmarks/TicTack.Benchmarks.csproj
-├── Heap / Hang Dumps        -> ./perf/run-perf.sh --dump (dotnet-dump + dotnet-symbol + cdb.exe on Win)
-└── Unified Kernel+CLR Trace -> sudo dotnet-trace collect-linux (Linux) / PerfView (Windows)
-
-TIER 3 — PRIVATE LAB (Pre-release or major VSS/NTFS/sync/AOT changes)
+TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major VSS/NTFS/sync/AOT work)
 ├── Private Linux Lab        -> ./perf/linux/capture-lab.sh
-│                               (3,000 files durability:full, 256 MiB Corpus, perf stat PMU, bpftrace, fio, valgrind AOT)
+│                               (3,000 files durability:full, 256 MiB Corpus, perf stat PMU, bpftrace, fio,
+│                                valgrind AOT, BenchmarkDotNet, dotnet-dump + symbol, dotnet-trace collect-linux)
 └── Private Windows Lab      -> .\perf\windows\capture-lab.ps1
-                                (3,000 files, JIT + NativeAOT, WPR/WPA 10 CSVs, Procmon, PerfView, RAMMap, BDN, plugintool,
-                                 optional -WithBattleTest for live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot)</pre>
+                                (3,000 files, JIT + NativeAOT, WPR/WPA 10 CSVs, Procmon, PerfView, RAMMap,
+                                 BenchmarkDotNet, dotnet-dump + cdb.exe, plugintool, optional -WithBattleTest)</pre>
       </div>
     </div>
 
     <div class="table-scroll">
       <table>
-        <thead>
-          <tr><th>Tier</th><th>Trigger</th><th>Script / Entrypoint</th><th>Mandatory?</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><strong>1. Commit / PR Gate</strong></td><td>Every commit / PR</td><td><code>.github/workflows/ci.yml</code> &amp; <code>./perf/verify-commit.sh</code></td><td><strong>Yes</strong></td></tr>
-          <tr><td><strong>2. Microbenchmarks &amp; Dumps</strong></td><td>Function tuning or leak/hang triage</td><td><code>perf/benchmarks/TicTack.Benchmarks.csproj</code> / <code>--dump</code></td><td>No (on-demand)</td></tr>
-          <tr><td><strong>3. Private Lab (WPT / eBPF / Hyper-V)</strong></td><td>Pre-release or major VSS/NTFS/sync/AOT work</td><td><code>perf/linux/capture-lab.sh</code> &amp; <code>perf/windows/capture-lab.ps1</code></td><td>No (manual lab)</td></tr>
-        </tbody>
+        <tr><th>Tier</th><th>Trigger</th><th>Script / Entrypoint</th><th>Mandatory?</th></tr>
+        <tr><td><strong>1. Commit / PR Gate</strong></td><td>Every commit / PR</td><td><code>.github/workflows/ci.yml</code> &amp; <code>./perf/verify-commit.sh</code></td><td><strong>Yes</strong></td></tr>
+        <tr><td><strong>2. Private Lab Deep Profiling</strong></td><td>Pre-release or major VSS/NTFS/sync/AOT work</td><td><code>perf/linux/capture-lab.sh</code> &amp; <code>perf/windows/capture-lab.ps1</code></td><td>No (automated lab)</td></tr>
       </table>
     </div>
 
 <h2 id="diag-matrix">Tool Role Matrix (TicTack vs Corpus)</h2>
     <div class="table-scroll">
       <table>
-        <thead>
-          <tr><th>Tool</th><th>Target</th><th>What It Measures</th><th>Tier</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>dotnet-counters</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>Live <code>System.Runtime</code> + custom <code>TicTack</code> / <code>Corpus</code> EventSource metrics</td><td>Tier 1 (all workloads)</td></tr>
-          <tr><td><code>dotnet-gcstats</code> / <code>gcdump</code></td><td>TicTack + Corpus (JIT)</td><td>GC pause %, Gen 0/1/2 counts, LOH triggers, heap type histogram</td><td>Tier 1 (<code>idle</code>, <code>cold</code>, <code>cp-full</code>)</td></tr>
-          <tr><td><code>dotnet-stack</code> / <code>pstacks</code></td><td>TicTack + Corpus (JIT)</td><td>Live managed call stacks (<code>dotnet-stack</code>); merged hang-dump stacks (<code>pstacks</code>)</td><td>Tier 1 (<code>stack</code> live; <code>pstacks</code> hang)</td></tr>
-          <tr><td><code>dotnet-dump</code> + <code>dotnet-symbol</code> + <code>cdb.exe</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>Full SOS heap/locks (<code>clrthreads</code>, <code>syncblk</code>) or native AOT stacks (<code>cdb.exe ~*k</code>)</td><td>Tier 2 (<code>--dump</code> / hang)</td></tr>
-          <tr><td><code>perf stat</code></td><td>Linux (TicTack + Corpus)</td><td>Hardware PMU: <code>cycles</code>, <code>instructions</code>, IPC, <code>cache-misses</code>, <code>branch-misses</code></td><td>Tier 3 (Private Linux Lab)</td></tr>
-          <tr><td><code>bpftrace</code> / <code>fio</code></td><td>Linux (TicTack + Corpus)</td><td>Kernel <code>fsync</code> latency histogram, <code>sched_switch</code> off-CPU, raw SSD <code>fsync</code> floor</td><td>Tier 3 (Private Linux Lab)</td></tr>
-          <tr><td><code>valgrind</code> (<code>massif</code>)</td><td>Linux NativeAOT (<code>TicTackSv</code>)</td><td>Native heap peak &amp; leak check (strictly NativeAOT, never JIT CoreCLR)</td><td>Tier 3 (Private Linux Lab)</td></tr>
-          <tr><td><code>WPR</code> + <code>WPA</code> (10 CSVs)</td><td>Windows (TicTack + Corpus)</td><td>CPU sampled hotspots (<code>wpa_cpu_hotspots_sum</code>), waits, File/Disk I/O, Handles, Commit, VAlloc, RefSet</td><td>Tier 3 (Private Windows Lab)</td></tr>
-          <tr><td><code>Procmon</code> (<code>tic.pmc</code>)</td><td>Windows (TicTack + Corpus)</td><td>Syscall counts &amp; latency (<code>CreateFile</code>, <code>FlushBuffersFile</code>, USN <code>FileSystemControl</code>)</td><td>Tier 3 (Private Windows Lab)</td></tr>
-          <tr><td><code>PerfView</code> / <code>RAMMap</code> / <code>etw-mcp</code> / <code>plugintool</code></td><td>Windows (TicTack + Corpus)</td><td>GC stats, physical working-set breakdown, programmatic ETL querying</td><td>Tier 3 (Private Windows Lab)</td></tr>
-          <tr><td><code>BenchmarkDotNet</code></td><td>TicTack + Corpus kernels</td><td>Sub-microsecond CPU &amp; exact byte allocation microbenchmarks (<code>[MemoryDiagnoser]</code>)</td><td>Tier 2 &amp; Tier 3</td></tr>
-        </tbody>
+        <tr><th>Tool</th><th>Target</th><th>What It Measures</th><th>Tier</th></tr>
+        <tr><td><code>dotnet-counters</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>Live <code>System.Runtime</code> + custom <code>TicTack</code> / <code>Corpus</code> EventSource metrics</td><td>Tier 1 &amp; 2</td></tr>
+        <tr><td><code>dotnet-gcstats</code> / <code>gcdump</code></td><td>TicTack + Corpus (JIT)</td><td>GC pause %, Gen 0/1/2 counts, LOH triggers, heap type histogram</td><td>Tier 1 &amp; 2</td></tr>
+        <tr><td><code>dotnet-stack</code> / <code>pstacks</code></td><td>TicTack + Corpus (JIT)</td><td>Live managed call stacks (<code>dotnet-stack</code>); hang-dump stacks (<code>pstacks</code>)</td><td>Tier 1 &amp; 2</td></tr>
+        <tr><td><code>dotnet-dump</code> + <code>dotnet-symbol</code> + <code>cdb.exe</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>SOS heap/locks (<code>clrthreads</code>, <code>syncblk</code>) or native AOT stacks (<code>cdb.exe ~*k</code>)</td><td>Tier 2 (auto) &amp; CI hangs</td></tr>
+        <tr><td><code>BenchmarkDotNet</code></td><td>TicTack + Corpus kernels</td><td>Sub-microsecond CPU &amp; exact byte allocation microbenchmarks</td><td>Tier 2 (auto)</td></tr>
+        <tr><td><code>perf stat</code> / <code>bpftrace</code> / <code>fio</code></td><td>Linux (TicTack + Corpus)</td><td>Hardware PMU (cycles/IPC/cache), kernel <code>fsync</code>/off-CPU, SSD <code>fsync</code> floor</td><td>Tier 2 (Linux Lab)</td></tr>
+        <tr><td><code>valgrind</code> / <code>dotnet-trace collect-linux</code></td><td>Linux (AOT &amp; unified trace)</td><td>NativeAOT heap/leak check (<code>massif</code>) + unified kernel/CLR trace</td><td>Tier 2 (Linux Lab)</td></tr>
+        <tr><td><code>WPR</code> + <code>WPA</code> (10 CSVs)</td><td>Windows (TicTack + Corpus)</td><td>CPU sampled hotspots, waits, File/Disk I/O, Handles, Commit, VAlloc, RefSet</td><td>Tier 2 (Windows Lab)</td></tr>
+        <tr><td><code>Procmon</code> / <code>PerfView</code> / <code>RAMMap</code> / <code>plugintool</code></td><td>Windows (TicTack + Corpus)</td><td>Syscalls (<code>procmon_sum</code>), GCStats, physical working set, ETL plugins</td><td>Tier 2 (Windows Lab)</td></tr>
       </table>
     </div>
 
 <h2 id="diag-aot-jit">JIT vs NativeAOT Coverage</h2>
     <div class="table-scroll">
       <table>
-        <thead>
-          <tr><th>Target Build</th><th>EventPipe (<code>dotnet-counters</code>, <code>dotnet-trace</code>)</th><th>Heap / Managed Stacks (<code>gcstats</code>, <code>gcdump</code>, <code>stack</code>)</th><th>OS / Native &amp; Threads (<code>WPR/WPA</code>, <code>PerfView</code>, <code>Procmon</code>, <code>perf</code>, <code>bpftrace</code>, <code>valgrind</code>)</th><th>Dump / Symbols</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><strong>JIT (<code>Corpus</code>, <code>TicTack --jit</code>)</strong></td><td>Full support</td><td>Full support</td><td>Full support (OS threads, kernel I/O, PMU)</td><td><code>dotnet-dump</code> SOS + <code>dotnet-symbol</code></td></tr>
-          <tr><td><strong>NativeAOT (<code>TicTackSv --aot</code>)</strong></td><td><strong>Supported</strong> via <code>&lt;EventSourceSupport&gt;true&lt;/EventSourceSupport&gt;</code></td><td>Limited (no <code>gcdump</code>/SOS heap walk)</td><td><strong>Primary profiler</strong> (WPR/WPA, <code>PerfView</code>, <code>perf</code>, <code>bpftrace</code>, Linux <code>valgrind</code>)</td><td><code>cdb.exe</code> / <code>WinDbg</code> + native symbols</td></tr>
-        </tbody>
+        <tr><th>Build</th><th>EventPipe</th><th>Heap / Managed Stacks</th><th>OS / Native Profiling &amp; Dumps</th></tr>
+        <tr><td><strong>JIT</strong> (<code>Corpus</code>, <code>TicTack --jit</code>)</td><td><code>dotnet-counters</code>, <code>dotnet-trace</code></td><td><code>gcstats</code>, <code>gcdump</code>, <code>stack</code></td><td>WPR/WPA, PerfView, Procmon, <code>perf</code>, <code>bpftrace</code>, <code>dotnet-dump</code> SOS</td></tr>
+        <tr><td><strong>NativeAOT</strong> (<code>TicTackSv --aot</code>)</td><td><code>dotnet-counters</code>, <code>dotnet-trace</code> (via <code>EventSourceSupport</code>)</td><td>Not supported (no SOS heap walk)</td><td>WPR/WPA, PerfView, <code>perf</code>, <code>bpftrace</code>, Linux <code>valgrind</code>, <code>cdb.exe</code> + PDB/DWARF</td></tr>
       </table>
     </div>
 

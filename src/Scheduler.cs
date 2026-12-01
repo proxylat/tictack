@@ -86,6 +86,7 @@ namespace TicTack
                 TimeoutMinutes = EffectiveTimeout(job, defaults),
                 ShowTerminal = EffectiveShowTerminal(job, defaults),
                 Sandbox = job.Sandbox ?? defaults?.Sandbox ?? false,
+                SandboxLevel = job.SandboxLevel ?? defaults?.SandboxLevel,
                 EcoQos = job.EcoQos ?? defaults?.EcoQos ?? ((job.Inherit ?? defaults?.Inherit ?? false) && config.EcoQos),
                 OnAcOnly = job.OnAcOnly ?? defaults?.OnAcOnly ?? false,
                 PreventSleep = job.PreventSleep ?? defaults?.PreventSleep ?? ((job.Inherit ?? defaults?.Inherit ?? false) && config.PreventSleep),
@@ -714,7 +715,7 @@ namespace TicTack
             : null;
 
         internal static bool EffectiveNetCheckEnabled(JobConfig job, JobsDefaultsConfig? defaults) =>
-            job.NetCheck ?? defaults?.NetCheck ?? !string.IsNullOrWhiteSpace(EffectiveNetCheckHost(job, defaults));
+            job.NetCheck ?? defaults?.NetCheck ?? !string.IsNullOrWhiteSpace(job.NetCheckHost);
 
         private static bool EntryIsDue(DateTime now, JobEntry job)
         {
@@ -1342,7 +1343,7 @@ namespace TicTack
             JobEntry job, string cmd, string wd, int timeoutMs, bool low, CancellationToken ct)
         {
             if (job.Retry == null || job.Retry.MaxAttempts <= 1)
-                return await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox).ConfigureAwait(false);
+                return await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name).ConfigureAwait(false);
 
             var retry = new ExponentialBackoffRetry(job.Retry.MaxAttempts, job.Retry.DelayMs, job.Retry.Backoff, _log);
             (int ExitCode, string StdOut, string StdErr, bool TimedOut) last = default;
@@ -1350,7 +1351,7 @@ namespace TicTack
             {
                 return await retry.ExecuteAsync(async () =>
                 {
-                    last = await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox).ConfigureAwait(false);
+                    last = await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name).ConfigureAwait(false);
                     if (last.TimedOut) return last;
                     if (last.ExitCode != 0) throw new InvalidOperationException("exit " + last.ExitCode);
                     return last;
@@ -1555,6 +1556,7 @@ namespace TicTack
             public int TimeoutMinutes { get; set; }
             public bool ShowTerminal { get; set; }
             public bool Sandbox { get; set; }
+            public string? SandboxLevel { get; set; }
             public string? NetCheckHost { get; set; }
             public bool NetCheckEnabled { get; set; }
             public int NetCheckSamples { get; set; }
