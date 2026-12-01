@@ -7,16 +7,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUT_DIR=""
-VALGRIND_AOT=""
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --valgrind-aot) VALGRIND_AOT="${2:-}"; shift ;;
-        *) [ -z "$OUT_DIR" ] && OUT_DIR="$1" ;;
-    esac
-    shift
-done
-[ -z "$OUT_DIR" ] && OUT_DIR="$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-lab"
+OUT_DIR="${1:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-lab}"
 mkdir -p "$OUT_DIR" "$OUT_DIR/bare"
 
 PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null || echo 2)
@@ -45,10 +36,20 @@ if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(co
     ' >"$OUT_DIR/bare/bpftrace.log" 2>&1 || true
 fi
 
+VALGRIND_AOT=""
+if [ -x "$REPO_ROOT/service/linux/TicTackSv" ]; then
+    VALGRIND_AOT="$REPO_ROOT/service/linux/TicTackSv"
+else
+    echo "Publishing Linux NativeAOT binary for mandatory valgrind check..."
+    dotnet publish "$REPO_ROOT/src/TicTack.csproj" -c Release -r linux-x64 -p:PublishAot=true -o "$OUT_DIR/aot-linux" -v q --nologo >"$OUT_DIR/bare/build-tictack-aot.log" 2>&1 || true
+    [ -x "$OUT_DIR/aot-linux/TicTackSv" ] && VALGRIND_AOT="$OUT_DIR/aot-linux/TicTackSv"
+fi
 if [ -n "$VALGRIND_AOT" ] && [ -x "$VALGRIND_AOT" ] && command -v valgrind >/dev/null 2>&1; then
-    echo "Running valgrind --tool=massif on NativeAOT binary: $VALGRIND_AOT"
+    echo "Running mandatory valgrind --tool=massif on NativeAOT binary: $VALGRIND_AOT"
     valgrind --tool=massif --massif-out-file="$OUT_DIR/bare/valgrind-aot.massif" \
         "$VALGRIND_AOT" --help >"$OUT_DIR/bare/valgrind-aot.log" 2>&1 || true
+else
+    echo "WARNING: valgrind or NativeAOT binary unavailable (install valgrind and build Linux AOT)." >&2
 fi
 
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR"

@@ -48,11 +48,14 @@ Written in C#/.NET, using Windows Performance Toolkit (WPT), `perf`, `valgrind`,
 └───────────────────────────────────────┴───────────────────────────────────────────┘
 ```
 
-### CI vs Lab Gate Thresholds (`perf/delta.py`)
-Shared CI runners jitter ±15–30% on wall-clock time. Splitting thresholds prevents both false alarms and missed regressions:
+### CI vs Lab Workload Sizing & Gate Thresholds (`perf/delta.py`)
+Shared CI runners jitter ±15–30% on wall-clock time and have slow virtualized SSD `fsync()` latency. Splitting both **workload sizing** and **gate thresholds** keeps CI under ~2–3 minutes while Lab runs full-durability hardware stress:
 
-| Metric Class | CI Hard Gate (`--mode ci`) | Lab Hard Gate (`--mode lab`) |
+| Workload / Metric Class | CI (`--mode ci`) | Private Lab (`--mode lab`) |
 |---|---|---|
+| TicTack `idle` / `cold` + `warm` | `5s` idle; `500` files (`durability: full`) | `8s` idle; `3,000` files (`durability: full`) + `hash` |
+| Corpus imaging & exports | `32 MiB` (`full`, `inc`, `verify`, `vhdx`, `ova`, `gc`) | `256 MiB` (`full`, `inc`, `verify`, `vhdx`, `ova`, `gc`) |
+| Live profiler depth | `full` (`counters`+`gcstats`+`gcdump`+`stack`) on `idle`/`cold`/`cp-full`; `light` (`counters`+threads) on sub-2s commands | Same + PMU `perf stat`, `bpftrace`, `fio`, `WPR/WPA`, `Procmon`, `PerfView` |
 | Build warnings, test failures, `semgrep`, `ast-grep`, `ripwire` gating | `0` (strict) | `0` (strict) |
 | Managed allocations / op & I/O amplification | `> +20%` / `> +15%` | `> +10%` / `> +5%` |
 | Post-GC heap growth & Private Bytes | `> +25%` | `> +15%` / `> +10%` |
@@ -64,9 +67,9 @@ Shared CI runners jitter ±15–30% on wall-clock time. Splitting thresholds pre
 ## 2. Toolset & JIT vs NativeAOT Coverage
 
 ### Stack
-- **CI + Local Gate (Cross-OS):** `dotnet-counters` (`System.Runtime,TicTack,Corpus`), `dotnet-gcstats`, `dotnet-gcdump`, `dotnet-pstacks`, `dotnet-stack`, `dotnet-dump` + `dotnet-symbol` (`--dump` / `-WithDump` & CI hang dumps), `Meziantou.Analyzer` (`TreatWarningsAsErrors`), `semgrep r/csharp`, `ast-grep` (`sgconfig.yml` + `rules/`), `ripwire` (`--quality-delta`, `--dmm`), `BenchmarkDotNet` (`perf/benchmarks/`).
-- **Private Linux Lab (`perf/linux/capture-lab.sh`):** `perf stat` (hardware `cycles`, `instructions`, `cache-misses`, `branch-misses`), unified `bpftrace` (`fsync`/`fdatasync` latency histogram + `sched_switch` off-CPU blocking stacks), `fio` (storage fsync floor), `valgrind --tool=massif` (`--valgrind-aot <path>`, NativeAOT Linux only), `dotnet-trace collect-linux` (manual unified managed+kernel trace).
-- **Private Windows Lab (`perf/windows/capture-lab.ps1`):** `WPR` (General/Verbose/File: First level triage, CPU, Disk IO, File IO, Heap, VirtualAlloc, Handle, Reference Set, Resident Set, `.NET Activity` + `perf/windows/TicTack.wprp!TicTackEvents`) + `wpaexporter.exe` (`Profilers.wpaProfile` — 10 tables filtered to `TicTackSv.exe` & `Corpus.exe`), `etw-mcp` (`Microsoft.Windows.EventTracing.MCP`), `plugintool` (`Microsoft.Performance.Toolkit.Plugins.Cli`), `PerfView` (`-WithPerfView`), `RAMMap` + `VMMap`, `Procmon64` CLI (`-WithProcmon` → `procmon_sum`), `cdb.exe` / `WinDbg` (native AOT dump stacks via `-WithDump`), `-WithAot` (auto-publishes `Aot.pubxml` with `<EventSourceSupport>true</EventSourceSupport>`), `QueryProcessCycleTime` / `GetProcessIoCounters`, `diskspd`, `battle-test-w11.ps1`.
+- **CI + Local Gate (Cross-OS):** `dotnet-counters` (`System.Runtime,TicTack,Corpus`), `dotnet-gcstats`, `dotnet-gcdump`, `dotnet-stack`, `dotnet-pstacks` (CI hang dumps), `dotnet-dump` + `dotnet-symbol` (`--dump` / `-WithDump` & CI hang dumps), `Meziantou.Analyzer` (`TreatWarningsAsErrors`), `semgrep r/csharp`, `ast-grep` (`sgconfig.yml` + `rules/`), `ripwire` (`--quality-delta`), `BenchmarkDotNet` (`perf/benchmarks/`), `delta.py --auto-ratchet` (local auto-adopt on clean improvement; CI stays read-only).
+- **Private Linux Lab (`perf/linux/capture-lab.sh`):** `perf stat` (hardware `cycles`, `instructions`, `cache-misses`, `branch-misses`), unified `bpftrace` (`fsync`/`fdatasync` latency histogram + `sched_switch` off-CPU blocking stacks), `fio` (storage fsync floor), mandatory `valgrind --tool=massif` (NativeAOT Linux binary), `dotnet-trace collect-linux` (manual unified managed+kernel trace).
+- **Private Windows Lab (`perf/windows/capture-lab.ps1`):** Defaults ON: `WPR` (General/Verbose/File: First level triage, CPU, Disk IO, File IO, Heap, VirtualAlloc, Handle, Reference Set, Resident Set, `.NET Activity` + `perf/windows/TicTack.wprp!TicTackEvents`) + `wpaexporter.exe` (`Profilers.wpaProfile` — 10 tables filtered to `TicTackSv.exe` & `Corpus.exe`), `Procmon64` CLI (`procmon_sum`), `PerfView`, `BenchmarkDotNet`, `plugintool`, `RAMMap` + `VMMap`, `cdb.exe` / `WinDbg` (native AOT dump stacks via `-WithDump`), and BOTH JIT + NativeAOT TicTack runs. Optional: `-WithBattleTest`, `-KeepEtl` (for `etw-mcp`), `-WithDump`.
 
 ### JIT vs NativeAOT Tool Coverage
 | Target Build | EventPipe (`dotnet-counters`, `dotnet-trace`) | Heap / Managed Stacks (`gcstats`, `gcdump`, `pstacks`, `stack`) | OS / Native & Threads (`threads_usage_sum`, `WPR/WPA`, `PerfView`, `Procmon`, `RAMMap`/`VMMap`, `perf`, `bpftrace`, `valgrind`) | Dump / Symbols (`dotnet-dump`, `dotnet-symbol`, `cdb.exe`) |
@@ -134,11 +137,11 @@ sudo dotnet-trace collect-linux --process-id <PID> --duration 00:00:15 -o perf-o
 
 ### Windows Lab, WPR/WPA CSVs, PerfView & ETW MCP
 ```powershell
-# WPR (scoped to TicTack+Corpus workload) + wpaexporter CSVs + RAMMap + Procmon + PerfView + BattleTest
-.\perf\windows\capture-lab.ps1 -WithBattleTest -WithProcmon -WithPerfView
+# WPR + wpaexporter CSVs + Procmon + PerfView + RAMMap + BDN + plugintool + JIT & AOT TicTack
+.\perf\windows\capture-lab.ps1
 
-# Profile NativeAOT TicTackSv.exe (captures threads_usage_sum + dotnet-counters + WPR/WPA)
-.\perf\windows\capture-lab.ps1 -AotExe .\publish\aot\TicTackSv.exe -KeepEtl -WithPluginsCli
+# Same + live OS C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot + keep lab.etl for etw-mcp
+.\perf\windows\capture-lab.ps1 -WithBattleTest -KeepEtl
 
 # Query kept lab.etl via Microsoft.Windows.EventTracing.MCP (etw-mcp)
 etw-mcp

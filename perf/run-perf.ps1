@@ -59,7 +59,6 @@ function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '') {
 $T_COUNTERS = Pick-Tool 'dotnet-counters'
 $T_GCSTATS  = Pick-Tool 'dotnet-gcstats'
 $T_GCDUMP   = Pick-Tool 'dotnet-gcdump'
-$T_PSTACKS  = Pick-Tool 'dotnet-pstacks'
 $T_STACK    = Pick-Tool 'dotnet-stack'
 $T_DUMP     = Pick-Tool 'dotnet-dump'
 $T_SYMBOL   = Pick-Tool 'dotnet-symbol'
@@ -88,22 +87,13 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { $testsFailed++ }
 }
 
-$astN = $null
-if (Get-Command ast-grep -ErrorAction SilentlyContinue) {
-    Push-Location $repoRoot
-    try {
-        & ast-grep scan --json > (Join-Path $bareDir 'ast-grep.json') 2> (Join-Path $bareDir 'ast-grep.log')
-        $astN = @((Get-Content -Raw (Join-Path $bareDir 'ast-grep.json') | ConvertFrom-Json)).Count
-    } catch { $astN = $null }
-    finally { Pop-Location }
-}
-@{ build_warnings = $warnCount; tests_failed = $testsFailed; semgrep_findings = $null; ast_grep_findings = $astN; ripwire_gating = $null } |
+@{ build_warnings = $warnCount; tests_failed = $testsFailed; semgrep_findings = $null; ast_grep_findings = $null; ripwire_gating = $null } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bareDir 'quality.json')
 
 $workloads = New-Object System.Collections.Generic.List[object]
 $cores = [Environment]::ProcessorCount
 
-function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]$phase, [long]$payloadBytes, [string]$exe, [string[]]$exeArgs, [int]$timeoutSec = 0) {
+function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]$phase, [long]$payloadBytes, [string]$exe, [string[]]$exeArgs, [int]$timeoutSec = 0, [string]$depth = 'full') {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process -FilePath $exe -ArgumentList $exeArgs -PassThru -NoNewWindow `
         -RedirectStandardOutput (Join-Path $bareDir "$wid.stdout.log") `
@@ -119,18 +109,18 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
     $gcstatsFile = Join-Path $bareDir "$wid-gcstats.txt"
     if ($T_COUNTERS) {
         $cParts = @($T_COUNTERS -split ' ') + @('collect', '-p', "$($p.Id)", '--counters', $prov, '--refresh-interval', '1', '--format', 'json', '--duration', '00:01:00', '-o', $countersFile)
-        $cProc = Start-Process -FilePath $cParts[0] -ArgumentList $cParts[1..($cParts.Count-1)] -PassThru -NoNewWindow -ErrorAction SilentlyContinue
+        $cProc = Start-Process -FilePath $cParts[0] -ArgumentList $cParts[1..($cParts.Count-1)] -PassThru -NoNewWindow -RedirectStandardError (Join-Path $workRoot "$wid-counters.err") -ErrorAction SilentlyContinue
     }
-    if ($T_GCSTATS) {
+    if ($depth -eq 'full' -and $T_GCSTATS) {
         $gParts = @($T_GCSTATS -split ' ') + @("$($p.Id)")
         $gProc = Start-Process -FilePath $gParts[0] -ArgumentList $gParts[1..($gParts.Count-1)] -PassThru -NoNewWindow -RedirectStandardOutput $gcstatsFile -ErrorAction SilentlyContinue
     }
-    if ($T_GCDUMP) {
+    if ($depth -eq 'full' -and $T_GCDUMP) {
         $gdParts = @($T_GCDUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-o', (Join-Path $bareDir "$wid-base.gcdump"))
         Invoke-Safe $gdParts
     }
 
-    $peakWs = 0L; $peakPriv = 0L; $peakThreads = 0; $peakHandles = 0; $pstackDone = $false; $stackDone = $false; $dumpDone = $false
+    $peakWs = 0L; $peakPriv = 0L; $peakThreads = 0; $peakHandles = 0; $stackDone = $false; $dumpDone = $false
     while (-not $p.WaitForExit(250)) {
         try {
             $p.Refresh()
@@ -145,16 +135,11 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
                 foreach ($th in $p.Threads) { $tLines += ("{0} {1} {2}" -f $th.Id, $th.ThreadState, $th.WaitReason) }
                 $tLines | Set-Content -LiteralPath (Join-Path $bareDir "$wid-threads.txt")
             } catch { }
-            if ($T_STACK) {
+            if ($depth -eq 'full' -and $T_STACK) {
                 $stParts = @($T_STACK -split ' ') + @('report', '-p', "$($p.Id)")
                 Invoke-Safe $stParts (Join-Path $bareDir "$wid-stack.txt")
             }
             $stackDone = $true
-        }
-        if (-not $pstackDone -and $T_PSTACKS) {
-            $psParts = @($T_PSTACKS -split ' ') + @('-p', "$($p.Id)")
-            Invoke-Safe $psParts (Join-Path $bareDir "$wid-pstacks.txt")
-            $pstackDone = $true
         }
         if ($WithDump -and -not $dumpDone -and $T_DUMP) {
             $dmpPath = Join-Path $workRoot "$wid.dmp"
@@ -233,9 +218,11 @@ try {
     $ttIdle = Join-Path $workRoot 'tt-idle'
     New-Item -ItemType Directory -Force -Path "$ttIdle\src", "$ttIdle\dst", "$ttIdle\state" | Out-Null
     "sources:`n  - path: '$ttIdle\src'`n    destination: '$ttIdle\dst'`n    state_db_path: '$ttIdle\state'`nlogging:`n  level: warning`n  console: false`n" | Set-Content "$ttIdle\cfg.yaml"
-    Measure-Workload 'tt-idle' 'TicTackSv' 'idle' 'idle' 0 $ttExe @('--cli', '--config', "$ttIdle\cfg.yaml") 8
+    $ttIdleSec = if ($Mode -eq 'lab') { 8 } else { 5 }
+    $ttFiles = if ($Mode -eq 'lab') { 3000 } else { 500 }
+    $ttDur = 'full'
+    Measure-Workload 'tt-idle' 'TicTackSv' 'idle' 'idle' 0 $ttExe @('--cli', '--config', "$ttIdle\cfg.yaml") $ttIdleSec 'full'
 
-    $ttFiles = if ($Mode -eq 'lab') { 20000 } else { 10000 }
     $ttDir = Join-Path $workRoot 'tt-load'
     New-Item -ItemType Directory -Force -Path "$ttDir\src", "$ttDir\dst", "$ttDir\state" | Out-Null
     $payload = [System.Text.Encoding]::ASCII.GetBytes(("TicTackMaxLoad0123456789ABCDEF`n" * 64))
@@ -252,12 +239,12 @@ try {
     }
     Write-Host ''
     $ttBytes = [long]$ttFiles * $payload.Length
-    "sources:`n  - path: '$ttDir\src'`n    destination: '$ttDir\dst'`n    state_db_path: '$ttDir\state'`n    sync:`n      verification: date_and_size`n      initial_sync_workers: 4`nlogging:`n  level: info`n  console: false`n" | Set-Content "$ttDir\cfg.yaml"
-    Measure-Workload 'tt-cold' 'TicTackSv' "cold-initial-$ttFiles" 'load' $ttBytes $ttExe @('--once', '--config', "$ttDir\cfg.yaml")
-    Measure-Workload 'tt-warm' 'TicTackSv' "warm-noop-$ttFiles" 'load' 0 $ttExe @('--once', '--config', "$ttDir\cfg.yaml")
+    "sources:`n  - path: '$ttDir\src'`n    destination: '$ttDir\dst'`n    state_db_path: '$ttDir\state'`n    sync:`n      verification: date_and_size`n      durability: $ttDur`n      initial_sync_workers: 4`nlogging:`n  level: info`n  console: false`n" | Set-Content "$ttDir\cfg.yaml"
+    Measure-Workload 'tt-cold' 'TicTackSv' "cold-initial-$ttFiles" 'load' $ttBytes $ttExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'full'
+    Measure-Workload 'tt-warm' 'TicTackSv' "warm-noop-$ttFiles" 'load' 0 $ttExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'light'
 
     Write-Host '=== [5/5] Corpus Max-Load ==='
-    $cpMb = if ($Mode -eq 'lab') { 256 } else { 64 }
+    $cpMb = if ($Mode -eq 'lab') { 256 } else { 32 }
     $cpDir = Join-Path $workRoot 'corpus-load'
     New-Item -ItemType Directory -Force -Path "$cpDir\store", "$cpDir\state", "$cpDir\out" | Out-Null
     $rawPath = Join-Path $cpDir 'vol.raw'
@@ -269,16 +256,18 @@ try {
     } finally { $fs.Dispose() }
     $cpBytes = [long]$cpMb * 1MB
     "store_path: '$($cpDir -replace '\\','/')/store'`nstate_db_path: '$($cpDir -replace '\\','/')/state'`nchunk_mib: 4`ncompression:`n  level: 3`nlogging:`n  level: info`n  console: false`nretention:`n  keep_last: 2`n" | Set-Content "$cpDir\corpus.yaml"
-    Measure-Workload 'cp-full' 'Corpus' "image-full-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--full')
-    Measure-Workload 'cp-vhdx' 'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '1', '--out', "$cpDir\out\disk.vhdx")
-    Measure-Workload 'cp-ova'  'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '1', '--out', "$cpDir\out\disk.ova")
+    Measure-Workload 'cp-full' 'Corpus' "image-full-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--full') 0 'full'
+    Measure-Workload 'cp-vhdx' 'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '1', '--out', "$cpDir\out\disk.vhdx") 0 'light'
+    Measure-Workload 'cp-ova'  'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '1', '--out', "$cpDir\out\disk.ova") 0 'light'
 
     $workloads | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bareDir 'workloads.json')
     @{ timestamp = $ts; os = 'windows'; cpus = $cores; mode = $Mode; pmu = 'hardware'; cache_dropped = $false } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bareDir 'meta.json')
 
     & python (Join-Path $repoRoot 'perf\summarize.py') $OutDir
-    & python (Join-Path $repoRoot 'perf\delta.py') (Join-Path $OutDir 'perf-summary.json') $Baseline --mode $Mode
+    $deltaArgs = @((Join-Path $repoRoot 'perf\delta.py'), (Join-Path $OutDir 'perf-summary.json'), $Baseline, '--mode', $Mode)
+    if (-not $env:CI -and -not $env:GITHUB_ACTIONS) { $deltaArgs += '--auto-ratchet' }
+    & python @deltaArgs
 } finally {
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

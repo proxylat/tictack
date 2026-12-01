@@ -1129,12 +1129,89 @@
   <section class="doc-page" id="page-diagnostics">
 <header class="article-header">
     <h1 id="diagnostics">Diagnostics &amp; profiling</h1>
-    <p class="article-lede">Three-phase profiling harness: live triage, static analysis, and throughput benchmarks.</p>
+    <p class="article-lede">Three-tier telemetry, code-quality, and hardware profiling pipeline for TicTack and Corpus.</p>
   </header>
 
-<h2 id="diag-harness">Performance &amp; quality pipeline (<code>perf/</code>)</h2>
-    <p>Written in C#/.NET, using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> profiling tools. The unified pipeline in <code>perf/</code> (documented in <code>PERF.md</code>) instruments both <strong>TicTack</strong> and <strong>Corpus</strong> with <code>dotnet-counters</code>, <code>dotnet-gcstats</code>, <code>dotnet-gcdump</code>, <code>dotnet-pstacks</code>, and <code>dotnet-dump</code>, enforces zero warnings and static/structural gates, and outputs Nsight-style tables plus commit-over-commit regression deltas.</p>
+<h2 id="diag-harness">3-Tier Hierarchy (What Runs When)</h2>
+    <p>Written in C#/.NET, using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> diagnostics. All telemetry feeds <code>perf/summarize.py</code> and <code>perf/delta.py</code> (with local <code>--auto-ratchet</code> when runs improve cleanly).</p>
 
+    <div class="code-block">
+      <div class="code-bar">
+        <span class="code-title">pipeline hierarchy</span>
+        <button type="button" class="copy-btn">Copy</button>
+      </div>
+      <div class="tab-pane active">
+        <pre>TIER 1 — MANDATORY ON EVERY COMMIT / PR (GitHub CI + ./perf/verify-commit.sh)
+├── 1. Zero-Warning Build    -> src/ + corpus/ + tests/ (Meziantou.Analyzer + TreatWarningsAsErrors)
+├── 2. Static &amp; Code Quality -> semgrep (r/csharp), ast-grep (rules/), ripwire (--quality-delta)
+├── 3. Unit &amp; Soak Tests     -> TicTack.Tests + Corpus.Tests (BattleHardening, GcSoak, Category=Perf)
+└── 4. Perf Gate (run-perf)  -> 500-file TicTack (durability: full) + 32 MiB Corpus (full/inc/verify/vhdx/ova/gc)
+                                + dotnet-counters, gcstats, gcdump, stack, OS threads
+                                -> summarize.py -> delta.py vs perf/baselines/&lt;os&gt;.json
+
+TIER 2 — ON-DEMAND DEEP PROFILING (Hot-path tuning or regression triage)
+├── BenchmarkDotNet          -> dotnet run -c Release --project perf/benchmarks/TicTack.Benchmarks.csproj
+├── Heap / Hang Dumps        -> ./perf/run-perf.sh --dump (dotnet-dump + dotnet-symbol + cdb.exe on Win)
+└── Unified Kernel+CLR Trace -> sudo dotnet-trace collect-linux (Linux) / PerfView (Windows)
+
+TIER 3 — PRIVATE LAB (Pre-release or major VSS/NTFS/sync/AOT changes)
+├── Private Linux Lab        -> ./perf/linux/capture-lab.sh
+│                               (3,000 files durability:full, 256 MiB Corpus, perf stat PMU, bpftrace, fio, valgrind AOT)
+└── Private Windows Lab      -> .\perf\windows\capture-lab.ps1
+                                (3,000 files, JIT + NativeAOT, WPR/WPA 10 CSVs, Procmon, PerfView, RAMMap, BDN, plugintool,
+                                 optional -WithBattleTest for live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot)</pre>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Tier</th><th>Trigger</th><th>Script / Entrypoint</th><th>Mandatory?</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>1. Commit / PR Gate</strong></td><td>Every commit / PR</td><td><code>.github/workflows/ci.yml</code> &amp; <code>./perf/verify-commit.sh</code></td><td><strong>Yes</strong></td></tr>
+          <tr><td><strong>2. Microbenchmarks &amp; Dumps</strong></td><td>Function tuning or leak/hang triage</td><td><code>perf/benchmarks/TicTack.Benchmarks.csproj</code> / <code>--dump</code></td><td>No (on-demand)</td></tr>
+          <tr><td><strong>3. Private Lab (WPT / eBPF / Hyper-V)</strong></td><td>Pre-release or major VSS/NTFS/sync/AOT work</td><td><code>perf/linux/capture-lab.sh</code> &amp; <code>perf/windows/capture-lab.ps1</code></td><td>No (manual lab)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+<h2 id="diag-matrix">Tool Role Matrix (TicTack vs Corpus)</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Tool</th><th>Target</th><th>What It Measures</th><th>Tier</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>dotnet-counters</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>Live <code>System.Runtime</code> + custom <code>TicTack</code> / <code>Corpus</code> EventSource metrics</td><td>Tier 1 (all workloads)</td></tr>
+          <tr><td><code>dotnet-gcstats</code> / <code>gcdump</code></td><td>TicTack + Corpus (JIT)</td><td>GC pause %, Gen 0/1/2 counts, LOH triggers, heap type histogram</td><td>Tier 1 (<code>idle</code>, <code>cold</code>, <code>cp-full</code>)</td></tr>
+          <tr><td><code>dotnet-stack</code> / <code>pstacks</code></td><td>TicTack + Corpus (JIT)</td><td>Live managed call stacks (<code>dotnet-stack</code>); merged hang-dump stacks (<code>pstacks</code>)</td><td>Tier 1 (<code>stack</code> live; <code>pstacks</code> hang)</td></tr>
+          <tr><td><code>dotnet-dump</code> + <code>dotnet-symbol</code> + <code>cdb.exe</code></td><td>TicTack + Corpus (JIT &amp; AOT)</td><td>Full SOS heap/locks (<code>clrthreads</code>, <code>syncblk</code>) or native AOT stacks (<code>cdb.exe ~*k</code>)</td><td>Tier 2 (<code>--dump</code> / hang)</td></tr>
+          <tr><td><code>perf stat</code></td><td>Linux (TicTack + Corpus)</td><td>Hardware PMU: <code>cycles</code>, <code>instructions</code>, IPC, <code>cache-misses</code>, <code>branch-misses</code></td><td>Tier 3 (Private Linux Lab)</td></tr>
+          <tr><td><code>bpftrace</code> / <code>fio</code></td><td>Linux (TicTack + Corpus)</td><td>Kernel <code>fsync</code> latency histogram, <code>sched_switch</code> off-CPU, raw SSD <code>fsync</code> floor</td><td>Tier 3 (Private Linux Lab)</td></tr>
+          <tr><td><code>valgrind</code> (<code>massif</code>)</td><td>Linux NativeAOT (<code>TicTackSv</code>)</td><td>Native heap peak &amp; leak check (strictly NativeAOT, never JIT CoreCLR)</td><td>Tier 3 (Private Linux Lab)</td></tr>
+          <tr><td><code>WPR</code> + <code>WPA</code> (10 CSVs)</td><td>Windows (TicTack + Corpus)</td><td>CPU sampled hotspots (<code>wpa_cpu_hotspots_sum</code>), waits, File/Disk I/O, Handles, Commit, VAlloc, RefSet</td><td>Tier 3 (Private Windows Lab)</td></tr>
+          <tr><td><code>Procmon</code> (<code>tic.pmc</code>)</td><td>Windows (TicTack + Corpus)</td><td>Syscall counts &amp; latency (<code>CreateFile</code>, <code>FlushBuffersFile</code>, USN <code>FileSystemControl</code>)</td><td>Tier 3 (Private Windows Lab)</td></tr>
+          <tr><td><code>PerfView</code> / <code>RAMMap</code> / <code>etw-mcp</code> / <code>plugintool</code></td><td>Windows (TicTack + Corpus)</td><td>GC stats, physical working-set breakdown, programmatic ETL querying</td><td>Tier 3 (Private Windows Lab)</td></tr>
+          <tr><td><code>BenchmarkDotNet</code></td><td>TicTack + Corpus kernels</td><td>Sub-microsecond CPU &amp; exact byte allocation microbenchmarks (<code>[MemoryDiagnoser]</code>)</td><td>Tier 2 &amp; Tier 3</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+<h2 id="diag-aot-jit">JIT vs NativeAOT Coverage</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Target Build</th><th>EventPipe (<code>dotnet-counters</code>, <code>dotnet-trace</code>)</th><th>Heap / Managed Stacks (<code>gcstats</code>, <code>gcdump</code>, <code>stack</code>)</th><th>OS / Native &amp; Threads (<code>WPR/WPA</code>, <code>PerfView</code>, <code>Procmon</code>, <code>perf</code>, <code>bpftrace</code>, <code>valgrind</code>)</th><th>Dump / Symbols</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>JIT (<code>Corpus</code>, <code>TicTack --jit</code>)</strong></td><td>Full support</td><td>Full support</td><td>Full support (OS threads, kernel I/O, PMU)</td><td><code>dotnet-dump</code> SOS + <code>dotnet-symbol</code></td></tr>
+          <tr><td><strong>NativeAOT (<code>TicTackSv --aot</code>)</strong></td><td><strong>Supported</strong> via <code>&lt;EventSourceSupport&gt;true&lt;/EventSourceSupport&gt;</code></td><td>Limited (no <code>gcdump</code>/SOS heap walk)</td><td><strong>Primary profiler</strong> (WPR/WPA, <code>PerfView</code>, <code>perf</code>, <code>bpftrace</code>, Linux <code>valgrind</code>)</td><td><code>cdb.exe</code> / <code>WinDbg</code> + native symbols</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+<h2 id="diag-commands">Quick Commands</h2>
     <div class="code-block">
       <div class="code-bar">
         <div class="tab-list" role="tablist">
@@ -1145,22 +1222,17 @@
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="cmd">./perf/verify-commit.sh</span>                  # builds + tests + semgrep/ast-grep/ripwire + perf gate
-<span class="cmd">./perf/run-perf.sh</span> --mode ci             # Idle + active load + Corpus + Nsight summary + delta
-<span class="cmd">./perf/linux/capture-lab.sh</span>              # Bare-metal PMU (perf stat) + bpftrace + fio + 100k load</pre>
+        <pre><span class="cmd">./perf/verify-commit.sh</span>                  # 0-warn build + all tests + semgrep/ast-grep/ripwire + perf gate
+<span class="cmd">./perf/run-perf.sh</span> --mode ci             # 500-file durability:full + 32 MiB Corpus + auto-ratchet
+<span class="cmd">./perf/linux/capture-lab.sh</span>              # 3,000-file lab + PMU perf stat + bpftrace + fio + mandatory valgrind AOT</pre>
       </div>
 
       <div class="tab-pane">
         <pre><span class="cmd">pwsh -File perf\run-perf.ps1</span> -Mode ci
-<span class="cmd">pwsh -File perf\windows\capture-lab.ps1</span> -WithBattleTest -WithProcmon</pre>
+<span class="cmd">.\perf\windows\capture-lab.ps1</span>           # JIT + AOT, WPR/WPA 10 CSVs, Procmon, PerfView, RAMMap, BDN, plugintool
+<span class="cmd">.\perf\windows\capture-lab.ps1</span> -WithBattleTest -KeepEtl</pre>
       </div>
     </div>
-
-<h2 id="diag-phases">Pipeline stages</h2>
-    <ul>
-      <li><strong>CI &amp; Pre-Push Gate:</strong> Enforces 0 warnings (<code>TreatWarningsAsErrors</code>), runs unit/soak/battle-hermetic tests, runs <code>semgrep r/csharp</code>, <code>ast-grep scan</code> (<code>rules/</code>), and <code>ripwire --quality-delta</code>, then executes Idle + Active Max-Load scenarios for both TicTack (<code>TicTack</code> EventSource) and Corpus (<code>Corpus</code> EventSource) and compares against <code>perf/baselines/&lt;os&gt;.json</code> via <code>perf/delta.py</code>.</li>
-      <li><strong>Private Lab Profiling (Linux &amp; Windows):</strong> Unlocks Linux hardware PMU (<code>perf stat</code>) + unified <code>bpftrace</code> + <code>fio</code> + NativeAOT <code>valgrind</code>, and on Windows captures WPR/WPA (10 curated tables via <code>Profilers.wpaProfile</code>), PerfView, RAMMap/VMMap, Procmon CLI (<code>procmon_sum</code>), <code>cdb.exe</code> native dumps, <code>diskspd</code>, live NTFS VSS, and Hyper-V Gen 2 boot (<code>battle-test-w11.ps1</code>).</li>
-    </ul>
 
 <h2 id="tests">Running tests</h2>
     <p>Run the cross-platform xUnit suites for TicTack and Corpus, or filter for Windows-only native tests.</p>
@@ -1171,11 +1243,11 @@
       </div>
       <div class="tab-pane active">
         <pre><span class="comment"># Cross-platform unit + crash-injection tests</span>
-<span class="cmd">dotnet test</span> tests/TicTack.Tests.csproj
-<span class="cmd">dotnet test</span> corpus/tests/Corpus.Tests.csproj
+<span class="cmd">dotnet test</span> tests/TicTack.Tests.csproj -c Release
+<span class="cmd">dotnet test</span> corpus/tests/Corpus.Tests.csproj -c Release
 
 <span class="comment"># Windows-only native watcher / VSS / JobObject tests</span>
-<span class="cmd">dotnet test</span> tests\TicTack.Tests.csproj --filter <span class="str">"Category=Windows"</span></pre>
+<span class="cmd">dotnet test</span> tests\TicTack.Tests.csproj -c Release --filter <span class="str">"Category=Windows"</span></pre>
       </div>
     </div>
   <footer class="article-footer">

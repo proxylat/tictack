@@ -58,7 +58,6 @@ pick_tool() {
 T_COUNTERS="$(pick_tool dotnet-counters)"
 T_GCSTATS="$(pick_tool dotnet-gcstats)"
 T_GCDUMP="$(pick_tool dotnet-gcdump)"
-T_PSTACKS="$(pick_tool dotnet-pstacks)"
 T_STACK="$(pick_tool dotnet-stack)"
 T_DUMP="$(pick_tool dotnet-dump)"
 T_SYMBOL="$(pick_tool dotnet-symbol)"
@@ -87,33 +86,14 @@ if [ "$SKIP_TESTS" -eq 0 ]; then
     "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --filter "Category=Perf" --logger "console;verbosity=detailed" >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
 fi
 
-echo "=== [3/5] Static & Structural Quality ==="
-SEMGREP_N="null"
-if have semgrep; then
-    semgrep --config r/csharp --metrics off --json -o "$BARE_DIR/semgrep.json" "$REPO_ROOT/src" "$REPO_ROOT/corpus" >"$BARE_DIR/semgrep.log" 2>&1 || true
-    SEMGREP_N=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1])).get('results',[])))" "$BARE_DIR/semgrep.json" 2>/dev/null || echo "null")
-fi
-AST_N="null"
-if have ast-grep; then
-    (cd "$REPO_ROOT" && ast-grep scan --json >"$BARE_DIR/ast-grep.json" 2>"$BARE_DIR/ast-grep.log") || true
-    AST_N=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d) if isinstance(d,list) else 0)" "$BARE_DIR/ast-grep.json" 2>/dev/null || echo "null")
-fi
-RIPWIRE_GATING="null"
-if have ripwire; then
-    (cd "$REPO_ROOT" && ripwire . --quality-delta --scope="src/**,corpus/**" --legend=compact >"$BARE_DIR/ripwire-delta.xml" 2>&1) || true
-    RIPWIRE_GATING=$(grep -oE 'gating="[0-9]+"' "$BARE_DIR/ripwire-delta.xml" | head -1 | grep -oE '[0-9]+' || echo "0")
-fi
-
 python3 - <<PY >"$BARE_DIR/quality.json"
 import json
-def num(s):
-    return None if s == "null" else int(s)
 print(json.dumps({
     "build_warnings": $WARN_COUNT,
     "tests_failed": $TESTS_FAILED,
-    "semgrep_findings": num("$SEMGREP_N"),
-    "ast_grep_findings": num("$AST_N"),
-    "ripwire_gating": num("$RIPWIRE_GATING"),
+    "semgrep_findings": None,
+    "ast_grep_findings": None,
+    "ripwire_gating": None,
 }, indent=2))
 PY
 
@@ -122,9 +102,9 @@ WORKLOADS_NDJSON="$BARE_DIR/workloads.ndjson"
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 CORES=$(nproc 2>/dev/null || echo 1)
 
-# Helper: run a background command with counters/gcstats/gcdump/pstacks & /proc telemetry
+# Helper: run a background command with counters/gcstats/gcdump/stack & /proc telemetry
 measure_proc() {
-    local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6"
+    local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}"
     local logf="$BARE_DIR/${wid}.log"
     local t0 t1 elapsed_ms pid c_pid g_pid peak_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0
 
@@ -145,15 +125,15 @@ measure_proc() {
         $T_COUNTERS collect -p "$pid" --counters "$prov" --refresh-interval 1 --format json --duration 00:01:00 -o "$BARE_DIR/${wid}-counters.json" >/dev/null 2>&1 &
         c_pid=$!
     fi
-    if [ -n "$T_GCSTATS" ] && [ -d "/proc/$pid" ]; then
+    if [ "$depth" = "full" ] && [ -n "$T_GCSTATS" ] && [ -d "/proc/$pid" ]; then
         timeout -s INT 45 $T_GCSTATS "$pid" >"$BARE_DIR/${wid}-gcstats.txt" 2>&1 &
         g_pid=$!
     fi
-    if [ -n "$T_GCDUMP" ] && [ -d "/proc/$pid" ]; then
+    if [ "$depth" = "full" ] && [ -n "$T_GCDUMP" ] && [ -d "/proc/$pid" ]; then
         $T_GCDUMP collect -p "$pid" -o "$BARE_DIR/${wid}-base.gcdump" >/dev/null 2>&1 || true
     fi
 
-    local pstacks_taken=0 stack_taken=0 dump_taken=0
+    local stack_taken=0 dump_taken=0
     while kill -0 "$pid" 2>/dev/null; do
         if [ -r "/proc/$pid/status" ]; then
             local rss th fd
@@ -177,12 +157,10 @@ measure_proc() {
         fi
         if [ "$stack_taken" -eq 0 ]; then
             ps -L -p "$pid" -o lwp,stat,wchan:24,comm >"$BARE_DIR/${wid}-threads.txt" 2>/dev/null || true
-            [ -n "$T_STACK" ] && $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 || true
+            if [ "$depth" = "full" ] && [ -n "$T_STACK" ]; then
+                $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 || true
+            fi
             stack_taken=1
-        fi
-        if [ "$pstacks_taken" -eq 0 ] && [ -n "$T_PSTACKS" ]; then
-            $T_PSTACKS -p "$pid" >"$BARE_DIR/${wid}-pstacks.txt" 2>&1 || true
-            pstacks_taken=1
         fi
         if [ "$WITH_DUMP" -eq 1 ] && [ "$dump_taken" -eq 0 ] && [ -n "$T_DUMP" ]; then
             local dmp="$WORK_ROOT/${wid}.dmp"
@@ -277,10 +255,15 @@ else
     TT_CMD="'$DOTNET' '$TICTACK_DLL'"
 fi
 
-measure_proc "tt-idle" "TicTackSv" "idle" "idle" 0 \
-    "timeout -s INT 8 $TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'"
+if [ "$MODE" = "lab" ]; then
+    TT_IDLE_S=8; TT_FILES=3000; TT_DUR="full"; CP_MB=256
+else
+    TT_IDLE_S=5; TT_FILES=500; TT_DUR="full"; CP_MB=32
+fi
 
-if [ "$MODE" = "lab" ]; then TT_FILES=20000; else TT_FILES=10000; fi
+measure_proc "tt-idle" "TicTackSv" "idle" "idle" 0 \
+    "timeout -s INT $TT_IDLE_S $TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full"
+
 TT_DIR="$WORK_ROOT/tt-load"
 mkdir -p "$TT_DIR/src" "$TT_DIR/dst" "$TT_DIR/state"
 python3 - <<PY
@@ -310,7 +293,7 @@ sources:
     debounce_seconds: 0
     sync:
       verification: date_and_size
-      durability: full
+      durability: $TT_DUR
       initial_sync_workers: 4
 logging:
   level: info
@@ -325,7 +308,7 @@ sources:
     debounce_seconds: 0
     sync:
       verification: hash
-      durability: full
+      durability: $TT_DUR
       initial_sync_workers: 4
 logging:
   level: info
@@ -334,17 +317,18 @@ logging:
 EOF
 
 measure_proc "tt-cold" "TicTackSv" "cold-initial-${TT_FILES}" "load" "$TT_BYTES" \
-    "$TT_CMD --once --config '$TT_DIR/cfg.yaml'"
+    "$TT_CMD --once --config '$TT_DIR/cfg.yaml'" "full"
 measure_proc "tt-warm" "TicTackSv" "warm-noop-${TT_FILES}" "load" 0 \
-    "$TT_CMD --once --config '$TT_DIR/cfg.yaml'"
-rm -rf "$TT_DIR/dst" "$TT_DIR/state"
-measure_proc "tt-hash" "TicTackSv" "hash-verify-${TT_FILES}" "load" "$TT_BYTES" \
-    "$TT_CMD --once --config '$TT_DIR/cfg-hash.yaml'"
+    "$TT_CMD --once --config '$TT_DIR/cfg.yaml'" "light"
+if [ "$MODE" = "lab" ]; then
+    rm -rf "$TT_DIR/dst" "$TT_DIR/state"
+    measure_proc "tt-hash" "TicTackSv" "hash-verify-${TT_FILES}" "load" "$TT_BYTES" \
+        "$TT_CMD --once --config '$TT_DIR/cfg-hash.yaml'" "light"
+fi
 
 echo "=== [5/5] Corpus Max-Load (Full / Inc / GC / DeepVerify / VHDX / OVA) ==="
 CP_DIR="$WORK_ROOT/corpus-load"
 mkdir -p "$CP_DIR/store" "$CP_DIR/state" "$CP_DIR/out"
-if [ "$MODE" = "lab" ]; then CP_MB=256; else CP_MB=64; fi
 python3 - <<PY
 import os
 p = "$CP_DIR/vol.raw"
@@ -375,7 +359,7 @@ retention:
 EOF
 
 measure_proc "cp-full" "Corpus" "image-full-${CP_MB}MiB" "load" "$CP_BYTES" \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --image --volume '$CP_DIR/vol.raw' --name bench --inline --full"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --image --volume '$CP_DIR/vol.raw' --name bench --inline --full" "full"
 python3 -c "
 p = '$CP_DIR/vol.raw'
 with open(p, 'r+b') as f:
@@ -383,15 +367,15 @@ with open(p, 'r+b') as f:
     f.write(b'DIRTY' * 1024)
 "
 measure_proc "cp-inc" "Corpus" "image-inc-${CP_MB}MiB" "load" "$CP_BYTES" \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --image --volume '$CP_DIR/vol.raw' --name bench --inline --incremental"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --image --volume '$CP_DIR/vol.raw' --name bench --inline --incremental" "light"
 measure_proc "cp-verify" "Corpus" "deep-verify" "load" "$CP_BYTES" \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --deep-verify --snapshot 2"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --deep-verify --snapshot 2" "light"
 measure_proc "cp-vhdx" "Corpus" "export-vhdx-${CP_MB}MiB" "load" "$CP_BYTES" \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --export-vhdx --snapshot 2 --out '$CP_DIR/out/disk.vhdx'"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --export-vhdx --snapshot 2 --out '$CP_DIR/out/disk.vhdx'" "light"
 measure_proc "cp-ova" "Corpus" "export-ova-${CP_MB}MiB" "load" "$CP_BYTES" \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --export-ova --snapshot 2 --out '$CP_DIR/out/disk.ova'"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --export-ova --snapshot 2 --out '$CP_DIR/out/disk.ova'" "light"
 measure_proc "cp-gc" "Corpus" "gc-prune" "load" 0 \
-    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --gc --confirm"
+    "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --gc --confirm" "light"
 
 python3 - <<PY >"$BARE_DIR/workloads.json"
 import json
@@ -424,4 +408,6 @@ for f in "$BARE_DIR/ast-grep.log" "$BARE_DIR/semgrep.log"; do
 done
 
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR"
-python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE"
+RATCHET_FLAG=""
+[ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && RATCHET_FLAG="--auto-ratchet"
+python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE" $RATCHET_FLAG
