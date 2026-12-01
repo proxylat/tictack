@@ -291,9 +291,10 @@ namespace TicTack
 
         private void OnChanged(object? sender, FileChangedEventArgs e)
         {
-            _debounce[e.FullPath] = DateTime.UtcNow.AddSeconds(_config.DebounceSeconds);
+            var deadline = DateTime.UtcNow.AddSeconds(_config.DebounceSeconds);
+            _debounce[e.FullPath] = deadline;
             _pendingEvents[e.FullPath] = e;
-            _drain.Signal(e.FullPath, _debounce[e.FullPath]);
+            _drain.Signal(e.FullPath, deadline);
             // Restore fast path: a reappearing file drops its hold row by
             // indexed key. CancelIfPending is a no-op without I/O unless
             // holds exist, so the steady-state hot path stays untouched.

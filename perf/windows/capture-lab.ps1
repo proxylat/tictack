@@ -1,11 +1,9 @@
 <#
-Windows Lab Collector (PowerShell 5.1 compatible):
-  1. Resolves WPR, wpaexporter, PerfView, Procmon (+ tic.pmc), RAMMap, VMMap from -ToolsDir / $env:TICTACK_TOOLS_DIR / PATH
-  2. Starts WPR (General/Verbose/File: GeneralProfile + CPU + DiskIO + FileIO + Heap + VirtualAllocation + Handle + ReferenceSet + ResidentSet + DotNET + TicTack.wprp!TicTackEvents) + optional PerfView + optional Procmon
-  3. Runs TicTack + Corpus lab workloads (run-perf.ps1 -Mode lab) + optional BenchmarkDotNet
-  4. Captures RAMMap snapshot, stops WPR/PerfView/Procmon, exports & scrubs WPA 10-table CSVs BEFORE battle-test-w11.ps1
-  5. Optionally runs live OS Disk 0 VSS + Hyper-V Gen 2 battle test (battle-test-w11.ps1)
-  6. Runs summarize.py -> delta.py
+Windows Private Lab Collector (PowerShell 5.1 compatible):
+  Defaults ON: WPR (General/Verbose/File + TicTack.wprp!TicTackEvents) + wpaexporter (10 CSVs)
+    + Procmon (tic.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
+    + BOTH JIT and NativeAOT TicTack runs.
+  Optional: -WithBattleTest (live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot), -KeepEtl (for etw-mcp), -WithDump.
 #>
 [CmdletBinding()]
 param(
@@ -14,14 +12,8 @@ param(
     [string]$ToolsDir = $env:TICTACK_TOOLS_DIR,
     [string]$BattleWorkDir = $env:CORPUS_BATTLE_DIR,
     [string]$WprProfile = '',
-    [string]$AotExe = '',
-    [switch]$WithAot,
     [switch]$WithBattleTest,
-    [switch]$WithProcmon,
-    [switch]$WithPerfView,
-    [switch]$WithBdn,
     [switch]$WithDump,
-    [switch]$WithPluginsCli,
     [switch]$KeepEtl
 )
 $ErrorActionPreference = 'Stop'
@@ -84,14 +76,14 @@ if ($hasWpr) {
 
 $pvProc = $null
 $pvZip = Join-Path $OutDir 'perfview.etl.zip'
-if ($WithPerfView -and $perfViewExe -and (Test-Path $perfViewExe)) {
+if ($perfViewExe -and (Test-Path $perfViewExe)) {
     $pvArgs = @('/GCCollectOnly', '/AcceptEULA', '/nogui', '/NoNGenRundown', "/DataFile:$pvZip", '/MaxCollectSec:300', 'collect')
     $pvProc = Start-Process -FilePath $perfViewExe -ArgumentList $pvArgs -PassThru -WindowStyle Hidden
     Start-Sleep -Seconds 2
 }
 
 $pmPml = Join-Path $OutDir 'procmon.pml'
-if ($WithProcmon -and $pmExe -and (Test-Path $pmExe)) {
+if ($pmExe -and (Test-Path $pmExe)) {
     & $pmExe /Terminate *> $null
     Start-Sleep -Seconds 1
     $pmArgs = @('/AcceptEula', '/Quiet', '/Minimized', '/BackingFile', $pmPml)
@@ -108,22 +100,28 @@ try {
         Remove-Item -LiteralPath $spdDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    if ($WithAot -and -not $AotExe) {
-        $aotDir = Join-Path $OutDir 'aot-bin'
-        & dotnet publish (Join-Path $repoRoot 'src\TicTack.csproj') -p:PublishProfile=Aot -o $aotDir -v q --nologo > (Join-Path $bareDir 'build-tictack-aot.log') 2>&1
-        if (Test-Path (Join-Path $aotDir 'TicTackSv.exe')) { $AotExe = Join-Path $aotDir 'TicTackSv.exe' }
-    }
-
+    # 1) JIT pass (TicTack + Corpus)
     $pubArgs = @{ Mode = $Mode; OutDir = $OutDir; SkipTests = $true }
-    if ($AotExe)   { $pubArgs['AotExe'] = $AotExe }
     if ($WithDump) { $pubArgs['WithDump'] = $true }
     & (Join-Path $repoRoot 'perf\run-perf.ps1') @pubArgs
 
-    if ($WithBdn) {
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        & dotnet run -c Release --project (Join-Path $repoRoot 'perf\benchmarks\TicTack.Benchmarks.csproj') -- --filter '*FilterBenchmarks*|*CorpusBenchmarks*' > (Join-Path $bareDir 'bdn.log') 2>&1
-        $ErrorActionPreference = $prev
+    # 2) NativeAOT pass (TicTackSv.exe --aot with EventSourceSupport=true)
+    $aotDir = Join-Path $OutDir 'aot-bin'
+    $aotOut = Join-Path $OutDir 'aot'
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & dotnet publish (Join-Path $repoRoot 'src\TicTack.csproj') -p:PublishProfile=Aot -o $aotDir -v q --nologo > (Join-Path $bareDir 'build-tictack-aot.log') 2>&1
+    $ErrorActionPreference = $prev
+    $aotExe = Join-Path $aotDir 'TicTackSv.exe'
+    if (Test-Path $aotExe) {
+        $aotArgs = @{ Mode = $Mode; OutDir = $aotOut; SkipTests = $true; AotExe = $aotExe }
+        if ($WithDump) { $aotArgs['WithDump'] = $true }
+        & (Join-Path $repoRoot 'perf\run-perf.ps1') @aotArgs
     }
+
+    # 3) BenchmarkDotNet microbenchmarks
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & dotnet run -c Release --project (Join-Path $repoRoot 'perf\benchmarks\TicTack.Benchmarks.csproj') -- --filter '*FilterBenchmarks*|*CorpusBenchmarks*' > (Join-Path $bareDir 'bdn.log') 2>&1
+    $ErrorActionPreference = $prev
 
     if ($rammapExe -and (Test-Path $rammapExe)) {
         $rmp = Join-Path $OutDir 'lab.rmp'
@@ -148,7 +146,7 @@ finally {
         try { $pvProc.WaitForExit(15000) | Out-Null } catch { }
     }
 
-    if ($WithProcmon -and $pmExe -and (Test-Path $pmExe)) {
+    if ($pmExe -and (Test-Path $pmExe)) {
         & $pmExe /Terminate *> $null
         Start-Sleep -Seconds 2
         $pmCsv = Join-Path $OutDir 'procmon.csv'
@@ -176,7 +174,7 @@ finally {
                 Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
             }
         }
-        if ($WithPluginsCli -and (Test-Path $etl)) {
+        if (Test-Path $etl) {
             $plugCli = Get-Command 'plugintool' -ErrorAction SilentlyContinue
             if ($plugCli) {
                 & $plugCli.Source --help > (Join-Path $bareDir 'perf-plugins-cli.txt') 2>&1
@@ -209,4 +207,4 @@ if ($WithBattleTest) {
 }
 
 & python (Join-Path $repoRoot 'perf\summarize.py') $OutDir
-& python (Join-Path $repoRoot 'perf\delta.py') (Join-Path $OutDir 'perf-summary.json') (Join-Path $repoRoot 'perf\baselines\lab-w11.json') --mode lab
+& python (Join-Path $repoRoot 'perf\delta.py') (Join-Path $OutDir 'perf-summary.json') (Join-Path $repoRoot 'perf\baselines\lab-w11.json') --mode lab --auto-ratchet

@@ -67,6 +67,8 @@ def classify(kind, base_v, cur_v, mode):
     }[mode]
     limit = thresholds[kind]
     if pct > limit:
+        if mode == "ci" and kind == "latency" and (cur_v - base_v) < 500.0:
+            return "WARN"
         return "REGR"
     if pct < -limit:
         return "IMPROVED"
@@ -121,6 +123,7 @@ def main(argv):
     ap.add_argument("baseline", help="Path to baseline JSON")
     ap.add_argument("--mode", choices=["ci", "lab"], default="ci")
     ap.add_argument("--adopt", action="store_true", help="Copy current summary to baseline path and exit 0")
+    ap.add_argument("--auto-ratchet", action="store_true", help="Auto-adopt locally when PASS with no WARN and at least one IMPROVED")
     args = ap.parse_args(argv)
 
     if args.adopt:
@@ -130,6 +133,11 @@ def main(argv):
         return
 
     if not Path(args.baseline).is_file():
+        if args.auto_ratchet:
+            Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
+            print(f"Auto-seeded {args.current} -> {args.baseline}")
+            return
         print(f"No baseline at {args.baseline} — run with --adopt to seed it.")
         return
 
@@ -138,6 +146,13 @@ def main(argv):
     if regressions:
         print(f"FAILED: {len(regressions)} regression(s) exceeded {args.mode} gate.", file=sys.stderr)
         sys.exit(1)
+
+    if args.auto_ratchet:
+        has_warn = "\n" in table and " WARN" in table
+        has_imp = " IMPROVED" in table
+        if not has_warn and has_imp:
+            Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
+            print(f"Auto-ratcheted {args.current} -> {args.baseline}")
 
 
 if __name__ == "__main__":

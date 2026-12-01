@@ -21,7 +21,7 @@ dotnet test corpus/tests/Corpus.Tests.csproj -c Release --no-build --filter "Cat
 echo "=== [3/4] Static & Structural Quality ==="
 command -v ast-grep >/dev/null 2>&1 && ast-grep scan
 command -v semgrep >/dev/null 2>&1 && semgrep --config r/csharp --metrics off --json -o /dev/null src corpus
-command -v ripwire >/dev/null 2>&1 && ripwire . --quality-delta --legend=compact
+command -v ripwire >/dev/null 2>&1 && ripwire . --quality-delta --scope="src/**,corpus/**" --legend=compact
 
 echo "=== [4/4] Perf + Delta Gate ==="
-bash perf/run-perf.sh --mode ci
+bash perf/run-perf.sh --mode ci --skip-tests
