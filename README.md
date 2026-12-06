@@ -10,10 +10,12 @@
 
 **One-way file synchronization, system image backup, and third-party automations.**
 
-Written in C#/.NET, profiled and verified with Windows Performance Toolkit (WPT), `perf`, `valgrind`, eBPF (`bpftrace`), and `.NET` diagnostics.
+Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Performance Toolkit (WPT), `perf`, `valgrind`, eBPF (`bpftrace`), and `.NET` diagnostics.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512bd4.svg)](https://dotnet.microsoft.com)
+[![NativeAOT](https://img.shields.io/badge/NativeAOT-Windows%20%7C%20Linux-5c2d91.svg)](https://github.com/proxylat/tictack/releases)
+[![Releases](https://img.shields.io/github/v/release/proxylat/tictack?label=Releases&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-informational.svg)](https://proxylat.github.io/tictack/)
 [![Docs](https://img.shields.io/badge/docs-proxylat.github.io%2Ftictack-blue.svg)](https://proxylat.github.io/tictack/)
 
@@ -69,11 +71,18 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 - **One-way authority:** TicTack mirrors source to destination; it does not perform bidirectional merge conflict resolution.
 - **No `%VAR%` or `~` expansion in config paths:** Because services run as `LocalSystem` or `root`, environment variables would resolve to the wrong profile. Use full paths (`C:\Users\Alice\Desktop`, `/home/alice/Pictures`) or Windows `[VolumeLabel]` syntax.
 
+## Pre-built Releases & Package Managers
+
+Pre-built NativeAOT binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`, Linux `.tar.gz` / `.deb` / detached `.dbg`, `SHA256SUMS.txt`, and GitHub build provenance attestations) are published on [GitHub Releases](https://github.com/proxylat/tictack/releases).
+
+- **Scoop (Windows):** `scoop bucket add tictack https://github.com/proxylat/tictack && scoop install tictack`
+- **WinGet (Windows):** manifests live in `packaging/winget/` (`Proxylat.TicTack`).
+
 ## Documentation
 
 Live site: **https://proxylat.github.io/tictack/**
 
-- [Overview](https://proxylat.github.io/tictack/index.html#page-overview) · [Requirements & constraints](https://proxylat.github.io/tictack/index.html#page-requirements) · [Quickstart](https://proxylat.github.io/tictack/index.html#page-setup) · [CLI (TicTack)](https://proxylat.github.io/tictack/index.html#page-cli) · [YAML (TicTack)](https://proxylat.github.io/tictack/index.html#page-configuration) · [Remote sync](https://proxylat.github.io/tictack/index.html#page-remote) · [Third-party automations](https://proxylat.github.io/tictack/index.html#page-jobs) · [Corpus (Architecture)](https://proxylat.github.io/tictack/index.html#page-corpus) · [CLI (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-cli) · [YAML (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-yaml) · [Diagnostics & profiling](https://proxylat.github.io/tictack/index.html#page-diagnostics)
+- [Overview](https://proxylat.github.io/tictack/index.html#page-overview) · [Requirements & constraints](https://proxylat.github.io/tictack/index.html#page-requirements) · [Quickstart](https://proxylat.github.io/tictack/index.html#page-setup) · [CLI (TicTack)](https://proxylat.github.io/tictack/index.html#page-cli) · [YAML (TicTack)](https://proxylat.github.io/tictack/index.html#page-configuration) · [Remote sync](https://proxylat.github.io/tictack/index.html#page-remote) · [Third-party automations](https://proxylat.github.io/tictack/index.html#page-jobs) · [Corpus (Architecture)](https://proxylat.github.io/tictack/index.html#page-corpus) · [CLI (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-cli) · [YAML (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-yaml) · [Profiling & Security](https://proxylat.github.io/tictack/index.html#page-diagnostics)
 
 ## License
 

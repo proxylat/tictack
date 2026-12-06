@@ -1,0 +1,17 @@
+# Update InstallerSha256 from SHA256SUMS.txt on GitHub Release v2.4.0 before submitting PR to microsoft/winget-pkgs
+PackageIdentifier: Proxylat.TicTack
+PackageVersion: 2.4.0
+InstallerLocale: en-US
+InstallerType: inno
+Scope: machine
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/proxylat/tictack/releases/download/v2.4.0/TicTackSetup-2.4.0.exe
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS
+ManifestType: installer
+ManifestVersion: 1.6.0

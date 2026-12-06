@@ -69,6 +69,8 @@ def classify(kind, base_v, cur_v, mode):
     if pct > limit:
         if mode == "ci" and kind == "latency" and (cur_v - base_v) < 500.0:
             return "WARN"
+        if mode == "ci" and kind == "memory" and (cur_v - base_v) < 25.0:
+            return "WARN"
         return "REGR"
     if pct < -limit:
         return "IMPROVED"

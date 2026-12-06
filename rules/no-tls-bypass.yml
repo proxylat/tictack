@@ -1,0 +1,18 @@
+# Never disable TLS certificate validation. Only src/RemoteSource.cs is exempt
+# because TTRM v1 authenticates the ephemeral TLS cert via mutual PSK HMAC.
+
+id: no-tls-bypass
+language: csharp
+severity: error
+message: >-
+  Never bypass TLS certificate validation in product code.
+files:
+  - src/**
+  - corpus/**
+ignores:
+  - corpus/tests/**
+  - src/RemoteSource.cs
+rule:
+  any:
+    - pattern: DangerousAcceptAnyServerCertificateValidator
+    - pattern: ServerCertificateValidationCallback

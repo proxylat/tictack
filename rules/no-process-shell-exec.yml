@@ -1,0 +1,14 @@
+# Never spawn processes with UseShellExecute = true in service/imager code.
+
+id: no-process-shell-exec
+language: csharp
+severity: error
+message: >-
+  Do not set UseShellExecute = true in product code; invoke binaries directly.
+files:
+  - src/**
+  - corpus/**
+ignores:
+  - corpus/tests/**
+rule:
+  pattern: UseShellExecute = true

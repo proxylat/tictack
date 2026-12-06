@@ -839,13 +839,13 @@ public class SchedulerTests
             File.WriteAllBytes(Path.Combine(watchDir, "huge.bin"), new byte[2 * 1024 * 1024]);
 
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline && (!File.Exists(outList) || !File.ReadAllText(outList).Contains("ABS:", StringComparison.Ordinal)))
+            while (DateTime.UtcNow < deadline && !TryReadAllText(outList).Contains("ABS:", StringComparison.Ordinal))
                 await Task.Delay(50);
 
             Assert.True(File.Exists(outList), "Watch job should have written captured manifest");
             // Give finally block a moment to clean up the temp manifest files
             await Task.Delay(100);
-            var text = File.ReadAllText(outList);
+            var text = TryReadAllText(outList);
             Assert.Contains("keep.txt", text);
             Assert.DoesNotContain("skip.tmp", text);
             Assert.DoesNotContain("huge.bin", text);
@@ -958,11 +958,11 @@ public class SchedulerTests
             scheduler.Start();
 
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline && !File.Exists(outFile))
+            while (DateTime.UtcNow < deadline && !TryReadAllText(outFile).Contains("missed.txt", StringComparison.Ordinal))
                 await Task.Delay(50);
 
             Assert.True(File.Exists(outFile), "Boot replay should have run pending watch file");
-            Assert.Contains("missed.txt", File.ReadAllText(outFile));
+            Assert.Contains("missed.txt", TryReadAllText(outFile));
 
             await Task.Delay(150);
             using var verifyStore = new JobRunStore(Path.Combine(stateDir, "jobs.db"));
@@ -1257,5 +1257,20 @@ public class SchedulerTests
         using var scope = VssSnapshotScope.TryCreateMount(Path.GetTempPath(), log);
         if (!OperatingSystem.IsWindows())
             Assert.Null(scope);
+    }
+
+    private static string TryReadAllText(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return string.Empty;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            return sr.ReadToEnd();
+        }
+        catch (IOException)
+        {
+            return string.Empty;
+        }
     }
 }

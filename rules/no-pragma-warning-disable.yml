@@ -1,0 +1,19 @@
+# Do not add new #pragma warning disable suppressions; fix the underlying warning.
+# Only the two single-TFM (net10.0-windows) Unix platform guards are exempt.
+
+id: no-pragma-warning-disable
+language: csharp
+severity: error
+message: >-
+  Do not add #pragma warning disable in product code. Fix the underlying
+  warning instead.
+files:
+  - src/**
+  - corpus/**
+ignores:
+  - corpus/tests/**
+  - src/ConfigGuard.cs
+  - src/DestinationGuard.cs
+rule:
+  kind: preproc_pragma
+  regex: "warning\\s+disable"

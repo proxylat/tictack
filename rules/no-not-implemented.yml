@@ -1,0 +1,14 @@
+# Do not leave unimplemented stubs in production code.
+
+id: no-not-implemented
+language: csharp
+severity: error
+message: >-
+  Do not leave throw new NotImplementedException() in product code.
+files:
+  - src/**
+  - corpus/**
+ignores:
+  - corpus/tests/**
+rule:
+  pattern: throw new NotImplementedException($$$)

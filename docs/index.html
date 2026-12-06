@@ -64,7 +64,7 @@
     <div class="nav-section">
       <div class="nav-section-title">Operations</div>
       <ul class="nav-list">
-        <li><a class="nav-item" href="#page-diagnostics">Diagnostics &amp; profiling</a></li>
+        <li><a class="nav-item" href="#page-diagnostics">Profiling &amp; Security</a></li>
       </ul>
     </div>
   </aside>
@@ -1132,12 +1132,12 @@
 
   <section class="doc-page" id="page-diagnostics">
 <header class="article-header">
-    <h1 id="diagnostics">Diagnostics &amp; profiling</h1>
-    <p class="article-lede">Two-tier telemetry, code-quality, and automated deep hardware profiling pipeline for TicTack and Corpus.</p>
+    <h1 id="diagnostics">Profiling &amp; Security</h1>
+    <p class="article-lede">Two-tier telemetry, security &amp; structural quality guards, and automated deep hardware profiling for TicTack and Corpus.</p>
   </header>
 
 <h2 id="diag-harness">2-Tier Hierarchy (What Runs When)</h2>
-    <p>Written in C#/.NET, using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> diagnostics. All telemetry feeds <code>perf/summarize.py</code> and <code>perf/delta.py</code> (with local <code>--auto-ratchet</code> when runs improve cleanly).</p>
+    <p>Written in C#/.NET (NativeAOT-compiled), using Windows Performance Toolkit (WPT), <code>perf</code>, <code>valgrind</code>, BPF (<code>bpftrace</code>), and <code>.NET</code> diagnostics. All telemetry feeds <code>perf/summarize.py</code> and <code>perf/delta.py</code> (with local <code>--auto-ratchet</code> when runs improve cleanly).</p>
 
     <div class="code-block">
       <div class="code-bar">
@@ -1168,6 +1168,20 @@ TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major V
         <tr><th>Tier</th><th>Trigger</th><th>Script / Entrypoint</th><th>Mandatory?</th></tr>
         <tr><td><strong>1. Commit / PR Gate</strong></td><td>Every commit / PR</td><td><code>.github/workflows/ci.yml</code> &amp; <code>./perf/verify-commit.sh</code></td><td><strong>Yes</strong></td></tr>
         <tr><td><strong>2. Private Lab Deep Profiling</strong></td><td>Pre-release or major VSS/NTFS/sync/AOT work</td><td><code>perf/linux/capture-lab.sh</code> &amp; <code>perf/windows/capture-lab.ps1</code></td><td>No (automated lab)</td></tr>
+      </table>
+    </div>
+
+<h2 id="diag-security">Security &amp; Structural Quality Guards</h2>
+    <p>Every commit, pull request, and release tag passes automated static, dependency, and provenance checks in CI and <code>./perf/verify-commit.sh</code>:</p>
+    <div class="table-scroll">
+      <table>
+        <tr><th>Guard</th><th>Scope</th><th>What It Enforces</th></tr>
+        <tr><td><strong>Zero-warning builds</strong></td><td><code>src/</code>, <code>corpus/</code>, <code>tests/</code></td><td><code>Meziantou.Analyzer</code> + <code>TreatWarningsAsErrors=true</code> + <code>IsAotCompatible=true</code></td></tr>
+        <tr><td><strong><code>ast-grep</code> banked rules (<code>rules/</code>)</strong></td><td><code>src/**</code>, <code>corpus/**</code></td><td>8 rules: <code>no-gc-collect</code>, <code>no-sync-over-async-result</code>, <code>no-sync-over-async-wait</code>, <code>no-pragma-warning-disable</code>, <code>no-secret-log</code>, <code>no-not-implemented</code>, <code>no-tls-bypass</code>, <code>no-process-shell-exec</code></td></tr>
+        <tr><td><strong><code>semgrep</code> + CodeQL</strong></td><td><code>src/</code>, <code>corpus/</code></td><td><code>semgrep --config r/csharp</code> and GitHub CodeQL path-injection / security queries</td></tr>
+        <tr><td><strong>NuGet CVE audit</strong></td><td><code>TicTack.csproj</code>, <code>Corpus.csproj</code></td><td><code>dotnet list package --vulnerable --include-transitive</code> fails CI on any known CVE</td></tr>
+        <tr><td><strong><code>ripwire --quality-delta</code></strong></td><td><code>src/**</code>, <code>corpus/**</code></td><td>Detects structural complexity and maintainability regressions across commits</td></tr>
+        <tr><td><strong>Release integrity &amp; signing</strong></td><td>GitHub Releases (<code>v*</code>)</td><td><code>SHA256SUMS.txt</code>, <code>actions/attest-build-provenance</code>, detached Linux <code>.dbg</code>, and SignPath.io Windows code signing (see <code>SECURITY.md</code>)</td></tr>
       </table>
     </div>
 
@@ -1619,7 +1633,7 @@ TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major V
       </a>
       <a class="pager-link next" href="#page-diagnostics">
         <span class="pager-dir">Next &rarr;</span>
-        <span class="pager-title">Diagnostics & profiling</span>
+        <span class="pager-title">Profiling &amp; Security</span>
       </a>
     </nav>
   </footer>
@@ -1666,8 +1680,9 @@ TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major V
       <li style="display:none"><a class="toc-link" data-page="jobs" href="#jobs-triggers">Schedules &amp; triggers</a></li>
       <li style="display:none"><a class="toc-link" data-page="jobs" href="#jobs-execution">Execution, sandbox &amp; pre-flight</a></li>
       <li style="display:none"><a class="toc-link" data-page="jobs" href="#jobs-examples">Example configuration</a></li>
-      <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#diag-harness">Profiling harness</a></li>
-      <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#diag-phases">Three-phase workflow</a></li>
+      <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#diag-harness">2-Tier Hierarchy</a></li>
+      <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#diag-security">Security &amp; Structural Guards</a></li>
+      <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#diag-matrix">Tool Role Matrix</a></li>
       <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#tests">Running tests</a></li>
       <li style="display:none"><a class="toc-link" data-page="corpus" href="#capabilities">Core capabilities</a></li>
       <li style="display:none"><a class="toc-link" data-page="corpus" href="#consistency-groups">Consistency groups and I/O freeze</a></li>

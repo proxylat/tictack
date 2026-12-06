@@ -18,7 +18,16 @@ echo "=== [2/4] Unit + Soak Tests ==="
 dotnet test tests/TicTack.Tests.csproj -c Release --no-build --filter "Category!=Windows&Category!=Perf"
 dotnet test corpus/tests/Corpus.Tests.csproj -c Release --no-build --filter "Category!=Perf"
 
-echo "=== [3/4] Static & Structural Quality ==="
+echo "=== [3/4] Static, CVE & Structural Quality ==="
+python3 -m unittest discover -s perf/tests -v
+for proj in src/TicTack.csproj corpus/Corpus.csproj; do
+    out="$(dotnet list "$proj" package --vulnerable --include-transitive 2>&1 || true)"
+    if echo "$out" | grep -qE '^\s*>\s'; then
+        echo "ERROR: vulnerable NuGet package in $proj:"
+        echo "$out"
+        exit 1
+    fi
+done
 command -v ast-grep >/dev/null 2>&1 && ast-grep scan
 command -v semgrep >/dev/null 2>&1 && semgrep --config r/csharp --metrics off --json -o /dev/null src corpus
 command -v ripwire >/dev/null 2>&1 && ripwire . --quality-delta --scope="src/**,corpus/**" --legend=compact

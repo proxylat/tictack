@@ -1,0 +1,20 @@
+PackageIdentifier: Proxylat.TicTack
+PackageVersion: 2.4.0
+PackageLocale: en-US
+Publisher: proxylat
+PublisherUrl: https://github.com/proxylat/tictack
+PublisherSupportUrl: https://github.com/proxylat/tictack/issues
+PackageName: TicTack File Sync
+PackageUrl: https://proxylat.github.io/tictack/
+License: MIT
+LicenseUrl: https://github.com/proxylat/tictack/blob/main/LICENSE
+ShortDescription: One-way real-time file sync, sandboxed job scheduler, and VSS block imager.
+Tags:
+  - backup
+  - sync
+  - file-sync
+  - vss
+  - windows-service
+ReleaseNotesUrl: https://github.com/proxylat/tictack/releases/tag/v2.4.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
