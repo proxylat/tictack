@@ -177,7 +177,7 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
     if (Test-Path $countersFile) {
         try {
             $cj = Get-Content -Raw $countersFile | ConvertFrom-Json
-            if (-not $cj.Events -or $cj.Events.Count -eq 0) { Remove-Item -Force $countersFile }
+            if (-not $cj.Events -or $cj.Events.Count -eq 0) { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
         } catch { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
     }
     if ((Test-Path $gcstatsFile) -and -not (Select-String -LiteralPath $gcstatsFile -Pattern '^_______#' -Quiet)) {
@@ -193,7 +193,7 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
     }
     foreach ($f in @("$wid.stdout.log", "$wid.stderr.log", "$wid-pstacks.txt", "$wid-stack.txt", "$wid-threads.txt", "$wid-base.gcdump")) {
         $fp = Join-Path $bareDir $f
-        if ((Test-Path $fp) -and ((Get-Item $fp).Length -eq 0)) { Remove-Item -Force $fp }
+        if ((Test-Path $fp) -and ((Get-Item $fp).Length -eq 0)) { Remove-Item -Force $fp -ErrorAction SilentlyContinue }
     }
 
     $ms = [math]::Round($sw.Elapsed.TotalMilliseconds, 2)
