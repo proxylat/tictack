@@ -24,8 +24,8 @@ namespace TicTack
                     Directory.CreateDirectory(destination);
                 if (OperatingSystem.IsWindows())
                     EnforceWindows(destination, log);
-                else
-#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): the analyzer never narrows else off Windows; runtime dispatch is correct — EnforceLinux carries [SupportedOSPlatform("linux")]
+                else if (OperatingSystem.IsLinux())
+#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): analyzer cannot narrow Linux guard
                     EnforceLinux(destination, log);
 #pragma warning restore CA1416
             }

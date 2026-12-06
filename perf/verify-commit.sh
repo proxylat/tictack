@@ -3,7 +3,7 @@
 #   1. 0-warning Release builds (src, corpus, tests)
 #   2. Full unit + soak tests
 #   3. Static + structural quality gates (semgrep, ast-grep, ripwire --quality-delta)
-#   4. Public perf harness + Nsight summary + baseline delta gate
+#   4. Public perf harness + aligned summary + baseline delta gate
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

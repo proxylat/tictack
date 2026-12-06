@@ -2,7 +2,7 @@
 """Commit-over-commit objective regression gate for TicTack & Corpus.
 
 Compares current perf-summary.json against a baseline JSON, prints an
-Nsight-style perf_delta_sum table, and exits non-zero on regressions.
+aligned ASCII perf_delta_sum table, and exits non-zero on regressions.
 Stdlib only.
 """
 

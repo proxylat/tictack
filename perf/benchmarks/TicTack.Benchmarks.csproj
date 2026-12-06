@@ -24,7 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/*.cs" LinkBase="src" />
-    <Compile Include="../../corpus/*.cs" Exclude="../../corpus/Program.cs" LinkBase="corpus" />
+    <Compile Include="../../corpus/*.cs" Exclude="../../corpus/Program.cs;../../corpus/Program.*.cs" LinkBase="corpus" />
     <Compile Include="../../corpus/recovery/*.cs" LinkBase="corpus/recovery" />
   </ItemGroup>
 </Project>

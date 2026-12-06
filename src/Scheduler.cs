@@ -262,12 +262,7 @@ namespace TicTack
             var last = _store!.GetLastRun(job.Name!); // set unless zero jobs; runs once per parsed job
             if (last == null && entry.Kind != JobKind.Once)
             {
-                // Fresh store (first install or post-quarantine rebuild):
-                // no history would read as overdue-since-forever and
-                // fire every periodic job on the first tick. Seed today
-                // instead — the job waits for its next scheduled slot.
-                // One-shots keep MinValue: a reached run_once_on with no
-                // record has never fired and must still catch up.
+                // Fresh store (first install or post-quarantine rebuild): no history would read as overdue-since-forever and fire.
                 entry.LastRunOn = DateTime.Today;
                 try { _store.SetLastRun(job.Name!, DateTime.Today); }
                 catch (Exception ex) { log.Debug("Job seed failed for '" + job.Name + "': " + ex.Message); }
@@ -287,8 +282,7 @@ namespace TicTack
                 var lastAt = _store!.GetLastRunAt(job.Name!); // set unless zero jobs; runs once per parsed job
                 if (lastAt == null)
                 {
-                    // Fresh store: the clock starts now, so the first fire
-                    // waits one full interval (systemd OnUnitActiveSec).
+                    // Fresh store: the clock starts now, so the first fire waits one full interval (systemd OnUnitActiveSec).
                     entry.LastRunAt = DateTime.Now;
                     try { _store.SetLastRunAt(job.Name!, entry.LastRunAt); }
                     catch (Exception ex) { log.Debug("Job seed failed for '" + job.Name + "': " + ex.Message); }
@@ -315,11 +309,7 @@ namespace TicTack
             }
             catch (CorruptDatabaseException ex)
             {
-                // Bootstrap already moved the bad file aside; reopening
-                // creates a fresh store. Missing rows seed to today in the
-                // ctor below, so periodic jobs wait for their next slot
-                // instead of all firing at startup — only past-due one-shots
-                // catch up. Skipped runs, never duplicate destruction.
+                // Bootstrap already moved the bad file aside; reopening creates a fresh store.
                 _log.Error("Job store corrupt, quarantined (" + ex.QuarantinePath + "), rebuilding: " + dbPath);
                 return new JobRunStore(dbPath);
             }
@@ -335,16 +325,11 @@ namespace TicTack
             return false;
         }
 
-        // Skip-policy daily: only today's reached slot counts, missed days
-        // never fire. Compare IsDue's final branch (the catch-up).
+        // Skip-policy daily: only today's reached slot counts, missed days never fire.
         public static bool IsDueSkip(DateTime now, DateTime lastRun, TimeSpan timeOfDay) =>
             lastRun < now.Date && now.TimeOfDay >= timeOfDay;
 
-        // Weekly: due when the most recent (weekday, time) occurrence is
-        // newer than the last run. Missed weeks stay due via catch-up.
-        // Date granularity (like the daily rule): the store stamps days,
-        // so a same-day run satisfies today's slot and restarts can't
-        // double-fire it.
+        // Weekly: due when the most recent (weekday, time) occurrence is newer than the last run.
         public static bool IsDueWeekly(DateTime now, DateTime lastRun, TimeSpan timeOfDay, DayOfWeek target)
         {
             var daysBack = ((int)now.DayOfWeek - (int)target + 7) % 7;
@@ -353,14 +338,11 @@ namespace TicTack
             return lastRun.Date < occurrence.Date;
         }
 
-        // Skip-policy weekly: today must be the target day with its time
-        // reached; a missed week stays missed.
+        // Skip-policy weekly: today must be the target day with its time reached; a missed week stays missed.
         public static bool IsDueWeeklySkip(DateTime now, DateTime lastRun, TimeSpan timeOfDay, DayOfWeek target) =>
             now.DayOfWeek == target && lastRun.Date < now.Date && now.TimeOfDay >= timeOfDay;
 
-        // Weekday-mask weekly (days: [mon, wed, fri]): the most recent
-        // occurrence across the whole mask decides, same date granularity
-        // as the single-day rule.
+        // Weekday-mask weekly (days: [mon, wed, fri]): the most recent occurrence across the whole mask decides, same.
         public static bool IsDueWeeklyMask(DateTime now, DateTime lastRun, TimeSpan timeOfDay, IReadOnlyList<DayOfWeek> mask)
         {
             DateTime? best = null;
@@ -382,8 +364,7 @@ namespace TicTack
             return false;
         }
 
-        // Monthly: target day clamped to short months (31 runs on the
-        // 30th/28th). Same most-recent-occurrence rule as weekly.
+        // Monthly: target day clamped to short months (31 runs on the 30th/28th).
         public static bool IsDueMonthly(DateTime now, DateTime lastRun, TimeSpan timeOfDay, int dayOfMonth)
         {
             var occurrence = ClampToMonth(now.Year, now.Month, dayOfMonth).Add(timeOfDay);
@@ -405,19 +386,15 @@ namespace TicTack
         private static DateTime ClampToMonth(int year, int month, int dayOfMonth) =>
             new DateTime(year, month, Math.Min(dayOfMonth, DateTime.DaysInMonth(year, month)));
 
-        // One-shot: due once the stamped date+time passes, never again after
-        // a successful run stamps the store. Failed runs retry next tick.
+        // One-shot: due once the stamped date+time passes, never again after a successful run stamps the store.
         public static bool IsDueOnce(DateTime now, DateTime lastRun, TimeSpan timeOfDay, DateTime runDate) =>
             lastRun == DateTime.MinValue && now >= runDate.Date.Add(timeOfDay);
 
-        // Skip-policy one-shot: only the stamped day itself counts — a date
-        // that passed while the box was off never fires.
+        // Skip-policy one-shot: only the stamped day itself counts — a date that passed while the box was off never fires.
         public static bool IsDueOnceSkip(DateTime now, DateTime lastRun, TimeSpan timeOfDay, DateTime runDate) =>
             lastRun == DateTime.MinValue && now.Date == runDate.Date && now >= runDate.Date.Add(timeOfDay);
 
-        // Interval: due once a full span elapsed since the previous run
-        // finished (the store stamps completion, the in-memory guard stamps
-        // launch so a failure retries after one span, not every tick).
+        // Interval: due once a full span elapsed since the previous run finished (the store stamps completion, the.
         public static bool IsDueInterval(DateTime now, DateTime lastRunAt, TimeSpan interval) =>
             lastRunAt == DateTime.MinValue || now - lastRunAt >= interval;
 
@@ -457,9 +434,7 @@ namespace TicTack
             }
         }
 
-        // Full weekday names plus 3-letter abbreviations, any case. day:
-        // keeps the strict full-name parse it always had; the days: mask is
-        // the lenient one (masks are typed far more often).
+        // Full weekday names plus 3-letter abbreviations, any case.
         internal static bool TryParseWeekday(string? value, out DayOfWeek weekday)
         {
             weekday = DayOfWeek.Monday;
@@ -488,10 +463,7 @@ namespace TicTack
             }
         }
 
-        // Trigger + modifier validation. Returns false (skip job) on
-        // contradictory or unparseable cadence config. Modifier typos
-        // (missed_run/overlap/jitter) warn and fall back instead of killing
-        // the job — a misspelled knob must not silence a backup.
+        // Trigger + modifier validation.
         private static bool ParseSchedule(JobConfig job, JobEntry entry, MissedPolicy defaultMissed, JobsDefaultsConfig? defaults, ILogger log)
         {
             var schedule = (job.Schedule ?? "daily").Trim().ToLowerInvariant();
@@ -688,10 +660,7 @@ namespace TicTack
             }
         }
 
-        // Pure overlap decision, extracted for tests: an idle job (no run or
-        // a settled one) always launches; a busy job stands down under skip,
-        // chains one follow-up run under queue (further ticks while queued
-        // collapse — the queue holds at most one).
+        // Pure overlap decision, extracted for tests: an idle job (no run or a settled one) always launches; a busy job.
         public enum OverlapDecision { Launch, Skip, Chain }
         internal static OverlapDecision DecideOverlap(Task? running, bool queued, OverlapPolicy overlap)
         {
@@ -700,8 +669,7 @@ namespace TicTack
             return queued ? OverlapDecision.Skip : OverlapDecision.Chain;
         }
 
-        // Pure timeout resolution for tests: per-job wins, then the shared
-        // default, then the 10-minute built-in. Zeros mean unset.
+        // Pure timeout resolution for tests: per-job wins, then the shared default, then the 10-minute built-in.
         internal static int EffectiveTimeout(JobConfig job, JobsDefaultsConfig? defaults) =>
             job.TimeoutMinutes > 0 ? job.TimeoutMinutes
             : defaults?.TimeoutMinutes > 0 ? defaults.TimeoutMinutes.Value : 10;
@@ -997,9 +965,7 @@ namespace TicTack
             return existing.ToArray();
         }
 
-        // A fixed 30s tick cannot honour sub-minute intervals. Half the
-        // shortest interval keeps the due check ahead of each fire without
-        // spinning on a 1s job's exact boundary.
+        // A fixed 30s tick cannot honour sub-minute intervals.
         internal static TimeSpan TickFor(IEnumerable<TimeSpan> intervals)
         {
             var tick = TimeSpan.FromSeconds(30);
@@ -1018,9 +984,7 @@ namespace TicTack
             foreach (var job in _jobs)
             {
                 if (job.Kind == JobKind.Watch) continue;
-                // Interval + skip backlog resync: overdue by 2+ spans means
-                // the box was away long enough that the backlog is stale —
-                // restart the clock silently instead of firing catch-up.
+                // Interval + skip backlog resync: overdue by 2+ spans means the box was away long enough that the backlog is.
                 if (job.Kind == JobKind.Interval && job.Missed == MissedPolicy.Skip
                     && job.LastRunAt != DateTime.MinValue && now - job.LastRunAt >= job.Interval + job.Interval)
                 {
@@ -1055,9 +1019,7 @@ namespace TicTack
                 }
                 if (job.Kind == JobKind.Interval) job.LastRunAt = now;
                 else if (job.Kind != JobKind.Watch) job.LastRunOn = now.Date;
-#pragma warning disable MA0134 // Fire-and-forget kill at shutdown: awaiting would block process exit on a hung child.
                 var task = System.Threading.Tasks.Task.Run(() => RunJobAsync(job, watchPath, changedFiles));
-#pragma warning restore MA0134
                 job.Running = task;
                 Track(task);
             }
@@ -1085,9 +1047,7 @@ namespace TicTack
                     await Task.Delay(delay, ct).ConfigureAwait(false);
                 }
                 ct.ThrowIfCancellationRequested();
-                // AC gate sits after the jitter so the reading is closest to
-                // launch. Skipped slots are not stamped: catch-up policies
-                // retry when AC returns, skip policies drop the slot.
+                // AC gate sits after the jitter so the reading is closest to launch.
                 if (job.OnAcOnly && !IsOnAcPower())
                 {
                     _log.Info("Job '" + job.Config.Name + "' skipped, running on battery power");
@@ -1300,10 +1260,7 @@ namespace TicTack
                 var msg = "Job '" + cfg.Name + "' exited " + exitCode + ": " + err;
                 _log.Error(msg);
                 DesktopAlert.Notify("TicTack Job Failed", msg, "ERROR");
-                // Jobs run as the service account (LocalSystem on Windows,
-                // the systemd unit user on Linux): bare commands that work
-                // in a terminal fail here on machine-PATH/ACL grounds.
-                // Name the fix at the failure point, not in a wiki.
+                // Jobs run as the service account (LocalSystem on Windows, the systemd unit user on Linux): bare commands that.
                 var hint = JobFailureHint(err, cfg.Command);
                 if (hint != null) _log.Error(hint);
                 await RunFailureHookAsync(job, wd, Sub, timeoutMs, low, ct).ConfigureAwait(false);
@@ -1313,9 +1270,7 @@ namespace TicTack
                 RecordJobSuccess(job, storeWatchPath, filesList);
             }
 
-            // Post runs whenever main ran (success, failure, or timeout):
-            // cleanup must not depend on the outcome. A failing post is
-            // logged only — it neither unstamps a success nor pages failure.
+            // Post runs whenever main ran (success, failure, or timeout): cleanup must not depend on the outcome.
             if (!string.IsNullOrWhiteSpace(cfg.PostCommand))
             {
                 await RunPostCommandAsync(job, wd, Sub, timeoutMs, low, ct).ConfigureAwait(false);
@@ -1377,9 +1332,7 @@ namespace TicTack
             else _log.Info("Job '" + job.Config.Name + "' on-failure completed");
         }
 
-        // AC-line reading for on_ac_only. Unknown means run: desktops and
-        // VMs have no battery API, and a missing reading must never silence
-        // a backup — only a positive "on battery" skips.
+        // AC-line reading for on_ac_only.
         internal static bool IsOnAcPower()
         {
             try
@@ -1434,8 +1387,7 @@ namespace TicTack
         internal static string TimeoutMessage(string? jobName, int timeoutMinutes) =>
             "Job '" + jobName + "' timed out after " + timeoutMinutes + " minutes, killed";
 
-        // Failure-point hint for the two service-account signatures. Null for
-        // everything else (a plain nonzero exit is the command's own story).
+        // Failure-point hint for the two service-account signatures.
         internal static string? JobFailureHint(string stderr, string? command)
         {
             if (stderr.IndexOf("is not recognized", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -1458,9 +1410,7 @@ namespace TicTack
             return null;
         }
 
-        // cmd.exe: 'restic' is not recognized... / sh: 1: restic: not found /
-        // restic: command not found. Quoted token first, then the token
-        // before the marker.
+        // cmd.exe: 'restic' is not recognized...
         internal static string? ParseMissingTool(string stderr)
         {
             var open = stderr.IndexOf('\'');
@@ -1507,8 +1457,7 @@ namespace TicTack
             lock (_runningLock) pending = _running.ToArray();
             if (pending.Length > 0)
             {
-                // Bounded wait: in-flight jobs are killed via the cancellation
-                // token, so they cannot outlive a disposed store/logger.
+                // Bounded wait: in-flight jobs are killed via the cancellation token, so they cannot outlive a disposed store/logger.
                 try { Task.WaitAll(pending, TimeSpan.FromSeconds(10)); }
                 catch (AggregateException) { }
             }

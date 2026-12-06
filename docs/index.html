@@ -211,7 +211,7 @@
     <div class="table-scroll">
       <table>
         <tr><th>Feature</th><th>Platform</th><th>Underlying OS Services, Drivers &amp; Binaries</th></tr>
-        <tr><td><strong>Live Volume / Disk Imaging (<code>Corpus</code>) &amp; Locked-File VSS (<code>sync.file_access: vss</code>)</strong></td><td>Windows 10/11 (Admin / <code>LocalSystem</code>)</td><td><strong>Services:</strong> <code>VSS</code> (Volume Shadow Copy), <code>EventSystem</code> (COM+ Event System), <code>swprv</code> (Microsoft Software Shadow Copy Provider, must not be disabled).<br /><strong>Kernel drivers:</strong> <code>volsnap</code> (Volume Shadow Copy driver), <code>volmgr</code> / <code>volmgrx</code> (Volume Manager / Dynamic Volume Manager).<br /><strong>Inbox DLL / CLI:</strong> <code>vssapi.dll</code> (requires JIT/framework build for COM interop), <code>vssadmin.exe</code> (writer diagnostics on failure). Verified automatically by <code>Corpus.exe --validate</code>.</td></tr>
+        <tr><td><strong>Live Volume / Disk Imaging (<code>Corpus</code>) &amp; Locked-File VSS (<code>sync.file_access: vss</code>)</strong></td><td>Windows 10/11 (Admin / <code>LocalSystem</code>)</td><td><strong>Services:</strong> <code>VSS</code> (Volume Shadow Copy), <code>EventSystem</code> (COM+ Event System), <code>swprv</code> (Microsoft Software Shadow Copy Provider, must not be disabled).<br /><strong>Kernel drivers:</strong> <code>volsnap</code> (Volume Shadow Copy driver), <code>volmgr</code> / <code>volmgrx</code> (Volume Manager / Dynamic Volume Manager).<br /><strong>Inbox DLL / CLI:</strong> <code>vssapi.dll</code> (supported on both JIT and NativeAOT), <code>vssadmin.exe</code> (writer diagnostics on failure). Verified automatically by <code>Corpus.exe --validate</code>.</td></tr>
         <tr><td><strong>NTFS USN Journal Monitoring (<code>monitor.type: usn</code> &amp; Corpus incremental USN)</strong></td><td>Windows 10/11 (Admin / <code>LocalSystem</code>)</td><td>NTFS volume + Administrator / <code>LocalSystem</code> privileges (<code>FSCTL_READ_USN_JOURNAL</code>). Falls back to standard folder watcher when unprivileged.</td></tr>
         <tr><td><strong>BitLocker Volume Imaging (<code>Corpus</code> on encrypted drives)</strong></td><td>Windows 10/11 (Admin)</td><td><strong>Service &amp; driver:</strong> <code>BDESVC</code> (BitLocker Drive Encryption Service) and <code>fvevol</code> (BitLocker Filter Driver).<br /><strong>Inbox CLI:</strong> <code>manage-bde.exe</code> (suspends protection across the VSS freeze window and resumes immediately after).</td></tr>
         <tr><td><strong>OS Notifications (<code>os_notifications</code>)</strong></td><td>Windows 10/11</td><td><strong>Service:</strong> <code>WpnService</code> / <code>WpnUserService</code> (Windows Push Notifications for Action Center Toasts; automatically falls back to <code>WTSSendMessageW</code> if stopped or in Session 0).</td></tr>
@@ -235,7 +235,8 @@
         <tr><td><strong>TicTack locked-file VSS (<code>file_access: vss</code>)</strong></td><td>Supported</td><td>Supported</td><td>Uses <code>[GeneratedComInterface]</code> + <code>[LibraryImport]</code> + <code>StrategyBasedComWrappers</code></td></tr>
         <tr><td><strong>Corpus VSS volume/disk imaging (<code>Corpus.exe</code>)</strong></td><td>Supported</td><td>Supported</td><td>Uses <code>[GeneratedComInterface]</code> + <code>[LibraryImport]</code> + <code>StrategyBasedComWrappers</code></td></tr>
         <tr><td><strong>SQLite native DLL (<code>e_sqlite3.dll</code>)</strong></td><td>Sidecar</td><td>Sidecar</td><td><code>e_sqlite3.dll</code> must remain next to the executable (not embedded in AOT single-file)</td></tr>
-        <tr><td><strong><code>dotnet-counters</code> / <code>dotnet-trace</code> / <code>dotnet-gcdump</code></strong></td><td>Supported</td><td>Unsupported</td><td>NativeAOT has no EventPipe IPC server; profile AOT binaries with ETW/PerfView (Windows) or <code>perf</code>/<code>bpftrace</code> (Linux)</td></tr>
+        <tr><td><strong><code>dotnet-counters</code> / <code>dotnet-trace</code></strong></td><td>Supported</td><td>Supported</td><td>Enabled on NativeAOT via <code>&lt;EventSourceSupport&gt;true&lt;/EventSourceSupport&gt;</code> in <code>Aot.pubxml</code></td></tr>
+        <tr><td><strong><code>dotnet-gcdump</code> / SOS heap walk</strong></td><td>Supported</td><td>Unsupported</td><td>NativeAOT has no SOS heap walk; use ETW/PerfView/<code>cdb.exe</code> (Windows) or <code>perf</code>/<code>bpftrace</code>/<code>valgrind</code> (Linux)</td></tr>
         <tr><td><strong>Cross-OS publish</strong></td><td>Supported</td><td>Unsupported</td><td>Must compile on the target OS (Windows MSVC Build Tools or Linux <code>clang</code> + <code>zlib</code>)</td></tr>
       </table>
     </div>
@@ -460,7 +461,8 @@
 
 <span class="comment">REM 2. Build, register, and start the TicTackSv Windows service</span>
 <span class="comment">REM    Lanes: default, --jit (bundled runtime), --aot (native ~8 MB exe, requires VS C++ Build Tools)</span>
-<span class="cmd">service\win\build-service.bat</span> --jit
+<span class="comment">REM    Add --program-files to deploy to %ProgramFiles%\TicTack with SYSTEM/Administrators-only ACLs (icacls) + stripped first-boot privileges (sc privs)</span>
+<span class="cmd">service\win\build-service.bat</span> --aot --program-files
 
 <span class="comment">REM 3. Restart after config edits</span>
 <span class="cmd">sc stop</span> TicTackSv &amp;&amp; <span class="cmd">sc start</span> TicTackSv</pre>
@@ -500,17 +502,19 @@
         <pre><span class="comment"># 1. Copy example config and edit your paths</span>
 <span class="cmd">cp</span> service/linux/config_linux.yaml.example service/linux/config.yaml
 
-<span class="comment"># 2. Publish to /opt/tictack and enable the systemd unit</span>
-<span class="cmd">cd</span> service/linux &amp;&amp; <span class="cmd">./build-service.sh</span></pre>
+<span class="comment"># 2. Publish to /opt/tictack and install the hardened systemd unit</span>
+<span class="comment">#    Defaults to $SUDO_USER (accesses home dirs &amp; tool configs without root); pass --system-user for dedicated 'tictack' user</span>
+<span class="cmd">sudo</span> service/linux/build-service.sh --aot</pre>
       </div>
 
       <div class="tab-pane">
         <pre><span class="cmd">sudo systemctl status</span> tictack
 <span class="cmd">sudo systemctl restart</span> tictack
+<span class="cmd">systemd-analyze security</span> tictack.service
 <span class="cmd">journalctl</span> -u tictack -f
 
 <span class="comment"># Stop and remove unit (preserves /opt/tictack/config.yaml)</span>
-<span class="cmd">./uninstall-service.sh</span></pre>
+<span class="cmd">sudo</span> service/linux/uninstall-service.sh</pre>
       </div>
 
       <div class="tab-pane">
@@ -683,7 +687,6 @@
       <table>
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>path:</code></td><td>unset (off)</td><td>Directory where overwritten file versions are archived with timestamp+guid suffixes</td></tr>
-        <tr><td><code>max_versions:</code></td><td><code>10</code></td><td>Legacy flat cap per file when no <code>keep_*</code> key is set (any <code>keep_*</code> key replaces it)</td></tr>
         <tr><td><code>keep_last:</code> / <code>keep_within:</code></td><td>unset</td><td>Retain N newest versions or versions within duration (<code>30d</code>, <code>12h</code>)</td></tr>
         <tr><td><code>keep_daily:</code> / <code>keep_weekly:</code> / <code>keep_monthly:</code> / <code>keep_yearly:</code></td><td>unset</td><td>Retain 1 newest version per calendar day, ISO week, month, or year bucket</td></tr>
       </table>
@@ -893,7 +896,7 @@
         <tr><td><strong>Mutual PSK authentication (<code>psk:</code> / <code>psk_env:</code> / <code>psk_file:</code>)</strong></td><td>Derives a 32-byte key via <code>SHA-256(secret)</code> and runs a 3-way challenge-response with 32-byte CSPRNG nonces (<code>serverNonce</code>, <code>clientNonce</code>) and domain-separated HMAC tags (<code>"TTRM-C"</code>, <code>"TTRM-S"</code>) verified via <code>CryptographicOperations.FixedTimeEquals</code>. Proves both peers hold the PSK and prevents MITM against the ephemeral TLS certificate</td></tr>
         <tr><td><strong>Wire framing &amp; resource caps</strong></td><td>Every frame carries magic <code>0x5454524D</code> (<code>"TTRM"</code>), a 32-bit operation code, and a 32-bit length capped at <code>MaxFrameBytes = 16 MiB</code> (file chunks stream in <code>4 MiB</code> windows). Remote SHA-256 (<code>Op.Hash</code> and append-proof <code>Op.HashPrefix</code>) offloads hashing to the agent so unchanged files never cross the network</td></tr>
         <tr><td><strong>Root path jail &amp; auto-ban</strong></td><td>Every requested relative path is canonicalized via <code>Path.GetFullPath</code> and verified to reside strictly under <code>remote_sync.root</code>. Any traversal attempt (<code>UnauthorizedAccessException</code>), malformed/oversized frame (<code>InvalidDataException</code>), or bad HMAC increments the per-IP failure counter; 5 failures ban the IP for 60 seconds</td></tr>
-        <tr><td><strong>Windows OS sandbox (<code>RemoteSandbox</code>)</strong></td><td>Strips all process token privileges (<code>AdjustTokenPrivileges(disableAllPrivileges: true)</code>), lowers the token to <strong>Low Mandatory Integrity (<code>S-1-16-4096</code>)</strong> under <code>sandbox_level: low</code> (or <code>restricted</code>), and assigns a Windows JobObject with <code>ACTIVE_PROCESS = 1</code>, <code>KILL_ON_JOB_CLOSE</code>, and <code>UILIMIT_ALL</code></td></tr>
+        <tr><td><strong>Windows OS sandbox (<code>RemoteSandbox</code> &amp; <code>AppContainer</code>)</strong></td><td>Strips all process token privileges (<code>AdjustTokenPrivileges(disableAllPrivileges: true)</code>), lowers the token to <strong>Low Mandatory Integrity (<code>S-1-16-4096</code>)</strong> under <code>sandbox_level: low</code> (or <code>restricted</code>), or relaunches inside a profileless <strong>Windows AppContainer</strong> (<code>DeriveAppContainerSidFromAppContainerName</code> + <code>CreateAppContainerToken</code> + scoped ACLs + process mitigation policies) under <code>sandbox_level: appcontainer</code>, paired with a Windows JobObject (<code>ACTIVE_PROCESS = 1</code>, <code>KILL_ON_JOB_CLOSE</code>, <code>UILIMIT_ALL</code>)</td></tr>
         <tr><td><strong>Linux kernel sandbox (<code>RemoteSandbox</code>)</strong></td><td>Sets <code>prctl(PR_SET_NO_NEW_PRIVS)</code>, sets <code>RLIMIT_NPROC = 0</code> (forbids fork/exec), and enforces a <strong>Landlock LSM</strong> ruleset restricting kernel filesystem access to read-only beneath <code>remote_sync.root</code> (plus read/exec on <code>/usr</code>, <code>/lib</code>, <code>/lib64</code>, <code>/etc</code>) with zero write access anywhere on the system</td></tr>
       </table>
     </div>
@@ -908,7 +911,7 @@
         <tr><td><code>allow_ip:</code></td><td>unset</td><td>Agent: optional client IP allowlist</td></tr>
         <tr><td><code>max_clients:</code></td><td><code>8</code></td><td>Agent: maximum concurrent client connections</td></tr>
         <tr><td><code>sandbox:</code></td><td><code>true</code></td><td>Agent: enable OS process/token sandbox</td></tr>
-        <tr><td><code>sandbox_level:</code></td><td><code>low</code></td><td>Agent: Windows token isolation (<code>low</code> for Low-Integrity <code>S-1-16-4096</code> + JobObject, or <code>restricted</code>)</td></tr>
+        <tr><td><code>sandbox_level:</code></td><td><code>low</code></td><td>Agent: Windows token isolation (<code>low</code> for Low-Integrity <code>S-1-16-4096</code> + JobObject, <code>restricted</code>, or <code>appcontainer</code> for profileless Windows AppContainer)</td></tr>
         <tr><td><code>host:</code></td><td>unset</td><td>Client: single remote agent endpoint (<code>host:port</code>)</td></tr>
         <tr><td><code>hosts:</code></td><td>unset</td><td>Client: list of remote agent endpoints (<code>host:port</code>)</td></tr>
         <tr><td><code>destination:</code></td><td>unset</td><td>Client: local mirror destination directory</td></tr>
@@ -967,10 +970,11 @@
         <tr><td><code>jitter:</code></td><td>unset</td><td>Random <code>0..span</code> delay before each fire (e.g. <code>15m</code>) to prevent I/O storms</td></tr>
         <tr><td><code>timeout_minutes:</code></td><td><code>10</code></td><td>Kill command if it exceeds N minutes (falls back to <code>jobs_defaults:</code>, then <code>10</code>)</td></tr>
         <tr><td><code>sandbox:</code></td><td><code>false</code></td><td>Run child process tree inside a Windows JobObject with <code>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</code> and <code>JOB_OBJECT_UILIMIT_ALL</code> (also in <code>jobs_defaults:</code>)</td></tr>
+        <tr><td><code>sandbox_level:</code></td><td><code>job</code></td><td>Windows job isolation tier when <code>sandbox: true</code>: <code>job</code> (JobObject only) or <code>appcontainer</code> (profileless Windows AppContainer + scoped ACLs + process mitigations; also in <code>jobs_defaults:</code>)</td></tr>
         <tr><td><code>show_terminal:</code></td><td><code>false</code></td><td>Show a visible console window when launching the job on Windows (also in <code>jobs_defaults:</code>)</td></tr>
-        <tr><td><code>net_check:</code></td><td><code>false</code></td><td>Passive local network stability pre-check before cloud jobs (verifies default route, NIC link state, packet error/drop delta, and gateway RTT; also in <code>jobs_defaults:</code>)</td></tr>
+        <tr><td><code>net_check:</code></td><td><code>false</code></td><td>Passive local network stability pre-check before cloud jobs (verifies default route, NIC link state, packet error/drop delta, and gateway RTT; silent gateway ICMP is treated as healthy; also in <code>jobs_defaults:</code>)</td></tr>
         <tr><td><code>net_check_icmp:</code></td><td><code>true</code></td><td>Enable local gateway ICMP RTT sampling during <code>net_check</code> (also in <code>jobs_defaults:</code>)</td></tr>
-        <tr><td><code>net_check_host:</code></td><td>unset</td><td>Optional endpoint override for <code>net_check</code> (also in <code>jobs_defaults:</code>)</td></tr>
+        <tr><td><code>net_check_host:</code></td><td>unset</td><td>Optional endpoint override for <code>net_check</code> (also in <code>jobs_defaults:</code>; inheriting <code>jobs_defaults.net_check_host</code> does not implicitly enable <code>net_check</code> when <code>net_check: false</code>)</td></tr>
         <tr><td><code>net_check_samples:</code></td><td><code>4</code></td><td>Ping sample count (<code>2..10</code>; also in <code>jobs_defaults:</code>)</td></tr>
         <tr><td><code>net_check_max_ms:</code></td><td><code>250</code></td><td>Max gateway RTT/jitter ceiling in ms (also in <code>jobs_defaults:</code>)</td></tr>
         <tr><td><code>net_check_wait_seconds:</code></td><td><code>60</code></td><td>Retry wait budget in seconds before failing pre-flight (also in <code>jobs_defaults:</code>)</td></tr>

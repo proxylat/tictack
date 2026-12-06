@@ -26,18 +26,11 @@ public class RetentionTests : IDisposable
         new VersionFile(path, stamp, true, pinned);
 
     [Fact]
-    public void FromConfig_LegacyMaxVersionsBecomesKeepLast()
+    public void FromConfig_KeepLastPopulatesPolicy()
     {
-        var policy = RetentionPolicy.FromConfig(new VersioningConfig { MaxVersions = 5 });
+        var policy = RetentionPolicy.FromConfig(new VersioningConfig { KeepLast = 5 });
         Assert.Equal(5, policy.KeepLast);
         Assert.False(policy.IsEmpty);
-    }
-
-    [Fact]
-    public void FromConfig_KeepLastBeatsLegacy()
-    {
-        var policy = RetentionPolicy.FromConfig(new VersioningConfig { MaxVersions = 10, KeepLast = 3 });
-        Assert.Equal(3, policy.KeepLast);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Restic-style live progress. opts.Progress off (or redirected stdout
+    // Single-line live console progress. opts.Progress off (or redirected stdout
     // with auto) keeps today's classic 2 Hz % log lines; otherwise the
     // console gets one \r-rewritten status line plus a closing summary.
     // All failure paths are best-effort: diagnostics never break a capture.

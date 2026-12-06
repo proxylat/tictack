@@ -3,7 +3,7 @@
 #   - Probes PMU (kernel.perf_event_paranoid <= 1) -> perf stat hardware counters
 #   - Single unified bpftrace script (fsync/fdatasync latency hist + off-CPU sched_switch)
 #   - fio fsync baseline (if installed)
-#   - Full 100k-file TicTack + 256 MiB Corpus lab run via perf/run-perf.sh --mode lab
+#   - 3,000-file TicTack + 256 MiB Corpus lab run via perf/run-perf.sh --mode lab
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

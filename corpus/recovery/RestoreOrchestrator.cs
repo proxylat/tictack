@@ -43,7 +43,7 @@ namespace Corpus
     // the CLI checks again before constructing one (no Store ctor change).
     public sealed class RestoreOrchestrator
     {
-        // Restic-style console progress wiring (set from cfg at construction
+        // Live console progress wiring (set from cfg at construction
         // sites). Null = classic 2 Hz % lines everywhere.
         internal LiveProgressOptions? ProgressOpts { get; set; }
 

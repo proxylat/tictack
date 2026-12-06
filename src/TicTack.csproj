@@ -8,6 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>TicTackSv</AssemblyName>
     <RootNamespace>TicTack</RootNamespace>
+    <Version>2.4.0</Version>
     <!-- IL2104/IL3053 are assembly-level advisories from YamlDotNet (no source
          generator upstream). Benign here: TicTackSv+YAML are rooted via
          TrimmerRootAssembly in src/Properties/PublishProfiles/Aot.pubxml, and

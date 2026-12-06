@@ -80,6 +80,9 @@
     <Compile Include="../DiskImager.cs" Link="corpus/DiskImager.cs" />
     <Compile Include="../DiskCapture.cs" Link="corpus/DiskCapture.cs" />
     <Compile Include="../Store.cs" Link="corpus/Store.cs" />
+    <Compile Include="../Store.Disk.cs" Link="corpus/Store.Disk.cs" />
+    <Compile Include="../Store.Fast.cs" Link="corpus/Store.Fast.cs" />
+    <Compile Include="../Store.Export.cs" Link="corpus/Store.Export.cs" />
     <Compile Include="../StoreLock.cs" Link="corpus/StoreLock.cs" />
     <Compile Include="../StoreOptimize.cs" Link="corpus/StoreOptimize.cs" />
     <Compile Include="../StoreTransfer.cs" Link="corpus/StoreTransfer.cs" />

@@ -46,18 +46,14 @@ namespace TicTack
         private readonly long _maxSizeBytes;
         private readonly int _maxFiles;
         private readonly object _lock = new object();
-        // Repeat-suppression: identical consecutive lines collapse to one
-        // "(repeated Nx)" line. A storm of the same warning must not rotate
-        // real history out of the file. First occurrence always writes, so a
-        // crash mid-streak loses only the tail count.
+        // Repeat-suppression: identical consecutive lines collapse to one "(repeated Nx)" line.
         private string _streakKey = "";
         private string _streakLevel = "";
         private string _streakMsg = "";
         private long _streakCount;
         private DateTime _streakAt;
         private const int StreakFlushSeconds = 60;
-        // Held-open handle: one append stream per file instead of
-        // open-append-close per line. Flush piggybacks on Write (no thread).
+        // Held-open handle: one append stream per file instead of open-append-close per line.
         private FileStream? _stream;
         private StreamWriter? _writer;
         private long _baseLength; // on-disk length when the handle was opened
@@ -66,10 +62,7 @@ namespace TicTack
         private DateTime _lastFlush = DateTime.UtcNow;
         private const int FlushIntervalSeconds = 4;
         private const long FlushThresholdBytes = 128 * 1024;
-        // No flush timer by design: delivery happens on the write path
-        // (threshold/interval flush in EmitLocked) or at Dispose. A burst
-        // followed by silence sits in buffers until the next line — stale
-        // tail, never lost lines. Zero background threads in logging.
+        // No flush timer by design: delivery happens on the write path (threshold/interval flush in EmitLocked) or at.
 
         public FileLogger(string path, LogLevel minLevel = LogLevel.Info, long maxSizeMb = 10, int maxFiles = 5)
         {
@@ -108,8 +101,7 @@ namespace TicTack
                 if (key == _streakKey)
                 {
                     _streakCount++;
-                    // Long incident: emit a heartbeat so the log still shows
-                    // it is happening, then keep collapsing.
+                    // Long incident: emit a heartbeat so the log still shows it is happening, then keep collapsing.
                     if ((now - _streakAt).TotalSeconds >= StreakFlushSeconds)
                     {
                         EmitLocked(level, msg + " (repeated " + _streakCount + "x, ongoing)");
@@ -128,7 +120,7 @@ namespace TicTack
             }
         }
 
-        // Caller holds the lock. Closes a run of identical lines with its count.
+        // Caller holds the lock.
         private void FlushStreakLocked()
         {
             if (_streakCount > 0)
@@ -141,9 +133,7 @@ namespace TicTack
         {
             try
             {                EnsureOpenLocked();
-                // Rotation trigger identical to before (on-disk length > max),
-                // tracked in memory so no stat/flush syscall per line. Only
-                // this class rotates, so base + buffered is the true length.
+                // Rotation trigger identical to before (on-disk length > max), tracked in memory so no stat/flush syscall per line.
                 if (_baseLength + _unflushedBytes > _maxSizeBytes)
                 {
                     FlushStreamLocked();
@@ -161,10 +151,7 @@ namespace TicTack
             }
             catch (Exception ex)
             {
-                // A dead primary must scream through another channel: the
-                // file channel itself can't report it. Once per outage
-                // (counter resets on success) via the Event Log; the backup
-                // logger keeps history in the meantime.
+                // A dead primary must scream through another channel: the file channel itself can't report it.
                 if (_emitFails == 0)
                 {
                     try { EventLog.WriteEntry("TicTackSv", "Primary log unwritable: " + _logPath + " (" + ex.Message + "). Backup log continues.", EventLogEntryType.Warning); }
@@ -174,15 +161,7 @@ namespace TicTack
             }
         }
 
-        // Caller holds the lock. Opens the append handle lazily so a
-        // never-written logger creates no file, and reopens after
-        // rotation/Dispose/external delete. FileShare.ReadWrite|Delete
-        // keeps tail/readers working, but means a deleted path leaves the
-        // handle orphaned (writes to it succeed silently — the OS reports
-        // no error). So EVERY Emit stats existence first (~100ns cached,
-        // no disk I/O): missing closes the orphan and the open below
-        // recreates the file before the bytes land. Idle + deleted simply
-        // stays absent until the next line, which then recreates it.
+        // Caller holds the lock.
         private void EnsureOpenLocked()
         {
             if (_writer != null)
@@ -194,10 +173,7 @@ namespace TicTack
             }
             long len = 0;
             try { if (File.Exists(_logPath)) len = new FileInfo(_logPath).Length; } catch { }
-            // Default 4KB FileStream buffer, no AutoFlush: per-line cost is
-            // a memcpy, physical writes happen on buffer-full or flush
-            // (threshold/interval in EmitLocked). Visibility is bounded by
-            // the flush cadence, not by write-through.
+            // Default 4KB FileStream buffer, no AutoFlush: per-line cost is a memcpy, physical writes happen on buffer-full.
             _stream = new FileStream(_logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
             _writer = new StreamWriter(_stream, Encoding.UTF8);
             _baseLength = len;
@@ -205,10 +181,7 @@ namespace TicTack
             _lastFlush = DateTime.UtcNow;
         }
 
-        // Caller holds the lock. Flush BOTH writers: StreamWriter.Flush
-        // alone only moves bytes into the FileStream's own (4KB) buffer,
-        // where small log volumes sat until Dispose — the primary looked
-        // dead while the per-line open/close backup stayed complete.
+        // Caller holds the lock.
         private void FlushStreamLocked()
         {
             try
@@ -221,8 +194,7 @@ namespace TicTack
             catch { }
         }
 
-        // Caller holds the lock. Close (without flush) so rotation/dispose
-        // can move the file; next Emit reopens lazily.
+        // Caller holds the lock.
         private void CloseStreamLocked()
         {
             try { _writer?.Dispose(); } catch { }
@@ -259,9 +231,7 @@ namespace TicTack
         }
     }
 
-    // Daily-rotated backup log: one file per calendar day, the previous day
-    // kept as "<path>.1" (~48h window). Time bounds the window, not line rate,
-    // so no formatting/size storm can erode it the way size rotation can.
+    // Daily-rotated backup log: one file per calendar day, the previous day kept as "<path>.1" (~48h window).
     public sealed class DailyBackupLogger : ILogger
     {
         private readonly string _path;
@@ -385,8 +355,7 @@ namespace TicTack
         public DesktopAlertLogger(LogLevel minLevel = LogLevel.Warn, string? alertPath = null)
         {
             _minLevel = minLevel;
-            // Always configure (null resets): otherwise a stale static path
-            // from an earlier init would keep alerting after disable.
+            // Always configure (null resets): otherwise a stale static path from an earlier init would keep alerting after.
             DesktopAlert.Configure(alertPath);
         }
         public void Debug(string msg) { }
@@ -487,9 +456,7 @@ namespace TicTack
         }
     }
 
-    // Single owner for the logger stack: Program.Main and TicTackService had
-    // drifted (desktop-alert level, default log directory, EventLog condition).
-    // Primitive params (not the app config model) so Corpus can share it.
+    // Single owner for the logger stack: Program.Main and TicTackService had drifted (desktop-alert level, default.
     internal static class LoggerFactory
     {
         public static ILogger Create(string? levelName, string logPath, int maxSizeMb, int maxFiles,
@@ -502,14 +469,11 @@ namespace TicTack
             {
                 new BufferedLogger(new FileLogger(logPath, level, maxSizeMb, maxFiles))
             };
-            // Second, time-bounded copy next to the state DBs so a size storm
-            // (which cycles the size-rotated primary in minutes) still leaves
-            // ~48h of history behind.
+            // Second, time-bounded copy next to the state DBs so a size storm (which cycles the size-rotated primary in.
             if (!string.IsNullOrEmpty(backupPath))
                 loggers.Add(new DailyBackupLogger(backupPath, level));
             if (console) loggers.Add(new ConsoleLogger(level));
             // Alerts are a Warn/Error channel per the documented contract.
-            // alert_enabled: false is a hard off for .txt files even if alert_path is set.
             var effectiveAlertPath = alertEnabled == false ? null : alertPath;
             DesktopAlert.Configure(effectiveAlertPath, osNotifications, cmdPrompts, osPrompts, alertTimeoutSeconds);
             loggers.Add(new DesktopAlertLogger(LogLevel.Warn, effectiveAlertPath));

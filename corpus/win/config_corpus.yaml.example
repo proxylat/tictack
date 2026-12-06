@@ -18,7 +18,7 @@ state_db_path: '/var/lib/corpus'
 chunk_mib: 4
 
 compression:
-  # zstd level 1..22. 3 = Veeam-High default, 1 = fast landing-zone tier.
+  # zstd level 1..22. 3 = balanced default, 1 = fast landing-zone tier.
   # Level 3 locked per item-9 curve (CompressionCurveTests): higher levels
   # gain ~0 bytes on realistic payloads, cost up to 90x encode.
   level: 3
@@ -34,7 +34,7 @@ logging:
   # Daily corpus.log.bak copy: single-file lane lands beside the output
   # file, store lane under the state dir. False disables the copy.
   backup: true
-  # Restic-style live console progress: auto = live line when stdout is a
+  # Single-line live console progress: auto = live line when stdout is a
   # real console, classic % lines when redirected; on = force live;
   # off = classic % lines everywhere (no MFT filename map, zero extra cost).
   progress: auto

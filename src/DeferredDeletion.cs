@@ -9,22 +9,13 @@ using Microsoft.Data.Sqlite;
 
 namespace TicTack
 {
-    // Source-generated JSON metadata: only used for the one-time migration
-    // of pre-SQLite batch files. No runtime reflection, AOT/trimming safe.
+    // Source-generated JSON metadata: only used for the one-time migration of pre-SQLite batch files.
     [JsonSerializable(typeof(DeferredDeletion.DeferredState))]
     internal sealed partial class DeferredDeletionJsonContext : JsonSerializerContext
     {
     }
 
-    // SQLite-backed deferred deletions: every blocked batch gets its own
-    // hold clock (BlockedAt identity), all paths live in one indexed table.
-    // The .db file is the source of truth — deleting it (while stopped, or
-    // on Linux while running) cancels every hold for that source, keeping
-    // destination files. That is the only fail-safe reading: no file means
-    // no pending work, never mass deletion. When the last hold clears, the
-    // .db (+ WAL sidecars) is deleted, so idle state is zero files, zero
-    // RAM, zero timers. Production expiry uses TakeExpiredChunk (bounded);
-    // Check is the small-scale/test compat wrapper.
+    // SQLite-backed deferred deletions: every blocked batch gets its own hold clock (BlockedAt identity), all paths.
     public sealed class DeferredDeletion : IDisposable
     {
         private const int ChunkSize = 500;
@@ -64,8 +55,7 @@ namespace TicTack
 
         internal string DbPath => _dbPath;
 
-        // Stable across runs (string.GetHashCode is not): two sources with
-        // the same folder name must not share one batch namespace.
+        // Stable across runs (string.GetHashCode is not): two sources with the same folder name must not share one batch.
         internal static string StableHash(string text)
         {
             unchecked
@@ -83,8 +73,7 @@ namespace TicTack
         internal static string BatchTimestamp(DateTime blockedAt) =>
             blockedAt.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
 
-        // Dedup identity: Windows is case-insensitive, Linux is not, so
-        // 'a.txt' and 'A.txt' stay distinct rows there.
+        // Dedup identity: Windows is case-insensitive, Linux is not, so 'a.txt' and 'A.txt' stay distinct rows there.
         internal static string NormalizeKey(string path) =>
             OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
 
@@ -121,8 +110,7 @@ namespace TicTack
                 catch (Exception ex) { _log.Warn("Deferred deletion state could not be saved: " + _dbPath + " (" + ex.Message + ")"); }
             }
         }
-        // Partition into brand-new rows vs already-held rows reblocked
-        // into a fresh batch. Chunked (SQLite variable cap).
+        // Partition into brand-new rows vs already-held rows reblocked into a fresh batch.
         private (List<KeyValuePair<string, string>> Added, List<string> Reblocked) ClassifyIncoming(Dictionary<string, string> incoming)
         {
             var existing = new HashSet<string>(StringComparer.Ordinal);
@@ -135,9 +123,7 @@ namespace TicTack
                     names[i] = "@p" + i;
                     cmd.Parameters.AddWithValue(names[i], chunk[i]);
                 }
-                // Only generated @pN placeholder names are concatenated;
-                // every value is bound, so no user input reaches SQL.
-                // nosemgrep: csharp-sqli
+                // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                 cmd.CommandText = "SELECT path_key FROM pending WHERE path_key IN (" + string.Join(",", names) + ")";
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read()) existing.Add(reader.GetString(0));
@@ -146,11 +132,7 @@ namespace TicTack
             foreach (var kv in incoming)
                 if (!existing.Contains(kv.Key))
                     added.Add(kv);
-            // Two-phase drain: a fresh block during a slow drain must
-            // restart that path's hold clock, not inherit
-            // sweep-deletion. Claimed rows re-blocked here move to
-            // the new batch with claimed reset. Unclaimed dupes keep
-            // the old behavior (ignored, original clock stands).
+            // Two-phase drain: a fresh block during a slow drain must restart that path's hold clock, not inherit sweep-deletion.
             var reblocked = new List<string>();
             if (existing.Count > 0)
             {
@@ -163,9 +145,7 @@ namespace TicTack
                         names[i] = "@p" + i;
                         cmd.Parameters.AddWithValue(names[i], chunk[i]);
                     }
-                    // Only generated @pN placeholder names are concatenated;
-                    // every value is bound, so no user input reaches SQL.
-                    // nosemgrep: csharp-sqli
+                    // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                     cmd.CommandText = "SELECT path_key FROM pending WHERE claimed = 1 AND path_key IN (" + string.Join(",", names) + ")";
                     using var reader = cmd.ExecuteReader();
                     while (reader.Read()) reblocked.Add(reader.GetString(0));
@@ -174,8 +154,7 @@ namespace TicTack
             return (added, reblocked);
         }
 
-        // One transaction: batch row, inserts for new rows, batch roll
-        // for reblocked rows.
+        // One transaction: batch row, inserts for new rows, batch roll for reblocked rows.
         private void WriteBatch(string batchId, DateTime now, string? sourceRoot, List<KeyValuePair<string, string>> added, List<string> reblocked)
         {
             using (var tx = _conn!.BeginTransaction())
@@ -217,9 +196,7 @@ namespace TicTack
                             cmd.Parameters.AddWithValue(names[i], chunk[i]);
                         }
                         cmd.Parameters.AddWithValue("@b", batchId);
-                        // Only generated @pN placeholder names are concatenated;
-                        // every value is bound, so no user input reaches SQL.
-                        // nosemgrep: csharp-sqli
+                        // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                         cmd.CommandText = "UPDATE pending SET batch_id = @b, claimed = 0 WHERE path_key IN (" + string.Join(",", names) + ")";
                         cmd.ExecuteNonQuery();
                     }
@@ -249,9 +226,7 @@ namespace TicTack
                         names[i] = "@p" + i;
                         cmd.Parameters.AddWithValue(names[i], chunk[i]);
                     }
-                    // Only generated @pN placeholder names are concatenated;
-                    // every value is bound, so no user input reaches SQL.
-                    // nosemgrep: csharp-sqli
+                    // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                     cmd.CommandText = "SELECT path FROM pending WHERE path_key IN (" + string.Join(",", names) + ")";
                     using var reader = cmd.ExecuteReader();
                     while (reader.Read()) sample.Add(reader.GetString(0));
@@ -261,8 +236,7 @@ namespace TicTack
         }
 
 
-        // Watcher fast path: a restored file fires Created, dropping its hold
-        // row by indexed key. No I/O at all unless something is held.
+        // Watcher fast path: a restored file fires Created, dropping its hold row by indexed key.
         public bool CancelIfPending(string fullPath)
         {
             lock (_lock)
@@ -299,8 +273,7 @@ namespace TicTack
             }
         }
 
-        // Next wake-up: earliest expiry or earliest due daily warning across
-        // batches. Null means nothing held — the pipeline timer disarms.
+        // Next wake-up: earliest expiry or earliest due daily warning across batches.
         public DateTime? NextDueUtc()
         {
             lock (_lock)
@@ -339,8 +312,7 @@ namespace TicTack
             }
         }
 
-        // Metadata-only pass: daily warnings + source-missing holds. Touches
-        // only the tiny batches table — never the pending rows.
+        // Metadata-only pass: daily warnings + source-missing holds.
         public DeferredActionType CheckWarnings()
         {
             lock (_lock)
@@ -391,13 +363,7 @@ namespace TicTack
             }
         }
 
-        // Bounded expiry drain, two-phase: claims up to limit still-deleted
-        // paths from expired batches (oldest first), marking rows claimed
-        // instead of deleting them. The caller sweeps dest files, then
-        // ConfirmClaimed deletes only still-claimed rows. A kill between
-        // claim and sweep leaves claimed rows behind; the next drain
-        // re-claims (idempotent) and replays the idempotent deletes. Call
-        // in a loop until Files is empty AND Cancelled is 0.
+        // Bounded expiry drain, two-phase: claims up to limit still-deleted paths from expired batches (oldest first).
         public ExpiredChunk TakeExpiredChunk(int limit = ChunkSize)
         {
             var result = new ExpiredChunk();
@@ -452,10 +418,7 @@ namespace TicTack
             }
         }
 
-        // Sweep phase: deletes only still-claimed rows. The claimed = 1
-        // predicate is the safety: a concurrently re-blocked path was reset
-        // to claimed = 0 by RecordPending and survives the sweep. After
-        // deleting, drops newly-empty batch rows. Returns confirmed count.
+        // Sweep phase: deletes only still-claimed rows.
         public int ConfirmClaimed(IEnumerable<string> paths)
         {
             lock (_lock)
@@ -476,9 +439,7 @@ namespace TicTack
                             names[i] = "@p" + i;
                             cmd.Parameters.AddWithValue(names[i], chunk[i]);
                         }
-                        // Only generated @pN placeholder names are concatenated;
-                        // every value is bound, so no user input reaches SQL.
-                        // nosemgrep: csharp-sqli
+                        // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                         cmd.CommandText = "DELETE FROM pending WHERE claimed = 1 AND path_key IN (" + string.Join(",", names) + ")";
                         confirmed += cmd.ExecuteNonQuery();
                     }
@@ -505,7 +466,6 @@ namespace TicTack
         public int HoldDays => _holdDays;
 
         // Metadata-only snapshot for --deferred-list: one row per batch.
-        // Never touches pending paths, never mutates.
         public IReadOnlyList<BatchSummary> GetBatchSummaries()
         {
             var rows = new List<BatchSummary>();
@@ -563,8 +523,7 @@ namespace TicTack
         private void DeleteStoreFiles()
         {
             CloseConn();
-            // Defense vs stale pooled handles: with Pooling=False there
-            // should be none, but a delete must never resurrect a ghost.
+            // Defense vs stale pooled handles: with Pooling=False there should be none, but a delete must never resurrect a.
             try { SqliteConnection.ClearAllPools(); } catch { }
             foreach (var ext in new[] { string.Empty, "-wal", "-shm", "-journal" })
             {
@@ -577,11 +536,7 @@ namespace TicTack
             }
         }
 
-        // Rebuild path: drop every hold through the open connection instead
-        // of deleting the files around it — Windows refuses to delete a
-        // file our own SQLite handle has open. A surviving IOException
-        // means someone else (the running service) holds the store; it
-        // propagates so the caller can say so instead of dumping a stack.
+        // Rebuild path: drop every hold through the open connection instead of deleting the files around it — Windows.
         public void ClearStore(string reason = "rebuild")
         {
             lock (_lock)
@@ -600,8 +555,7 @@ namespace TicTack
             }
         }
 
-        // The hold file is gone while we still hold rows: an external delete
-        // means cancel (keep destination files), never proceed.
+        // The hold file is gone while we still hold rows: an external delete means cancel (keep destination files), never.
         private void ResetToEmpty(bool cancelled)
         {
             var had = _hasPending;
@@ -701,8 +655,7 @@ namespace TicTack
             public string Path = string.Empty;
         }
 
-        // All rows in the batch (claimed or not): crash-replayed drains must
-        // see already-claimed rows again, so claim is idempotent.
+        // All rows in the batch (claimed or not): crash-replayed drains must see already-claimed rows again, so claim is.
         private List<BatchEntry> ReadBatchEntries(string batchId, int limit)
         {
             var entries = new List<BatchEntry>();
@@ -728,9 +681,7 @@ namespace TicTack
                     cmd.Parameters.AddWithValue(names[i], chunk[i]);
                 }
                 cmd.Parameters.AddWithValue("@b", batchId);
-                // Only generated @pN placeholder names are concatenated;
-                // every value is bound, so no user input reaches SQL.
-                // nosemgrep: csharp-sqli
+                // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                 cmd.CommandText = "UPDATE pending SET claimed = 1 WHERE batch_id = @b AND claimed = 0 AND path_key IN (" + string.Join(",", names) + ")";
                 cmd.ExecuteNonQuery();
             }
@@ -747,9 +698,7 @@ namespace TicTack
                     names[i] = "@p" + i;
                     cmd.Parameters.AddWithValue(names[i], chunk[i]);
                 }
-                // Only generated @pN placeholder names are concatenated;
-                // every value is bound, so no user input reaches SQL.
-                // nosemgrep: csharp-sqli
+                // Only generated @pN placeholder names are concatenated; every value is bound, so no user input reaches SQL.
                 cmd.CommandText = "DELETE FROM pending WHERE path_key IN (" + string.Join(",", names) + ")";
                 cmd.ExecuteNonQuery();
             }
@@ -802,9 +751,7 @@ namespace TicTack
             catch { return false; }
         }
 
-        // One-time adoption of the pre-SQLite per-batch files (plus the old
-        // single-file name): entries keep their ORIGINAL BlockedAt clock,
-        // dupes collapse to the earliest batch, then each JSON is removed.
+        // One-time adoption of the pre-SQLite per-batch files (plus the old single-file name): entries keep their.
         private void MigrateJsonBatches()
         {
             List<string> files;
@@ -907,9 +854,6 @@ namespace TicTack
         public IList<string> Files { get; } = new List<string>();
         public int Cancelled { get; set; }
         // Reappeared paths claimed in this chunk (File.Exists at claim).
-        // Needed so the sweeper can confirm them: their dest delete is a
-        // no-op, but the hold row must still go. Kept in sync with
-        // Cancelled by TakeExpiredChunk.
         public IList<string> CancelledPaths { get; } = new List<string>();
     }
 

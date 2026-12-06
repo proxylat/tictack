@@ -7,7 +7,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // kopia-style background deep-verify: re-reads a deterministic random
+    // Background deep-verify: re-reads a deterministic random
     // sample of a snapshot's chunks and hash-compares against the manifest.
     // Verify-on-write covers fresh data; this catches at-rest bit rot.
     public sealed record DeepVerifySummary(int Checked, int Failed, int TotalChunks)

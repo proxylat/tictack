@@ -17,18 +17,12 @@ namespace TicTack
 {
     static class Program
     {
-        // The resolve hook only runs under JIT (guarded below): in
-        // framework-dependent deployments the two assemblies ship beside the
-        // exe; under AOT single-file they are bundled and resolve normally.
+        // The resolve hook only runs under JIT (guarded below): in framework-dependent deployments the two assemblies.
         [UnconditionalSuppressMessage("Trimming", "IL2026",
             Justification = "Hook body never executes under AOT (early return above); in JIT deployments the targets ship untrimmed beside the exe.")]
         static Program()
         {
-            // .NET 10 SDK marks these as "type: platform" in deps.json
-            // but the shared framework doesn't ship them yet. Use assembly-resolve
-            // to load from app directory when the runtime can't find them.
-            // Skipped under NativeAOT: single-file publish bundles them, so the
-            // runtime resolves them without help (and dynamic load is trimmed).
+            // .NET 10 SDK marks these as "type: platform" in deps.json but the shared framework doesn't ship them yet.
             if (!RuntimeFeature.IsDynamicCodeSupported)
                 return;
             AssemblyLoadContext.Default.Resolving += (context, name) =>
@@ -58,9 +52,7 @@ namespace TicTack
                 TicTackConfig? cfg = LoadConfigOrDie(o.CfgPath);
                 if (cfg == null)
                     return 1;
-                // Pre-logger pass so the log/alert files themselves land on
-                // resolved volumes; the post-logger EnsureResolved below
-                // adds the wait-for-volume gate once logging exists.
+                // Pre-logger pass so the log/alert files themselves land on resolved volumes; the post-logger EnsureResolved.
                 VolumeResolver.ResolveConfig(cfg);
                 var (log, _) = OpenRootLogger(o, cfg);
                 if (log == null)
@@ -268,11 +260,7 @@ namespace TicTack
         }
         catch (YamlDotNet.Core.YamlException ex)
         {
-            // User error, not a crash: plain message on stderr, no stack
-            // trace, no crash log. Scanner errors already carry their own
-            // (Line/Col); escape errors get a hint because the classic is
-            // a double-quoted Windows path ("C:\Users\..." — \U wants 8
-            // hex digits, \x wants 2).
+            // User error, not a crash: plain message on stderr, no stack trace, no crash log.
             var msg = "Invalid config " + cfgPath + ": " + ex.Message + ConfigErrorHint(ex);
             Console.Error.WriteLine(msg);
             if (OperatingSystem.IsWindows())
@@ -439,8 +427,7 @@ namespace TicTack
     
                     try
                     {
-                        // No redirection: the backup tool's output stays on the
-                        // console; the runner owns the timeout and tree kill.
+                        // No redirection: the backup tool's output stays on the console; the runner owns the timeout and tree kill.
                         var (exitCode, _, _, timedOut) = await ProcessRunner.RunAsync(fullCmd, wd, redirect: false);
                         if (timedOut)
                             log.Error("Backup on " + drive + " timed out after 10 minutes, killed");
@@ -496,11 +483,7 @@ namespace TicTack
             return ran;
         }
 
-        // Item 11: file-level OS capture/restore, runnable end-to-end and
-        // schedulable via jobs: (`command: TicTackSv --os-capture --os-source
-        // C:\ --os-dest D:\oscap`). Mechanism is OsCapture (locked-tolerant
-        // read, atomic write); the orchestrated bare-metal tail stays in
-        // corpus item 5 (BootRepairOrchestrator).
+        // Item 11: file-level OS capture/restore, runnable end-to-end and schedulable via jobs: (`command: TicTackSv.
         internal static async Task<int> RunOsAsync(TicTackConfig cfg, ILogger log, bool restore, string? source, string? dest)
         {
             var verb = restore ? "--os-restore" : "--os-capture";
@@ -514,8 +497,7 @@ namespace TicTack
                 log.Error(verb + ": source missing: " + source);
                 return 1;
             }
-            // Writing into a subdir of the enumerated tree would feed the
-            // walk its own output (capture) or bury the target (restore).
+            // Writing into a subdir of the enumerated tree would feed the walk its own output (capture) or bury the target.
             if (OsDestInsideSource(source, dest))
             {
                 log.Error(verb + ": --os-dest must not be inside --os-source: " + dest);
@@ -556,8 +538,7 @@ namespace TicTack
                 || dstFull.StartsWith(srcFull + Path.AltDirectorySeparatorChar, cmp);
         }
 
-        // Same VSS-or-direct selection as BuildPipeline: VSS when any source
-        // asks for it (Windows + available), direct otherwise.
+        // Same VSS-or-direct selection as BuildPipeline: VSS when any source asks for it (Windows + available), direct.
         internal static IFileAccessor CreateOsAccessor(TicTackConfig cfg, ILogger log)
         {
             var wantVss = cfg.Sources != null && cfg.Sources.Any(s =>
@@ -622,15 +603,10 @@ namespace TicTack
             try
             {
                 using var pipeline = BuildPipeline(src, cfg, log);
-                // Holds clear through the pipeline's own store: it owns
-                // the SQLite handle, and Windows refuses to delete open
-                // files. A lock here means another process — the running
-                // service — holds the store, so say so instead of
-                // dumping a sharing-violation stack.
+                // Holds clear through the pipeline's own store: it owns the SQLite handle, and Windows refuses to delete open files.
                 try { pipeline.ClearDeferredHolds(); }
                 catch (IOException ex) { throw new IOException("Rebuild blocked: stop the TicTackSv service first, then retry (" + ex.Message + ")", ex); }
-                // Rebuild resets everything: state rows, every legacy
-                // batch file and legacy name, then re-syncs from scratch.
+                // Rebuild resets everything: state rows, every legacy batch file and legacy name, then re-syncs from scratch.
                 var deferredPrefix = DeferredFilePrefix(src);
                 try
                 {
@@ -687,8 +663,7 @@ namespace TicTack
             return (int)span.TotalMinutes + "m";
         }
 
-        // Next due across batches: earliest of per-batch expiry and daily
-        // warning, labelled so the list shows what the timer waits for.
+        // Next due across batches: earliest of per-batch expiry and daily warning, labelled so the list shows what the.
         internal static string FormatNextDue(IReadOnlyList<BatchSummary> batches, int holdDays, DateTime now)
         {
             string? best = null;
@@ -705,9 +680,7 @@ namespace TicTack
             return bestDue <= now ? best + " now" : best + " in " + FormatAge(bestDue - now);
         }
 
-        // Stop the service first for approve/cancel: the service owns the
-        // store connection, so a second writer either blocks (Windows) or
-        // races the drain (Linux). List and check are read-only.
+        // Stop the service first for approve/cancel: the service owns the store connection, so a second writer either.
         internal static async Task<int> RunDeferredAsync(TicTackConfig cfg, ILogger log, bool list, string? verb, string? target)
         {
                     var baseDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -862,9 +835,7 @@ namespace TicTack
             Console.WriteLine("  --version, -v          Print the version");
         }
 
-        // forget: apply retention to every source's versions dir. Config
-        // policies by default; any --keep-* flag switches the whole run to
-        // flag-only policies (explicit beats configured, never merges).
+        // forget: apply retention to every source's versions dir.
         internal static int RunForget(TicTackConfig cfg, ILogger log, bool dryRun,
             string? keepLast, string? keepWithin, string? keepDaily, string? keepWeekly, string? keepMonthly,
             string? keepYearly = null, bool cleanAll = false)
@@ -1018,10 +989,7 @@ namespace TicTack
             public long Size { get; set; }
         }
 
-        // All version files under a versions base, grouped per original file
-        // (directory + parsed original name). Unparseable names form
-        // single-file groups: the policy always keeps them, and the list
-        // still shows them.
+        // All version files under a versions base, grouped per original file (directory + parsed original name).
         internal static Dictionary<string, List<VersionEntry>> GroupVersions(string versionBase)
         {
             var groups = new Dictionary<string, List<VersionEntry>>(StringComparer.Ordinal);
@@ -1097,8 +1065,7 @@ namespace TicTack
             }
             if (json)
             {
-                // Pure JSON on stdout: bypass the logger (level prefixes
-                // would corrupt the document for scripts).
+                // Pure JSON on stdout: bypass the logger (level prefixes would corrupt the document for scripts).
                 Console.WriteLine("[");
                 for (int i = 0; i < rows.Count; i++)
                 {
@@ -1169,11 +1136,7 @@ namespace TicTack
             return 0;
         }
 
-        // A pin spec is either a version file path (pinned directly) or
-        // file@ts, where file is a wildcard over the displayed original path
-        // (empty = all files) and ts is a timestamp prefix in any common
-        // spelling — 2026-10-01, 20261001_1422, 2026-10-01T14:22 all match
-        // the same versions. Null = hard error (message already logged).
+        // A pin spec is either a version file path (pinned directly) or file@ts, where file is a wildcard over the.
         internal static List<string>? ResolvePinTargets(TicTackConfig cfg, string spec, ILogger log)
         {
             if (File.Exists(spec)) return ResolvePinDirectFile(cfg, spec, log);
@@ -1234,20 +1197,15 @@ namespace TicTack
 
         internal static bool WildcardMatch(string text, string pattern)
         {
-            // Glob over display paths: separators normalized both sides so a
-            // Windows-style glob matches on Linux and vice versa.
+            // Glob over display paths: separators normalized both sides so a Windows-style glob matches on Linux and vice versa.
             var t = text.Replace('\\', '/');
             var p = pattern.Replace('\\', '/');
             var rx = "^" + Regex.Escape(p).Replace("\\*", ".*").Replace("\\?", ".") + "$";
             // Bounded match: the pattern is user input, the text is a path.
-            // 2s can never legitimately trigger; it only caps ReDoS shapes.
             return Regex.IsMatch(t, rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
         }
 
-        // List/pin file filter: a bare word ("notes") matches by substring, a
-        // pattern with * or ? matches as a glob. Forgiving interactively,
-        // precise when asked. Both the full display path and the bare file
-        // name count, so "notes" and "Desktop/notes.txt" both hit.
+        // List/pin file filter: a bare word ("notes") matches by substring, a pattern with * or ?
         internal static bool MatchesFileFilter(string display, string pattern)
         {
             if (pattern.Contains('*') || pattern.Contains('?'))
@@ -1301,9 +1259,7 @@ namespace TicTack
                 pipelines.Add(pipeline);
             }
 
-            // Same scheduler the Windows service runs: systemd's --cli is the
-            // Linux service, so jobs must fire here too — otherwise every
-            // jobs: entry is dead config on Linux.
+            // Same scheduler the Windows service runs: systemd's --cli is the Linux service, so jobs must fire here too —.
             var scheduler = new TimerScheduler(cfg, log);
             scheduler.Start();
 
@@ -1342,17 +1298,14 @@ namespace TicTack
             try { EventLog.WriteEntry("TicTackSv", "Main failed: " + ex, EventLogEntryType.Error); } catch { }
         }
 
-        // Backslash escapes only exist in double-quoted YAML scalars, so a
-        // hex/escape scanner error is near-always a "C:\..." path in double
-        // quotes. Point at the one-line fix; anything else gets no hint.
+        // Backslash escapes only exist in double-quoted YAML scalars, so a hex/escape scanner error is near-always a.
         internal static string ConfigErrorHint(Exception ex) =>
             ex.Message.Contains("hexadecimal", StringComparison.OrdinalIgnoreCase)
             || ex.Message.Contains("quoted scalar", StringComparison.OrdinalIgnoreCase)
                 ? " Hint: backslash escapes (\\U, \\x) only work in double-quoted strings — put Windows paths in 'single quotes' or use forward slashes."
                 : "";
 
-        // One derivation for the per-source name, state DB file, and deferred
-        // file: the rebuild, the pipeline build, and the state path must agree.
+        // One derivation for the per-source name, state DB file, and deferred file: the rebuild, the pipeline build, and.
         internal static string SourceName(SourceConfig src)
         {
             var name = Path.GetFileName(src.Path.TrimEnd('\\', '/'));
@@ -1368,13 +1321,7 @@ namespace TicTack
         internal static string DeferredDbPath(string deferredDir, SourceConfig src) =>
             Path.Combine(deferredDir, DeferredFilePrefix(src) + ".db");
 
-        // Leaf name plus a stable hash of the full source path: two sources
-        // sharing a folder name (C:\a\Desktop vs D:\b\Desktop) must not
-        // share one .db. One-time move from the legacy leaf-only name so
-        // existing installs keep their state (plus WAL sidecars).
-        // Directory that holds the per-source state DBs. First source wins;
-        // an install shares one root, so per-source divergence is not a case
-        // the log-backup path needs to model.
+        // Leaf name plus a stable hash of the full source path: two sources sharing a folder name (C:\a\Desktop vs.
         internal static string StateDbRoot(TicTackConfig cfg)
         {
             if (cfg.Sources != null)
@@ -1410,35 +1357,24 @@ namespace TicTack
             return path;
         }
 
-        // Testable composite member selection: watcher always, USN when
-        // probed OK, polling unless explicitly stood down with a healthy
-        // USN member. Factories are injected so tests use fakes (USN
-        // probing needs Windows + elevation).
+        // Testable composite member selection: watcher always, USN when probed OK, polling unless explicitly stood down.
         internal static List<IFileMonitor> BuildCompositeMembers(
             MonitorConfig monitorConfig, string path,
             Func<IFileMonitor> createWatcher, Func<IFileMonitor?> tryCreateUsn)
         {
             var members = new List<IFileMonitor> { createWatcher() };
-            // Defense in depth: the journal cursor is an independent
-            // observer alongside the lossy watcher. Path-keyed
-            // dedup in the pipeline collapses the doubled events.
-            // Probe-skips (non-Windows, unelevated) with a warn.
+            // Defense in depth: the journal cursor is an independent observer alongside the lossy watcher.
             IFileMonitor? usn = null;
             if (monitorConfig.Usn)
                 usn = tryCreateUsn();
             if (usn != null) members.Add(usn);
-            // Stand-down: with a healthy USN member, watcher overflows and
-            // journal re-baselines fire on-demand covering scans, so the
-            // hourly polling snapshot is pure redundancy. Kept automatically
-            // when USN is unavailable: always a backstop.
+            // Stand-down: with a healthy USN member, watcher overflows and journal re-baselines fire on-demand covering.
             if (monitorConfig.PollingBackstop || usn == null)
                 members.Add(new PollingMonitor(path, monitorConfig.PollingIntervalSeconds));
             return members;
         }
 
-        // Startup one-liner names only: intervals and buffer sizes are config
-        // echoes, not decisions. Polling-only keeps its interval (otherwise
-        // the line says nothing about when it runs).
+        // Startup one-liner names only: intervals and buffer sizes are config echoes, not decisions.
         internal static string MemberShortName(IFileMonitor m) => m switch
         {
             PollingMonitor => "polling",
@@ -1674,11 +1610,9 @@ namespace TicTack
                 var legacyDeferred = Path.Combine(src.Destination, ".tictack-deferred.json");
                 try
                 {
-                    // Old dest-side single file moves to the legacy per-source
-                    // name; DeferredDeletion migrates it into the hold database.
+                    // Old dest-side single file moves to the legacy per-source name; DeferredDeletion migrates it into the hold database.
                     var legacyTarget = Path.Combine(deferredDir, LegacyDeferredFileName(src));
-                    // Legacy dest file first: short-circuits before any directory
-                    // enumeration on fresh installs.
+                    // Legacy dest file first: short-circuits before any directory enumeration on fresh installs.
                     if (File.Exists(legacyDeferred) && !File.Exists(legacyTarget)
                         && Directory.EnumerateFiles(deferredDir, deferredPrefix + "-*.json").FirstOrDefault() == null)
                     {
@@ -1731,10 +1665,7 @@ namespace TicTack
 
         internal static void WireGapRescan(List<IFileMonitor>? compositeMembers, SyncPipeline pipeline)
         {
-            // Gap-triggered covering scans: watcher overflows and USN
-            // re-baselines fire GapDetected; the pipeline answers with an
-            // on-demand scan (creates + modifies + deletes, nothing
-            // retained). Works with or without the polling member.
+            // Gap-triggered covering scans: watcher overflows and USN re-baselines fire GapDetected; the pipeline answers.
             if (compositeMembers != null)
             {
                 foreach (var m in compositeMembers)

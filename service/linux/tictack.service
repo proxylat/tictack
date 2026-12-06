@@ -5,20 +5,50 @@ After=local-fs.target network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/tictack
-ExecStart=/opt/tictack/TicTackSv --cli
+User={{SERVICE_USER}}
+Group={{SERVICE_GROUP}}
+WorkingDirectory={{TARGET_DIR}}
+ExecStart={{TARGET_DIR}}/TicTackSv --cli
 KillSignal=SIGINT
 TimeoutStopSec=60
 UMask=0077
+
+# Privilege & capability isolation
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RestrictRealtime=yes
+KeyringMode=private
+RemoveIPC=yes
+
+# Filesystem & kernel surface (ProtectHome=no and ProcSubset=all stay open for
+# /home sync, /proc/net/* NetCheck, and .NET /proc/meminfo; writable targets are
+# added to /etc/systemd/system/tictack.service.d/paths.conf by build-service.sh)
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ReadWritePaths={{TARGET_DIR}}
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+
+# Namespaces, sockets, and syscalls
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+Nice=10
+{{AOT_HARDENING}}
+
 Restart=on-failure
 RestartSec=10
 

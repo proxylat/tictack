@@ -34,7 +34,7 @@ goto :done
 echo Usage: %~nx0 [--jit ^| --aot]
 echo   (no args)         framework-dependent, needs the .NET 10 runtime
 echo   --jit             single exe with the runtime bundled (compiles at startup)
-echo   --aot             NativeAOT single exe (experimental: NO VSS imaging, COM interop unsupported)
+echo   --aot             NativeAOT single exe, instant start (needs VS Build Tools with MSVC)
 pause
 exit /b 1
 

@@ -3,7 +3,7 @@ Windows Private Lab Collector (PowerShell 5.1 compatible):
   Defaults ON: WPR (General/Verbose/File + TicTack.wprp!TicTackEvents) + wpaexporter (10 CSVs)
     + Procmon (tic.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
     + BOTH JIT and NativeAOT TicTack runs.
-  Optional: -WithBattleTest (live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot), -KeepEtl (for etw-mcp), -WithDump.
+  Optional: -WithBattleTest (live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot), -KeepEtl (for etw-mcp).
 #>
 [CmdletBinding()]
 param(
@@ -16,6 +16,11 @@ param(
     [switch]$KeepEtl
 )
 $ErrorActionPreference = 'Stop'
+
+# Auto-enable elevated Windows tests when running as Administrator.
+if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $env:TICTACK_ELEVATED_TESTS = '1'
+}
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $ts = Get-Date -Format 'yyyyMMdd-HHmmss'

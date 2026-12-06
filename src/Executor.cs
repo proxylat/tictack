@@ -28,12 +28,7 @@ namespace TicTack
         RenameOnly
     }
 
-    // Amortizes destination-directory fsyncs over a batch (dir_sync=per-batch):
-    // per-file copies record their parent dir, one FlushAll per checkpoint
-    // fsyncs each distinct dir once. State upserts must follow FlushAll,
-    // never precede it — a crash then re-copies (safe) instead of diverging.
-    // Ordinal (never IgnoreCase): two dirs differing only by case on Linux
-    // are different dirs; merging them would skip a real fsync.
+    // Amortizes destination-directory fsyncs over a batch (dir_sync=per-batch): per-file copies record their parent.
     public sealed class DirSyncBatcher
     {
         private readonly HashSet<string> _dirs = new(StringComparer.Ordinal);
@@ -69,9 +64,7 @@ namespace TicTack
         }
     }
 
-    // Copy-phase output for the pipelined completer (complete_mode=pipelined):
-    // everything the complete phase needs after the streams are closed.
-    // Internal: same-assembly only (SyncPipeline + FileCompleter).
+    // Copy-phase output for the pipelined completer (complete_mode=pipelined): everything the complete phase needs.
     internal sealed class TempCopyResult
     {
         public bool Success { get; set; }
@@ -126,10 +119,7 @@ namespace TicTack
             public long Length;
         }
 
-        // Directory fsync on Windows: open the directory with backup
-        // semantics and flush it, so the rename entry itself is durable.
-        // (Rename is only atomic w.r.t. normal operation, not w.r.t. crash
-        // — without this, a power loss can lose the rename on NTFS too.)
+        // Directory fsync on Windows: open the directory with backup semantics and flush it, so the rename entry itself.
         [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern IntPtr CreateDirectoryHandle(string lpFileName, uint dwDesiredAccess,
             uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition,
@@ -175,16 +165,10 @@ namespace TicTack
             _log = log;
         }
 
-        // When set (dir_sync=per-batch), per-file directory fsyncs are
-        // skipped; the owner must call FlushAll before upserting state.
-        // Null (default) keeps the per-file fsync. Wired by SyncPipeline
-        // for InitialSync only — the trickle event path stays per-file.
+        // When set (dir_sync=per-batch), per-file directory fsyncs are skipped; the owner must call FlushAll before.
         public DirSyncBatcher? DirBatch { get; set; }
 
-        // Off by default. When on, the copy loop feeds an IncrementalHash
-        // and the returned ActionResult carries the source digest, so a hash
-        // validator can skip re-reading the source. SyncPipeline enables it
-        // only when the validator is a HashValidator.
+        // Off by default.
         public bool ComputeSourceHash { get; set; }
         public long MinFreeBytes { get; set; }
         public long ResumeThresholdBytes { get; set; } = 16L * 1024 * 1024;
@@ -192,17 +176,14 @@ namespace TicTack
 
         public async Task<ActionResult> ExecuteAsync(FileActionArgs args, CancellationToken ct)
         {
-            // Inline mode: copy then complete on this thread — same order,
-            // checkpoints, and errors as the split phases below.
+            // Inline mode: copy then complete on this thread — same order, checkpoints, and errors as the split phases below.
             var tmp = await CopyToTempAsync(args, ct);
             if (!tmp.Success)
                 return ActionResult.Fail(tmp.ErrorMessage ?? "Copy failed", tmp.Retryable);
             return CompleteTemp(tmp, ct);
         }
 
-        // Copy phase: probe, stream bytes to .tictack.tmp, stamp the source
-        // mtime. Claims no durability: no flush, rename, or dir sync here.
-        // Fires TempCreated only; the complete phase fires the rest in order.
+        // Copy phase: probe, stream bytes to .tictack.tmp, stamp the source mtime.
         internal async Task<TempCopyResult> CopyToTempAsync(FileActionArgs args, CancellationToken ct)
         {
             try
@@ -228,9 +209,7 @@ namespace TicTack
                 }
 
 
-                // Snapshot-first: the caller usually statted the source already,
-                // so this costs zero syscalls; the re-read fallback replaces
-                // the old standalone GetAttributes call 1:1 on the cold path.
+                // Snapshot-first: the caller usually statted the source already, so this costs zero syscalls; the re-read.
                 var srcAttributes = args.SourceSnapshot?.Attributes;
                 if (!srcAttributes.HasValue && FileSnapshot.TryRead(src, out var currentSnap))
                     srcAttributes = currentSnap.Attributes;
@@ -252,8 +231,7 @@ namespace TicTack
             catch (DirectoryNotFoundException ex) { return TempCopyResult.Fail(ex.Message); }
             catch (PathTooLongException ex) { return TempCopyResult.Fail(ex.Message); }
             catch (NotSupportedException ex) { return TempCopyResult.Fail(ex.Message); }
-            // Retryable: sharing violations and transient IO. Disk-full (ENOSPC /
-            // ERROR_DISK_FULL) is never retryable so a full drive fails fast.
+            // Retryable: sharing violations and transient IO.
             catch (IOException ex)
             {
                 if (DiskSpaceGuard.IsDiskFull(ex))
@@ -265,8 +243,7 @@ namespace TicTack
             }
             catch (Win32Exception ex) { return TempCopyResult.Fail(ex.Message, retryable: true); }
         }
-        // Byte pump: sparse flag or preallocate, then hashed or plain
-        // copy. Returns what the temp actually holds (bytes, hash, ms).
+        // Byte pump: sparse flag or preallocate, then hashed or plain copy.
         private async Task<(long BytesCopied, double CopyMs, string? SourceHash)> StreamToTempAsync(string src, string tmp, bool isSparse, FileSnapshot? snap, CancellationToken ct)
         {
             long bytesCopied = 0;
@@ -511,17 +488,12 @@ namespace TicTack
             }
             catch (Exception ex)
             {
-                // Without the source mtime the destination re-copies on
-                // every date/size comparison; never fail the copy for it.
+                // Without the source mtime the destination re-copies on every date/size comparison; never fail the copy for it.
                 _log?.Warn("Could not preserve source timestamp on " + dst + ": " + ex.Message);
             }
         }
 
-        // Complete phase: flush, atomic rename, directory sync. Fires
-        // DataFlushed, BeforeCommit, AfterCommit in the same order the inline
-        // path always has (ExecutorTests pins it). The tmp is reopened — one
-        // extra open per file — so no handle crosses the thread boundary to
-        // the completer. Synchronous: every step inside is sync I/O.
+        // Complete phase: flush, atomic rename, directory sync.
         internal ActionResult CompleteTemp(TempCopyResult tmp, CancellationToken ct)
         {
             try
@@ -557,8 +529,7 @@ namespace TicTack
                 // Count only fully committed copies.
                 if (tmp.CopyMs >= 0) TicTackEventSource.Log.CopyCompleted(tmp.CopyMs);
                 TicTackEventSource.Log.FileCopied(tmp.BytesCopied);
-                // The hash covers the bytes the copy loop wrote; rename and
-                // dir sync don't touch content, so it stays valid here.
+                // The hash covers the bytes the copy loop wrote; rename and dir sync don't touch content, so it stays valid here.
                 return new ActionResult { Success = true, SourceHash = tmp.SourceHash, BytesCopied = tmp.BytesCopied };
             }
             catch (UnauthorizedAccessException ex) { return ActionResult.Fail(ex.Message); }
@@ -573,9 +544,7 @@ namespace TicTack
         {
             switch (_durability)
             {
-                // File data + size durable, mtime may roll back on crash
-                // (safe direction: the next comparison re-copies). Linux-only;
-                // the ctor already normalized other OSes to Full.
+                // File data + size durable, mtime may roll back on crash (safe direction: the next comparison re-copies).
                 case FileDurability.FDataSync:
                     var fd = (int)s.SafeFileHandle.DangerousGetHandle();
                     if (Fdatasync(fd) != 0)
@@ -602,17 +571,13 @@ namespace TicTack
             return FlushDirectory(parent);
         }
 
-        // Last dir-sync failure on THIS thread (diagnostic only): raw OS
-        // error + step ("open"/"flush"), so a failing machine says WHY.
-        // ThreadStatic because copy workers run in parallel; each thread
-        // reads its own failure straight after its own failed call.
+        // Last dir-sync failure on THIS thread (diagnostic only): raw OS error + step ("open"/"flush"), so a failing.
         [ThreadStatic]
         internal static int DirSyncError;
         [ThreadStatic]
         internal static string? DirSyncStep;
 
-        // Renders the thread-local failure above for error messages and
-        // logs. Empty when the last call succeeded (code stays 0).
+        // Renders the thread-local failure above for error messages and logs.
         internal static string DirSyncDetail() =>
             DirSyncError != 0 ? " (os error " + DirSyncError + " at " + (DirSyncStep ?? "?") + ")" : "";
 
@@ -632,11 +597,7 @@ namespace TicTack
             }
             if (OperatingSystem.IsWindows())
             {
-                // FlushFileBuffers on a directory handle fails with
-                // ERROR_ACCESS_DENIED when the handle is read-only on
-                // several stacks: open write-capable first (a dest dir we
-                // just renamed into is writable by construction), fall
-                // back to read-only for locked-down dirs.
+                // FlushFileBuffers on a directory handle fails with ERROR_ACCESS_DENIED when the handle is read-only on several.
                 if (FlushDirectoryHandle(path, WIN_GENERIC_READ | WIN_GENERIC_WRITE)) return true;
                 return FlushDirectoryHandle(path, WIN_GENERIC_READ);
             }
@@ -704,8 +665,7 @@ namespace TicTack
             }
             return ActionResult.Ok();
         }
-        // Directory rename: move the tree, or clear the collision through
-        // the deletion strategy first. Never raw-deletes either side.
+        // Directory rename: move the tree, or clear the collision through the deletion strategy first.
         private async Task<ActionResult?> MoveDirectoryTreeAsync(string oldDest, string dest, FileActionArgs args, CancellationToken ct)
         {
             if (Directory.Exists(oldDest))
@@ -718,8 +678,6 @@ namespace TicTack
                 else
                 {
                     // Collision: the old-name tree holds destination-only content.
-                    // Never raw-delete it; route through the configured deletion
-                    // strategy (archive or mirror) or refuse when none is wired.
                     if (_deletion == null)
                     {
                         var msg = "Rename target exists, old tree preserved: " + args.OldDestPath;
@@ -732,8 +690,7 @@ namespace TicTack
                         _log?.Error("Rename cleanup failed: " + args.OldDestPath + ": " + deleted.ErrorMessage);
                         return deleted;
                     }
-                    // The strategy consumed the old tree (mirror deletes, archive
-                    // moves it aside); move only if something is left to move.
+                    // The strategy consumed the old tree (mirror deletes, archive moves it aside); move only if something is left to.
                     if (Directory.Exists(oldDest))
                     {
                         Directory.Move(oldDest, dest);
@@ -772,10 +729,7 @@ namespace TicTack
             return null;
         }
 
-        // A directory fsync flushes every pending entry change in that
-        // dir, so one sync per affected parent covers the whole
-        // delete-then-move sequence above. Never fails the rename:
-        // a lost entry resurrects and the next scan replays it.
+        // A directory fsync flushes every pending entry change in that dir, so one sync per affected parent covers the.
         
         private void SyncParents(string oldPath, string newPath)
         {

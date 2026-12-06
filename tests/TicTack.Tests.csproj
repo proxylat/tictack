@@ -62,7 +62,11 @@
     <Compile Include="../src/ServiceTuning.cs" Link="src/ServiceTuning.cs" />
     <Compile Include="../src/TicTack.cs" Link="src/TicTack.cs" />
     <Compile Include="../src/Monitor.cs" Link="src/Monitor.cs" />
+    <Compile Include="../src/PollingMonitor.cs" Link="src/PollingMonitor.cs" />
+    <Compile Include="../src/UsnMonitor.cs" Link="src/UsnMonitor.cs" />
     <Compile Include="../src/Pipeline.cs" Link="src/Pipeline.cs" />
+    <Compile Include="../src/Pipeline.Events.cs" Link="src/Pipeline.Events.cs" />
+    <Compile Include="../src/Pipeline.Scan.cs" Link="src/Pipeline.Scan.cs" />
     <Compile Include="../src/RemoteProto.cs" Link="src/RemoteProto.cs" />
     <Compile Include="../src/RemoteSandbox.cs" Link="src/RemoteSandbox.cs" />
     <Compile Include="../src/RemoteAgent.cs" Link="src/RemoteAgent.cs" />

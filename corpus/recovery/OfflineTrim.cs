@@ -8,7 +8,7 @@ namespace Corpus
     // Footprint trimming (system-image.md 12.14 third round): REMOVAL, not
     // compression — each op deletes something. Slots into
     // --prepare-universal (already services offline trees), never capture.
-    // NTLite-style component removal is a deliberate NON-goal: it breaks
+    // Offline OS component stripping is a deliberate non-goal: it breaks
     // cumulative updates/SFC, so this file holds no removal list and offers
     // no seam for one — every deletion below is caller-named or ResetBase.
     public sealed record OfflineTrimOptions(

@@ -113,8 +113,8 @@ namespace Corpus
             return map;
         }
 
-        // Content-defined chunking (BuzHash rolling hash, kopia-DYNAMIC
-        // style): boundaries fall where the masked 32-byte window hash is
+        // Content-defined chunking (BuzHash rolling hash, dynamic target-size
+        // CDC): boundaries fall where the masked 32-byte window hash is
         // zero past minBytes, forced at maxBytes. Mean lands within ~2x of
         // avgBytes (min plus the largest power of two <= avg - min, modulo
         // the usual data-dependent wobble). Chunk

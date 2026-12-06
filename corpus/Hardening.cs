@@ -6,8 +6,8 @@ using TicTack;
 
 namespace Corpus
 {
-    // Ransomware hardening (fixes gap 4): WORM immutability gate + change
-    // alarm, mirroring kopia's object-lock story at local-tool scale. Both
+    // Ransomware hardening: WORM immutability gate + change alarm,
+    // providing local write-once protection. Both
     // knobs (WormMode, ChangeAlarmPercent) default off: with defaults every
     // method below is a no-op and behavior is unchanged.
     public sealed class WormBlockedException : InvalidOperationException

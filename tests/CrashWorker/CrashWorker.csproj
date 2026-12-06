@@ -30,7 +30,11 @@
     <Compile Include="../../src/Deletion.cs" Link="src/Deletion.cs" />
     <Compile Include="../../src/Versioning.cs" Link="src/Versioning.cs" />
     <Compile Include="../../src/Monitor.cs" Link="src/Monitor.cs" />
+    <Compile Include="../../src/PollingMonitor.cs" Link="src/PollingMonitor.cs" />
+    <Compile Include="../../src/UsnMonitor.cs" Link="src/UsnMonitor.cs" />
     <Compile Include="../../src/Pipeline.cs" Link="src/Pipeline.cs" />
+    <Compile Include="../../src/Pipeline.Events.cs" Link="src/Pipeline.Events.cs" />
+    <Compile Include="../../src/Pipeline.Scan.cs" Link="src/Pipeline.Scan.cs" />
     <Compile Include="../../src/ReadyDrain.cs" Link="src/ReadyDrain.cs" />
     <Compile Include="../../src/DeletionGuard.cs" Link="src/DeletionGuard.cs" />
     <Compile Include="../../src/Completer.cs" Link="src/Completer.cs" />

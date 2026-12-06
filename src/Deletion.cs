@@ -121,7 +121,7 @@ namespace TicTack
         }
     }
 
-    // Separate Restic-style retention pruner for .archive (independent from .versions).
+    // Separate GFS retention pruner for .archive (independent from .versions).
     public static class ArchivePruner
     {
         public static (int Kept, int Pruned, int Failed) Forget(

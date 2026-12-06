@@ -34,7 +34,7 @@ namespace TicTack
         private const uint HANDLE_FLAG_INHERIT = 0x00000001;
         private const nuint PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY = 0x00020007;
 
-        // Baseline process mitigation flags matching nvFwd (DEP, SEHOP, HeapTerminate,
+        // Baseline process mitigation flags (DEP, SEHOP, HeapTerminate,
         // BottomUp/HighEntropy ASLR, StrictHandleChecks, ExtensionPointDisable,
         // NoRemoteImageLoad, NoLowLabelImageLoad).
         private const ulong MITIGATION_POLICY_0 =

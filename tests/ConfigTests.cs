@@ -195,7 +195,7 @@ sources:
         delay_ms: 500
         backoff: 2.0
       versioning:
-        max_versions: 5
+        keep_last: 5
         path: D:\versions
       deletion:
         mode: mirror
@@ -558,7 +558,6 @@ logging:
             Assert.Equal(7, ver.KeepDaily);
             Assert.Equal(4, ver.KeepWeekly);
             Assert.Equal(6, ver.KeepMonthly);
-            Assert.Null(ver.MaxVersions);
             var job = cfg.Jobs[0];
             Assert.Equal("6h", job.Every);
             Assert.Equal("skip", job.MissedRun);
@@ -575,9 +574,9 @@ logging:
     }
 
     [Fact]
-    public void VersioningConfig_MaxVersionsDefaultsToNull()
+    public void VersioningConfig_KeepLastDefaultsToNull()
     {
-        Assert.Null(new VersioningConfig().MaxVersions);
+        Assert.Null(new VersioningConfig().KeepLast);
         Assert.Equal(0, new JobConfig().TimeoutMinutes);
     }
 

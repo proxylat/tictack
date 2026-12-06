@@ -24,8 +24,7 @@ public class UsnMonitorTests : IDisposable
     private const uint DataOverwrite = 0x00000001;
     private const uint Close = 0x80000000;
 
-    // True USN_RECORD_V2 layout (winioctl.h): 60-byte fixed prefix,
-    // Reason@40, Attributes@52, FileNameLength@56, FileNameOffset@58.
+    // True USN_RECORD_V2 layout (winioctl.h): 60-byte fixed prefix, Reason@40, Attributes@52, FileNameLength@56.
     private static byte[] BuildRecord(ulong fileRef, ulong parentRef, long usn,
         uint reason, uint attrs, string name)
     {
@@ -74,8 +73,7 @@ public class UsnMonitorTests : IDisposable
     public void Translate_CreateModifyDelete()
     {
         using var helper = NewMonitor();
-        // Parent ref resolves to the directory; the record name supplies
-        // the file (event-time path, not by-id current path).
+        // Parent ref resolves to the directory; the record name supplies the file (event-time path, not by-id current path).
         string Resolver(ulong fr) => fr == 0x0 ? _dir : Path.Combine(_dir, "f.txt");
 
         var created = helper.Translate(0x1, 0x0, 1, FileCreate | Close, 0x80, "f.txt", Resolver);
@@ -87,8 +85,7 @@ public class UsnMonitorTests : IDisposable
         Assert.NotNull(modified);
         Assert.Equal(ChangeType.Modified, modified!.ChangeType);
 
-        // Deleted files cannot be opened by id: resolver fails for the file
-        // ref, parent resolves, name comes from the record.
+        // Deleted files cannot be opened by id: resolver fails for the file ref, parent resolves, name comes from the record.
         string? DelResolver(ulong fr) => fr == 0x0 ? _dir : null;
         var deleted = helper.Translate(0x1, 0x0, 3, FileDelete | Close, 0x80, "f.txt", DelResolver);
         Assert.NotNull(deleted);
@@ -100,8 +97,7 @@ public class UsnMonitorTests : IDisposable
     public void ReasonWatchMask_CoversAllMappedReasons()
     {
         uint mask = UsnJournalMonitor.ReasonWatchMask;
-        // Exact value pins the contract: any newly mapped reason must
-        // extend the mask deliberately, not silently stay filtered.
+        // Exact value pins the contract: any newly mapped reason must extend the mask deliberately, not silently stay.
         Assert.Equal(0x00FFFF77u, mask);
         // Every reason TranslateRecord maps must survive NTFS-side filtering.
         foreach (var bit in new uint[] { FileCreate, FileDelete, RenameOld, RenameNew,
@@ -109,8 +105,7 @@ public class UsnMonitorTests : IDisposable
             0x00000400, 0x00000800, 0x00004000, 0x00008000, 0x00010000, 0x00020000,
             0x00040000, 0x00080000, 0x00100000, 0x00200000, 0x00400000, 0x00800000 })
             Assert.True((mask & bit) != 0, "mask drops mapped bit 0x" + bit.ToString("X8"));
-        // Reasons mapping to null today stay filtered (CLOSE-alone
-        // included: every record carries it, alone it means nothing changed).
+        // Reasons mapping to null today stay filtered (CLOSE-alone included: every record carries it, alone it means.
         foreach (var bit in new uint[] { Close, 0x01000000 })
             Assert.True((mask & bit) == 0, "mask passes unmapped bit 0x" + bit.ToString("X8"));
     }
@@ -193,9 +188,7 @@ public class UsnMonitorTests : IDisposable
     [Fact]
     public void Prefilter_SeedLookupFailure_Deactivates()
     {
-        // Fail closed: a partial FRN set with the filter active would blind
-        // real subtrees until restart. Deactivation resolves everything
-        // (slower, never blind) and warns.
+        // Fail closed: a partial FRN set with the filter active would blind real subtrees until restart.
         var sub = Path.Combine(_dir, "sub");
         Directory.CreateDirectory(sub);
         var log = new RecordingLogger();
@@ -327,10 +320,7 @@ public class UsnMonitorTests : IDisposable
     [Fact]
     public void Rename_StashEvictsOldestFirst()
     {
-        // 5000 pairs against a 4096 cap: every pairing resolves (pending
-        // never exceeds one live entry), and redelivery distinguishes
-        // kept (silent) from evicted (graceful Created) by age — no
-        // clear-all cliff where the whole window vanishes at once.
+        // 5000 pairs against a 4096 cap: every pairing resolves (pending never exceeds one live entry), and redelivery.
         using var helper = NewMonitor();
         string Resolver(ulong fr) => _dir;
         for (int i = 0; i < 5000; i++)
@@ -341,8 +331,7 @@ public class UsnMonitorTests : IDisposable
             Assert.NotNull(paired);
             Assert.Equal(ChangeType.Renamed, paired!.ChangeType);
         }
-        // FRN_2000 is inside the 4096 window (5000 - 4096 = 904 < 2000):
-        // redelivery stays silent as a recognized duplicate.
+        // FRN_2000 is inside the 4096 window (5000 - 4096 = 904 < 2000): redelivery stays silent as a recognized duplicate.
         var recent = helper.Translate(0x1000UL + 2000, 0xA0, 99991, RenameNew | Close, 0x80, "new2000", Resolver);
         Assert.Null(recent);
         // FRN_500 aged out: graceful Created, not a phantom, not a crash.
@@ -355,8 +344,7 @@ public class UsnMonitorTests : IDisposable
     public void Translate_RenamePairsOldAndNew()
     {
         using var helper = NewMonitor();
-        // The record arrives after the move: opening the file by id yields
-        // its new path, so the old name must come from the record itself.
+        // The record arrives after the move: opening the file by id yields its new path, so the old name must come from.
         string Resolver(ulong fr) => fr == 0x1
             ? Path.Combine(_dir, "new.txt")
             : _dir;
@@ -375,9 +363,7 @@ public class UsnMonitorTests : IDisposable
     public void Translate_CreateAfterMove_UsesRecordName()
     {
         using var helper = NewMonitor();
-        // Journal read after the move: by-id yields the NEW path, but the
-        // create happened at the record's parent + name (the Parity
-        // mechanism: p1's create resolving to q1).
+        // Journal read after the move: by-id yields the NEW path, but the create happened at the record's parent + name.
         string Resolver(ulong fr) => fr == 0x0 ? _dir : Path.Combine(_dir, "new.txt");
 
         var created = helper.Translate(0x1, 0x0, 1, FileCreate | Close, 0x80, "old.txt", Resolver);
@@ -413,10 +399,7 @@ public class UsnMonitorTests : IDisposable
     public void Translate_DuplicateRenameDelivery_StaysSilent()
     {
         using var helper = NewMonitor();
-        // Parity mechanism: the journal delivered the new name twice
-        // (duplicate rename-new, or a create record for the new link).
-        // The paired rename already reported it; a second delivery for
-        // the same FRN must not become a phantom Created.
+        // Parity mechanism: the journal delivered the new name twice (duplicate rename-new, or a create record for the.
         string Resolver(ulong fr) => fr == 0x0 ? _dir : Path.Combine(_dir, "new.txt");
 
         Assert.Null(helper.Translate(0x1, 0x0, 1, RenameOld, 0x80, "old.txt", Resolver));
@@ -502,8 +485,7 @@ public class UsnMonitorTests : IDisposable
     [WindowsUsnFact]
     public void Composite_WithUsnMember_SurfacesFileOps()
     {
-        // Watcher + journal observe the same tree; the pipeline dedups by
-        // path downstream, so delivery may double — assert presence, not count.
+        // Watcher + journal observe the same tree; the pipeline dedups by path downstream, so delivery may double —.
         using var composite = new CompositeMonitor(
             new FileWatcherMonitor(_dir),
             new UsnJournalMonitor(_dir));
@@ -515,9 +497,7 @@ public class UsnMonitorTests : IDisposable
         {
             for (var i = 0; i < 3; i++)
                 File.WriteAllText(Path.Combine(_dir, "c" + i + ".txt"), "v1");
-            // Predicate, not a count barrier: the two members can double-
-            // deliver (watcher Created + USN Created/Modified), so N events
-            // may cover fewer than N files and Stop() would cut off the rest.
+            // Predicate, not a count barrier: the two members can double- deliver (watcher Created + USN Created/Modified).
             WaitUntil(events, gate, list =>
                 list.Any(e => e.FullPath == Path.Combine(_dir, "c0.txt")) &&
                 list.Any(e => e.FullPath == Path.Combine(_dir, "c1.txt")) &&
@@ -546,8 +526,7 @@ public class UsnMonitorTests : IDisposable
             var f = Path.Combine(_dir, "live.txt");
             var g = Path.Combine(_dir, "renamed.txt");
 
-            // Wait on the event predicate, not a count: a count barrier
-            // desyncs when a transport emits an extra (or coalesced) event.
+            // Wait on the event predicate, not a count: a count barrier desyncs when a transport emits an extra (or.
             File.WriteAllText(f, "x");
             WaitForEvent(events, gate, e => e.ChangeType == ChangeType.Created && e.FullPath == f);
 
@@ -566,8 +545,7 @@ public class UsnMonitorTests : IDisposable
         lock (gate) snapshot = events.ToList();
         List<string> errorSnap;
         lock (gate) errorSnap = errors.ToList();
-        // Worker errors are otherwise invisible: surface them first so a
-        // failing live test says WHY the collection is empty.
+        // Worker errors are otherwise invisible: surface them first so a failing live test says WHY the collection is empty.
         Assert.Empty(errorSnap);
         // Full strings, not truncated: the assert messages cut paths off.
         _output.WriteLine("Live resolveFailures=" + monitor.ResolveFailures +
@@ -596,11 +574,7 @@ public class UsnMonitorTests : IDisposable
         watcher.Start();
         try
         {
-            // Gate: FileSystemWatcher arms asynchronously — file ops fired
-            // before it listens are lost (USN replays from its floor, so it
-            // never misses them). Wait for a sentinel round-trip through the
-            // watcher, then clear both lists so sentinel ops don't pollute
-            // the parity comparison.
+            // Gate: FileSystemWatcher arms asynchronously — file ops fired before it listens are lost (USN replays from its.
             var sentinel = Path.Combine(_dir, "ready.txt");
             File.WriteAllText(sentinel, "ready");
             WaitForEvent(watcherEvents, gate, e => e.FullPath == sentinel);
@@ -618,12 +592,7 @@ public class UsnMonitorTests : IDisposable
             File.Move(p1, q1);
             File.Delete(p2);
 
-            // Structural events only, ordinal-sorted: Modified differs by
-            // transport design (USN coalesces a write into the create or
-            // overwrite record; the watcher splits ADDED + MODIFIED) and
-            // Live_DetectsFileOps covers it. The ready.txt sentinel is
-            // filtered: USN's poll cycle can deliver its delete after the
-            // clear above, and it is test scaffolding, not product signal.
+            // Structural events only, ordinal-sorted: Modified differs by transport design (USN coalesces a write into the.
             var expected = new List<string>
             {
                 "Created|" + p0 + "|",
@@ -699,12 +668,7 @@ public class UsnMonitorTests : IDisposable
         }
     }
 
-    // FSCTL codes from winioctl.h via the CTL_CODE formula
-    // (DeviceType 9 << 16 | Function << 2 | Method). QUERY regressed
-    // investigation 2026-09-22: 0x900FB (function 62, undefined) here
-    // would fail the first journal read after a good probe. MOUNTED had
-    // the same class of bug: 0x90028 is function 10 (FSCTL_UNLOCK_VOLUME),
-    // correct is function 42 (IS_VOLUME_MOUNTED) = 0x900A8.
+    // FSCTL codes from winioctl.h via the CTL_CODE formula (DeviceType 9 << 16 | Function << 2 | Method).
     [Fact]
     public void FsctlCodes_MatchWinioctl()
     {
@@ -713,21 +677,14 @@ public class UsnMonitorTests : IDisposable
         Assert.Equal(0x000900a8u, UsnJournalMonitor.FsctlIsVolumeMounted);
     }
 
-    // dwSize must be sizeof(FILE_ID_DESCRIPTOR) = 4 + 4 + 16 (union sized
-    // by FILE_ID_128), not the 16 bytes of the Type=0 variant alone: a
-    // wrong size makes OpenFileById fail with ERROR_INVALID_PARAMETER on
-    // every resolve and silently drops every event.
+    // dwSize must be sizeof(FILE_ID_DESCRIPTOR) = 4 + 4 + 16 (union sized by FILE_ID_128), not the 16 bytes of the.
     [Fact]
     public void FileIdDescriptor_MarshalsToNativeSize()
     {
         Assert.Equal(24, UsnJournalMonitor.FileIdDescriptorSize);
     }
 
-    // BY_HANDLE_FILE_INFORMATION is 52 bytes with FileIndexHigh at 44 and
-    // FileIndexLow at 48. Default Pack=8 inserts 4 pad bytes after the
-    // leading uint and shifts the index reads onto bytes the OS never
-    // wrote: every seeded FRN came out garbage, the prefilter matched
-    // nothing, and USN delivery went totally (and silently) dark.
+    // BY_HANDLE_FILE_INFORMATION is 52 bytes with FileIndexHigh at 44 and FileIndexLow at 48.
     [Fact]
     public void ByHandleFileInfo_MatchesNativeLayout()
     {
@@ -737,8 +694,7 @@ public class UsnMonitorTests : IDisposable
         Assert.Equal(48, (int)System.Runtime.InteropServices.Marshal.OffsetOf(t, nameof(UsnJournalMonitor.ByHandleFileInfo.FileIndexLow)));
     }
 
-    // Privilege adjustment is Windows-only; elsewhere it must decline
-    // cleanly without throwing (no advapi32, no token).
+    // Privilege adjustment is Windows-only; elsewhere it must decline cleanly without throwing (no advapi32, no token).
     [Fact]
     public void EnableVolumePrivileges_ReportsUnsupportedOffWindows()
     {
@@ -746,10 +702,7 @@ public class UsnMonitorTests : IDisposable
         Assert.Equal("unsupported", UsnJournalMonitor.EnableVolumePrivileges());
     }
 
-    // USN_JOURNAL_DATA_V0 offsets (winioctl.h): id@0, FirstUsn@8,
-    // NextUsn@16, LowestValidUsn@24, MaxUsn@32, MaximumSize@40,
-    // AllocationDelta@48. A wrong offset reads a neighbor field and the
-    // seed warning fires on garbage (or never fires on a tiny journal).
+    // USN_JOURNAL_DATA_V0 offsets (winioctl.h): id@0, FirstUsn@8, NextUsn@16, LowestValidUsn@24, MaxUsn@32.
     [Fact]
     public void ParseJournalData_ReadsIdHeadAndSizes()
     {
@@ -769,9 +722,7 @@ public class UsnMonitorTests : IDisposable
         Assert.Equal(8_388_608UL, delta);
     }
 
-    // Short reads (ret < 56) carry no size fields: id/head still parse,
-    // sizes come back zero so the seed warning stays silent instead of
-    // firing on uninitialized bytes.
+    // Short reads (ret < 56) carry no size fields: id/head still parse, sizes come back zero so the seed warning.
     [Fact]
     public void ParseJournalData_ShortBuffer_YieldsZeroSizes()
     {
@@ -787,7 +738,6 @@ public class UsnMonitorTests : IDisposable
     }
 
     // Contract: the Win32 code travels as a field AND inside the message.
-    // The worker logs the code; no cause is ever guessed in prose.
     [Fact]
     public void UsnJournalReadException_CarriesWin32Code()
     {
@@ -797,10 +747,7 @@ public class UsnMonitorTests : IDisposable
     }
 }
 
-// Discovery-time gate: static Skip is understood by every runner, so a
-// USN test that can't run is always reported as Skipped — never a silent
-// pass, never a mapping-dependent runtime signal. The probe runs at
-// discovery on the same box, so elevation state matches execution.
+// Discovery-time gate: static Skip is understood by every runner, so a USN test that can't run is always reported.
 internal sealed class WindowsUsnFactAttribute : FactAttribute
 {
     public WindowsUsnFactAttribute()
@@ -822,8 +769,7 @@ internal sealed class WindowsUsnFactAttribute : FactAttribute
     }
 }
 
-// Thin construction + translation seam so the pure USN logic is testable
-// without touching the volume (P/Invoke stays inside the monitor).
+// Thin construction + translation seam so the pure USN logic is testable without touching the volume (P/Invoke.
 internal sealed class RecordsForTest : IDisposable
 {
     private readonly UsnJournalMonitor _monitor;

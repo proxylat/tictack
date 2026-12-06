@@ -2,6 +2,7 @@ bin/
 obj/
 .dotnet/
 *.log
+*.dbg
 TestResults/
 BenchmarkDotNet.Artifacts/
 /benchmarks/

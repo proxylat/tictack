@@ -26,7 +26,7 @@ namespace Corpus
 
         public bool Backup { get; set; } = true;
 
-        // Live console progress: auto = restic-style line when stdout is a
+        // Live console progress: auto = single-line status when stdout is a
         // real console, classic % lines when redirected; on = force live;
         // off = classic % lines everywhere (no MFT filename map, zero cost).
         public string Progress { get; set; } = "auto";

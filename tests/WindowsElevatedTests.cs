@@ -3,13 +3,11 @@ using System.Diagnostics.Eventing.Reader;
 
 namespace TicTack;
 
-// Admin-gated Windows tests. They are skipped unless TICTACK_ELEVATED_TESTS=1
-// (set by benchmarks/diag.ps1 test -Elevated, or -p2 -Elevated, or CI's Windows legs) AND the shell is elevated AND the
-// TicTackSv EventLog source has been registered (the installer does this).
-// They also need the Application channel to be readable: reading via the
-// legacy EventLog.Entries enumerator uses the legacy RPC path and throws
-// "RPC server is unavailable" on hosts where that is blocked, so if the
-// channel cannot be opened the write is unobservable and the test skips.
+// Admin-gated Windows tests. Skipped unless TICTACK_ELEVATED_TESTS=1
+// (set by perf/windows/capture-lab.ps1 when elevated and CI's Windows legs),
+// the shell is elevated, and the TicTackSv EventLog source is registered.
+// Uses EventLogReader (wevtapi) instead of legacy EventLog.Entries (which
+// throws RPC errors on locked-down hosts); skips if Application is unreadable.
 [Trait("Category", "Windows")]
 [Trait("Category", "Elevated")]
 public sealed class WindowsElevatedTests

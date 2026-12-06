@@ -6,24 +6,17 @@ using Microsoft.Data.Sqlite;
 
 namespace TicTack
 {
-    // Which store is being bootstrapped. The schema is a compile-time constant
-    // here rather than a caller-supplied SQL string, so no query text ever
-    // reaches the command from a variable.
+    // Which store is being bootstrapped.
     internal enum SqliteSchema
     {
         State,
         JobRuns,
         Deferred,
-        // Corpus chunk index (owned by corpus/, which source-links this
-        // file): shares open/retry/WAL/quarantine, own table below.
+        // Corpus chunk index (owned by corpus/, which source-links this file): shares open/retry/WAL/quarantine, own.
         Corpus
     }
 
-    // Thrown when PRAGMA quick_check reports corruption. The file has
-    // already been quarantined (moved aside, never deleted: a hold ledger
-    // or skip-history is user data until a human says otherwise), so the
-    // caller can reopen fresh or continue degraded. Not a SqliteException,
-    // so the transient-retry loops below do not catch it.
+    // Thrown when PRAGMA quick_check reports corruption.
     internal sealed class CorruptDatabaseException : Exception
     {
         public string DbPath { get; }
@@ -36,15 +29,10 @@ namespace TicTack
         }
     }
 
-    // One owner for the SQLite bootstrap both stores used to duplicate:
-    // directory creation, connection string, WAL, cache size, CREATE TABLE.
+    // One owner for the SQLite bootstrap both stores used to duplicate: directory creation, connection string, WAL.
     internal static class SqliteBootstrap
     {
-        // The deferred hold store deletes its own files when the last hold
-        // clears (and honors external deletion as cancel). Pooled handles
-        // would survive Close and keep pointing at the unlinked inode, so a
-        // later Open would reuse the ghost instead of creating the file.
-        // Pooling stays on for the hot state/job stores; holds are rare ops.
+        // The deferred hold store deletes its own files when the last hold clears (and honors external deletion as cancel).
         private static string ConnectionString(string dbPath, SqliteSchema schema) =>
             "Data Source=" + dbPath + (schema == SqliteSchema.Deferred ? ";Pooling=False" : string.Empty);
         private const string StateSql = @"CREATE TABLE IF NOT EXISTS state (
@@ -55,22 +43,14 @@ namespace TicTack
                 ctime INTEGER NOT NULL DEFAULT 0,
                 hash TEXT
             )";
-            // NOTE: idx_state_fileid is created by EnsureStateColumns below,
-            // not here — old 3-column DBs must gain the column first or the
-            // index build fails and migration never runs.
+            // NOTE: idx_state_fileid is created by EnsureStateColumns below, not here — old 3-column DBs must gain the column.
 
         private const string JobRunsSql = @"CREATE TABLE IF NOT EXISTS job_runs (
                 name TEXT PRIMARY KEY,
                 last_run TEXT NOT NULL
             )";
 
-        // Deferred holds: one row per blocked batch plus one row per held
-        // path. path_key is the dedup identity (upper-cased on Windows where
-        // the filesystem is case-insensitive, verbatim on Linux), path keeps
-        // the original spelling for logging and deletion. All timer and
-        // warning decisions read the tiny batches table only; the pending
-        // table is touched for inserts, indexed cancels, and bounded expiry
-        // chunks, never snapshotted whole (2M-file scale rule).
+        // Deferred holds: one row per blocked batch plus one row per held path.
         private const string DeferredSql = @"CREATE TABLE IF NOT EXISTS batches (
                 batch_id TEXT PRIMARY KEY,
                 blocked_at INTEGER NOT NULL,
@@ -86,10 +66,7 @@ namespace TicTack
             CREATE INDEX IF NOT EXISTS idx_pending_batch ON pending(batch_id);
             CREATE INDEX IF NOT EXISTS idx_pending_unclaimed ON pending(batch_id) WHERE claimed = 0";
 
-        // Corpus chunk index (system-image-future.md §6): blob digest keys,
-        // WITHOUT ROWID, mark column for the GC sweep. Snapshot→chunk maps
-        // live in flat per-snapshot files, not here — this table holds chunk
-        // locations plus GC bookkeeping only.
+        // Corpus chunk index (system-image-future.md §6): blob digest keys, WITHOUT ROWID, mark column for the GC sweep.
         private const string CorpusSql = @"CREATE TABLE IF NOT EXISTS chunks (
                 digest BLOB PRIMARY KEY,
                 size_bytes INTEGER NOT NULL,
@@ -100,9 +77,7 @@ namespace TicTack
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS idx_chunks_pack ON chunks(pack)";
 
-        // Startup recovery (crash-killed WAL, AV/Defender holding the -wal)
-        // can fail transiently with SQLITE_IOERR. Bounded retry here keeps
-        // a transient lock from crashing startup on strangers' machines.
+        // Startup recovery (crash-killed WAL, AV/Defender holding the -wal) can fail transiently with SQLITE_IOERR.
         public static SqliteConnection Open(string dbPath, SqliteSchema schema)
         {
             const int maxAttempts = 5;
@@ -195,13 +170,7 @@ namespace TicTack
                 cmd.CommandText = "PRAGMA cache_size = -500";
                 cmd.ExecuteNonQuery();
             }
-            // WAL's default sync level is NORMAL (ack before bytes reach
-            // stable storage): a power loss can roll back a state upsert
-            // the file copy already relied on. FULL makes every commit
-            // wait for disk. busy_timeout waits on locks instead of
-            // throwing SQLITE_BUSY at the first contention (CLI vs
-            // service). Both are per-connection: re-applied on every
-            // open, and opens are startup-only so the cost is once.
+            // WAL's default sync level is NORMAL (ack before bytes reach stable storage): a power loss can roll back a state.
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = "PRAGMA synchronous = FULL";
@@ -223,12 +192,7 @@ namespace TicTack
                 EnsureDeferredColumns(conn);
         }
 
-        // Filesystem-bug screen (file-consistency: the FS can corrupt a db
-        // that SQLite then happily answers queries from). quick_check reads
-        // index structure, not row data: seconds even at 2M rows, once per
-        // open, and opens are startup-only. On failure the file is moved
-        // aside with its sidecars — never deleted — and the caller rebuilds
-        // or degrades: state resyncs, holds cancel (files kept), jobs rerun.
+        // Filesystem-bug screen (file-consistency: the FS can corrupt a db that SQLite then happily answers queries from).
         private static bool IsCorrupt(SqliteConnection conn)
         {
             using var cmd = conn.CreateCommand();
@@ -257,19 +221,13 @@ namespace TicTack
             return false;
         }
 
-        // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26): the file is bad, not
-        // the moment. Everything else (BUSY, IOERR, LOCKED) is transient and
-        // keeps the existing bounded retry — quarantining on a transient
-        // would move a healthy store aside from under a concurrent owner.
-        // This also covers Configure-time failures: a zeroed schema page
-        // throws on the first PRAGMA, before any check could run.
+        // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26): the file is bad, not the moment.
         private static bool IsCorruption(SqliteException ex) =>
             ex.SqliteErrorCode is 11 or 26;
 
         private static CorruptDatabaseException Quarantined(string dbPath)
         {
-            // Pooled state/job handles would survive and keep pointing at
-            // the unlinked inode; clear them before the moves.
+            // Pooled state/job handles would survive and keep pointing at the unlinked inode; clear them before the moves.
             try { SqliteConnection.ClearAllPools(); } catch { }
             var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)
                 + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -287,9 +245,7 @@ namespace TicTack
             return new CorruptDatabaseException(dbPath, quarantine);
         }
 
-        // Old state DBs have the 3-column table (path/size/mtime). New
-        // columns arrive via ALTER TABLE, never a rebuild: the rows are the
-        // user's skip-known history, losing them means re-hashing everything.
+        // Old state DBs have the 3-column table (path/size/mtime).
         private static void EnsureStateColumns(SqliteConnection conn)
         {
             var cols = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -316,7 +272,6 @@ namespace TicTack
         }
 
         // Old hold stores predate the claimed column (two-phase drain).
-        // ALTER TABLE, never a rebuild: the rows are the user's holds.
         private static void EnsureDeferredColumns(SqliteConnection conn)
         {
             var cols = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -343,8 +298,7 @@ namespace TicTack
                 cmd.CommandText = "PRAGMA cache_size = -500";
                 await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
             }
-            // Same durability contract as the sync path above: FULL sync +
-            // 5s busy wait, re-applied per connection on every open.
+            // Same durability contract as the sync path above: FULL sync + 5s busy wait, re-applied per connection on every open.
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = "PRAGMA synchronous = FULL";

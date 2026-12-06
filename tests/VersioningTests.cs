@@ -59,7 +59,7 @@ public class VersioningTests : IDisposable
     }
 
     [Fact]
-    public async Task TimestampVersioning_EnforcesMaxVersions()
+    public async Task TimestampVersioning_EnforcesKeepLast()
     {
         for (int i = 0; i < 15; i++)
         {
@@ -104,14 +104,14 @@ public class VersioningTests : IDisposable
     [Fact]
     public void Factory_ReturnsNoVersioning_WhenPathEmpty()
     {
-        var versioning = VersioningFactory.Create(new VersioningConfig { Path = "", MaxVersions = 10 }, _dstDir);
+        var versioning = VersioningFactory.Create(new VersioningConfig { Path = "", KeepLast = 10 }, _dstDir);
         Assert.IsType<NoVersioning>(versioning);
     }
 
     [Fact]
     public void Factory_ReturnsTimestampVersioning_WhenPathSet()
     {
-        var versioning = VersioningFactory.Create(new VersioningConfig { Path = _verDir, MaxVersions = 5 }, _dstDir);
+        var versioning = VersioningFactory.Create(new VersioningConfig { Path = _verDir, KeepLast = 5 }, _dstDir);
         Assert.IsType<TimestampVersioning>(versioning);
     }
 

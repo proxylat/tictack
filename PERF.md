@@ -42,8 +42,8 @@ Written in C#/.NET, using Windows Performance Toolkit (WPT), `perf`, `valgrind`,
 │  • perf stat (cycles,IPC,LLC,branches)│    Disk/File IO, Heap, VirtualAlloc,      │
 │  • unified bpftrace (fsync latency +  │    Handle, RefSet, ResSet, .NET + custom  │
 │    sched_switch off-CPU stacks)       │    TicTack/Corpus EventSources)           │
-│  • fio fsync floor + 100k-file load   │  • wpaexporter (Profilers.wpaProfile)     │
-│  • valgrind --tool=massif (AOT only)  │  • PerfView, RAMMap, VMMap, Procmon CLI   │
+│  • fio fsync floor + 3,000-file load  │  • wpaexporter (Profilers.wpaProfile)     │
+│  • valgrind --tool=massif (AOT only)  │  • PerfView, RAMMap, Procmon CLI          │
 │  • BenchmarkDotNet (TicTack + Corpus) │  • diskspd + battle-test-w11.ps1 (Hyper-V)│
 └───────────────────────────────────────┴───────────────────────────────────────────┘
 ```
@@ -68,14 +68,14 @@ Shared CI runners jitter ±15–30% on wall-clock time and have slow virtualized
 
 ### Stack
 - **CI + Local Gate (Cross-OS):** `dotnet-counters` (`System.Runtime,TicTack,Corpus`), `dotnet-gcstats`, `dotnet-gcdump`, `dotnet-stack`, `dotnet-pstacks` (CI hang dumps), `dotnet-dump` + `dotnet-symbol` (`--dump` / `-WithDump` & CI hang dumps), `Meziantou.Analyzer` (`TreatWarningsAsErrors`), `semgrep r/csharp`, `ast-grep` (`sgconfig.yml` + `rules/`), `ripwire` (`--quality-delta`), `BenchmarkDotNet` (`perf/benchmarks/`), `delta.py --auto-ratchet` (local auto-adopt on clean improvement; CI stays read-only).
-- **Private Linux Lab (`perf/linux/capture-lab.sh`):** `perf stat` (hardware `cycles`, `instructions`, `cache-misses`, `branch-misses`), unified `bpftrace` (`fsync`/`fdatasync` latency histogram + `sched_switch` off-CPU blocking stacks), `fio` (storage fsync floor), mandatory `valgrind --tool=massif` (NativeAOT Linux binary), `dotnet-trace collect-linux` (manual unified managed+kernel trace).
-- **Private Windows Lab (`perf/windows/capture-lab.ps1`):** Defaults ON: `WPR` (General/Verbose/File: First level triage, CPU, Disk IO, File IO, Heap, VirtualAlloc, Handle, Reference Set, Resident Set, `.NET Activity` + `perf/windows/TicTack.wprp!TicTackEvents`) + `wpaexporter.exe` (`Profilers.wpaProfile` — 10 tables filtered to `TicTackSv.exe` & `Corpus.exe`), `Procmon64` CLI (`procmon_sum`), `PerfView`, `BenchmarkDotNet`, `plugintool`, `RAMMap` + `VMMap`, `cdb.exe` / `WinDbg` (native AOT dump stacks via `-WithDump`), and BOTH JIT + NativeAOT TicTack runs. Optional: `-WithBattleTest`, `-KeepEtl` (for `etw-mcp`), `-WithDump`.
+- **Private Linux Lab (`perf/linux/capture-lab.sh`):** `perf stat` (hardware `cycles`, `instructions`, `cache-misses`, `branch-misses`), unified `bpftrace` (`fsync`/`fdatasync` latency histogram + `sched_switch` off-CPU blocking stacks), `fio` (storage fsync floor), mandatory `valgrind --tool=massif` (NativeAOT Linux binary), `BenchmarkDotNet`, `dotnet-dump` + `dotnet-symbol`, and `dotnet-trace collect-linux` (auto when run as root).
+- **Private Windows Lab (`perf/windows/capture-lab.ps1`):** Defaults ON: `WPR` (General/Verbose/File: First level triage, CPU, Disk IO, File IO, Heap, VirtualAlloc, Handle, Reference Set, Resident Set, `.NET Activity` + `perf/windows/TicTack.wprp!TicTackEvents`) + `wpaexporter.exe` (`Profilers.wpaProfile` — 10 tables filtered to `TicTackSv.exe` & `Corpus.exe`), `Procmon64` CLI (`procmon_sum`), `PerfView`, `BenchmarkDotNet`, `plugintool`, `RAMMap`, `dotnet-dump` + `cdb.exe` (native AOT dump stacks), and BOTH JIT + NativeAOT TicTack runs. Optional: `-WithBattleTest`, `-KeepEtl` (for `etw-mcp`).
 
 ### JIT vs NativeAOT Tool Coverage
 | Target Build | EventPipe (`dotnet-counters`, `dotnet-trace`) | Heap / Managed Stacks (`gcstats`, `gcdump`, `pstacks`, `stack`) | OS / Native & Threads (`threads_usage_sum`, `WPR/WPA`, `PerfView`, `Procmon`, `RAMMap`/`VMMap`, `perf`, `bpftrace`, `valgrind`) | Dump / Symbols (`dotnet-dump`, `dotnet-symbol`, `cdb.exe`) |
 |---|---|---|---|---|
 | **JIT (`Corpus`, `TicTack --jit`)** | Full support (`System.Runtime`, `TicTack`, `Corpus`) | Full support | Full support (OS threads via `ps -L` / `Get-Process.Threads`, kernel I/O, PMU) | Full support (`SOS`, `clrthreads`, `gcroot`) |
-| **NativeAOT (`TicTackSv.exe --aot`)** | **Supported** via `<EventSourceSupport>true</EventSourceSupport>` in `Aot.pubxml` (`-WithAot`) | Limited / not supported (`gcdump`/`SOS` heap walk unavailable) | **Primary profiler** (`--aot-exe` / `-WithAot` captures OS `threads_usage_sum`, ETW/WPR/WPA, `PerfView`, `perf`, `bpftrace`, Linux `valgrind`) | Wired native stacks (`cdb.exe -z <dmp> -c "~*k; q"` + `dotnet-symbol`) |
+| **NativeAOT (`TicTackSv.exe --aot`)** | **Supported** via `<EventSourceSupport>true</EventSourceSupport>` in `Aot.pubxml` | Limited / not supported (`gcdump`/`SOS` heap walk unavailable) | **Primary profiler** (`--aot-exe` / Windows Lab captures OS `threads_usage_sum`, ETW/WPR/WPA, `PerfView`, `perf`, `bpftrace`, Linux `valgrind`) | Wired native stacks (`cdb.exe -z <dmp> -c "~*k; q"` + `dotnet-symbol`) |
 
 ## 3. Linux Hardware PMU & Rootless eBPF Setup
 
@@ -127,9 +127,8 @@ dotnet run -c Release --project perf/benchmarks/TicTack.Benchmarks.csproj -- --f
 ./perf/run-perf.sh --mode lab --dump
 python3 perf/delta.py perf-out/latest/perf-summary.json perf/baselines/linux.json --adopt
 
-# Linux Lab (PMU perf stat + bpftrace + fio; add --valgrind-aot PATH for NativeAOT massif)
+# Linux Lab (3,000-file durability:full + PMU perf stat + bpftrace + fio + mandatory valgrind AOT + BDN + dumps)
 ./perf/linux/capture-lab.sh
-./perf/linux/capture-lab.sh --valgrind-aot ./publish/tictack-aot/TicTackSv
 
 # Manual unified managed+kernel Linux trace (requires root + kernel >= 6.4)
 sudo dotnet-trace collect-linux --process-id <PID> --duration 00:00:15 -o perf-out/kuni.nettrace

@@ -2,7 +2,7 @@
 """Objective performance & quality summarizer for TicTack and Corpus.
 
 Parses public CI and optional Lab artifacts in a run directory, prints
-Nsight-style aligned ASCII summary tables, and writes SUMMARY.md +
+aligned ASCII summary tables, and writes SUMMARY.md +
 perf-summary.json. Stdlib only.
 """
 

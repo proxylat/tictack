@@ -22,40 +22,26 @@ namespace TicTack
         public bool EcoQos { get; set; }
         public bool PreventSleep { get; set; }
 
-        // Minutes to wait for [VolumeLabel] volumes to appear (slow USB
-        // spin-up) before failing fast on unresolved labels. Top-level on
-        // purpose: one shared deadline resolves every label in a single
-        // pass (sources, jobs, log/alert paths) — a per-source key would
-        // multiply worst-case waits and leave the log path homeless.
+        // Minutes to wait for [VolumeLabel] volumes to appear (slow USB spin-up) before failing fast on unresolved labels.
         public double VolumeWaitMinutes { get; set; }
 
         // SCM delayed-auto-start toggle (DelayedAutostart registry value).
-        // false = normal auto start (default); true = delayed-auto, boot
-        // after disks/network settle. Applied to our own service record at
-        // startup; takes effect on the next boot.
         public bool DelayedAutostart { get; set; }
 
-        // SCM service name override for side-by-side installs (test
-        // services). Must match the `sc create` name. Default TicTackSv.
+        // SCM service name override for side-by-side installs (test services).
         public string? ServiceName { get; set; }
 
         // Optional Windows service/process tuning (all null = don't touch).
-        // Applied at startup by ServiceTuning; see config_win.yaml.example.
         public int? PreshutdownTimeoutMs { get; set; }
         public int? ServicesPipeTimeoutMs { get; set; }
         public int? CpuPriorityClass { get; set; }
         public int? IoPriority { get; set; }
         public int? PagePriority { get; set; }
 
-        // Service token restriction (REG_MULTI_SZ RequiredPrivileges via
-        // ChangeServiceConfig2 level 6). Default (key absent): least-privilege
-        // 4 (ChangeNotify/Backup/Restore/ManageVolume). Empty list = opt out,
-        // leave the full token alone. Custom list = applied verbatim.
-        // Applied at startup; takes effect on next start.
+        // Service token restriction (REG_MULTI_SZ RequiredPrivileges via ChangeServiceConfig2 level 6).
         public string[]? RequiredPrivileges { get; set; }
 
-        // Populated by ExpandPathsList for problems that are only visible
-        // during expansion; Validate reports them.
+        // Populated by ExpandPathsList for problems that are only visible during expansion; Validate reports them.
         [YamlIgnore]
         public IList<string> Errors { get; set; }
 
@@ -134,47 +120,24 @@ namespace TicTack
         public int DeleteThresholdCount { get; set; }
         public long? DeleteThresholdSizeGb { get; set; }
         public double DeleteThresholdPercent { get; set; }
-        // Bulk-cleanup shortcut: when a would-be-blocked batch has this share
-        // (percent) of its paths under one parent directory, it looks like a
-        // deliberate folder cleanup, not a catastrophe — proceed with a Warn
-        // instead of holding. Scattered batches hold as before. Default 0 =
-        // off (absent key means off; every tripped batch holds).
+        // Bulk-cleanup shortcut: when a would-be-blocked batch has this share (percent) of its paths under one parent.
         public double BulkCleanupPercent { get; set; }
         public int DeleteHoldDays { get; set; }
 
-        // Full content routine-check cadence in days: when due, files whose
-        // size+mtime look unchanged are still byte-compared against the
-        // destination instead of skipped. Default 14. Zero or negative
-        // disables (trust size+mtime only).
+        // Full content routine-check cadence in days: when due, files whose size+mtime look unchanged are still.
         public int FullRoutineCheckDays { get; set; }
 
-        // Spike guard: sliding-window anomaly brake. Trips when any single
-        // wire fires inside the window — bytes copied, files copied, or
-        // dest renames replayed. A trip writes a .tictack-churn-hold marker
-        // next to the lock file and freezes copies, deletes, and the
-        // deferred drain until the user deletes the marker (file-is-truth).
-        // Each wire ≤0 disables that wire. Defaults: 60min / 100GB /
-        // 50000 files / 10000 renames.
+        // Spike guard: sliding-window anomaly brake.
         public int SpikeWindowMinutes { get; set; }
         public long SpikeBytesGb { get; set; }
         public int SpikeFiles { get; set; }
         public int SpikeRenames { get; set; }
 
-        // Proof-by-restore: every N days, hash-compare a random sample of
-        // destination files against their sources (read-only; mismatches
-        // log Error and re-alert next run, repair is the scrub's job).
-        // Default 0 = off. RoutineCheckFiles bounds the sample size.
+        // Proof-by-restore: every N days, hash-compare a random sample of destination files against their sources.
         public int RoutineCheckDays { get; set; }
         public int RoutineCheckFiles { get; set; }
 
-        // Destination self-defense: when true, the destination root is
-        // hardened at startup so only the service identity can write —
-        // ransomware running as the user gets access-denied. Windows:
-        // inheritable Users deny-write (service runs as SYSTEM, unaffected).
-        // Linux: group/other write bits stripped (service runs as root).
-        // Default false: enabling locks the user's own CLI runs out too
-        // (service mode only), existing trees need a one-time recursive
-        // pass (see README), toggle-off does not revert ACLs.
+        // Destination self-defense: when true, the destination root is hardened at startup so only the service identity.
         public bool DestinationProtect { get; set; }
         public VersioningConfig? Versioning { get; set; }
         public DeletionConfig? Deletion { get; set; }
@@ -223,25 +186,14 @@ namespace TicTack
 
     public class VersioningConfig
     {
-        // Legacy flat cap. Nullable so "absent" is detectable: when any
-        // keep_* policy is set, an absent MaxVersions does not silently cap
-        // the result. Null + no keep_* policies = default keep-last 10.
-        public int? MaxVersions { get; set; }
         public string? Path { get; set; }
-        // Restic-style retention, OR-semantics per file: a version survives
-        // when ANY policy keeps it. Durations use the same "30d"/"12h"
-        // spelling as the job keys (see Config.TryParseDuration).
+        // GFS retention with OR-semantics per file: a version survives when ANY policy keeps it.
         public int? KeepLast { get; set; }
         public string? KeepWithin { get; set; }
         public int? KeepDaily { get; set; }
         public int? KeepWeekly { get; set; }
         public int? KeepMonthly { get; set; }
         public int? KeepYearly { get; set; }
-
-        public VersioningConfig()
-        {
-            MaxVersions = null;
-        }
     }
 
     public class DeletionConfig
@@ -268,33 +220,15 @@ namespace TicTack
         public int PollingIntervalSeconds { get; set; }
         public int RestartDelaySeconds { get; set; }
         public int UsnPollIntervalMs { get; set; }
-        // USN only: skip journal records whose parent dir is outside the
-        // watched tree before any path resolve (volume-wide journal tax).
-        // UnderWatch stays the authority, so false entries only cost
-        // resolves, never wrong events. Default on. Doubles as the
-        // membership signal for usn_resolve_gap: with the prefilter off,
-        // tree-deletes lose their gap signal (parity still covers them).
+        // USN only: skip journal records whose parent dir is outside the watched tree before any path resolve.
         public bool UsnParentPrefilter { get; set; }
-        // USN only: fire a rate-limited covering gap when a delete's
-        // tracked parent no longer resolves (tree-delete safety net:
-        // without it the unnamed deletes linger silently until parity).
-        // Default on; set false if pathological churn causes scan spam.
+        // USN only: fire a rate-limited covering gap when a delete's tracked parent no longer resolves (tree-delete.
         public bool UsnResolveGap { get; set; }
-        // USN only: persist (journal id, cursor) across restarts so startup
-        // replays the offline journal window instead of depending solely on
-        // the initial walk. Best-effort and bounded (100k records / 60s);
-        // any failure falls back to head + walk. Default on.
+        // USN only: persist (journal id, cursor) across restarts so startup replays the offline journal window instead of.
         public bool UsnCheckpoint { get; set; }
         // Composite-only: also tap the NTFS USN journal as a third member.
-        // Ignored for watcher/usn/polling types. Windows-only; on other
-        // platforms or without elevation the member probe-skips with a warn.
         public bool Usn { get; set; }
         // Composite-only: keep the polling member as the hourly backstop.
-        // Set false to drop it (zero snapshot memory) when the USN member
-        // is healthy: watcher overflows and USN re-baselines fire
-        // on-demand covering scans instead. Ignored for
-        // watcher/usn/polling types. Kept on automatically when the USN
-        // member is unavailable, so there is always a backstop.
         public bool PollingBackstop { get; set; }
 
         public MonitorConfig()
@@ -317,10 +251,7 @@ namespace TicTack
         public string? Level { get; set; }
         public string? Path { get; set; }
         public string? AlertPath { get; set; }
-        // Optional hard off for the Desktop .txt alerts. Null (omitted) =
-        // current behavior (alerts on iff alert_path is set); false = never
-        // write .txt even if alert_path is set. Warn/Error still reach
-        // tictack.log via the primary logger.
+        // Optional hard off for the Desktop .txt alerts.
         public bool? AlertEnabled { get; set; }
         public bool OsNotifications { get; set; }
         public bool? CmdPrompts { get; set; }
@@ -349,41 +280,27 @@ namespace TicTack
         public string? Time { get; set; }
         public string? Command { get; set; }
         public string? WorkingDir { get; set; }
-        // 0 = unset: the scheduler resolves jobs_defaults.timeout_minutes,
-        // else 10. Negative is invalid (job skipped with a warning).
+        // 0 = unset: the scheduler resolves jobs_defaults.timeout_minutes, else 10.
         public int TimeoutMinutes { get; set; }
-        // Cadence: daily (default) | weekly | monthly. Weekly needs Day as a
-        // weekday name (Monday-Sunday); monthly needs Day as 1-31 (clamped to
-        // short months, so 31 runs on the 30th/28th). Mutually exclusive with
-        // RunOnceOn, which is an ISO date (YYYY-MM-DD) that fires once.
+        // Cadence: daily (default) | weekly | monthly.
         public string? Schedule { get; set; }
         public string? Day { get; set; }
         public string? RunOnceOn { get; set; }
-        // Interval trigger ("6h", "15m", "30s", "1s", "1d"): fires every span
-        // after the previous run finished. Never combined with schedule/day/
-        // time/run_once_on — a job is calendar, one-shot, or interval.
+        // Interval trigger ("6h", "15m", "30s", "1s", "1d"): fires every span after the previous run finished.
         public string? Every { get; set; }
         // Weekly mask ("days: [mon, wed, fri]"): fires on each listed weekday.
-        // Only valid with schedule weekly; mutually exclusive with day.
         public IList<string> Days { get; set; } = new List<string>();
-        // Missed-run policy: catch_up | skip. Falls back to
-        // jobs_defaults.missed_run, else catch_up (today's behavior).
+        // Missed-run policy: catch_up | skip.
         public string? MissedRun { get; set; }
-        // Overlap policy: skip (stand down while the previous run is active)
-        // or queue (wait, then run). Default skip.
+        // Overlap policy: skip (stand down while the previous run is active) or queue (wait, then run).
         public string? Overlap { get; set; }
-        // Jitter ("15m"): random 0..span delay before each fire so jobs do
-        // not align into I/O storms at boot or midnight.
+        // Jitter ("15m"): random 0..span delay before each fire so jobs do not align into I/O storms at boot or midnight.
         public string? Jitter { get; set; }
-        // Hooks: pre_command gates the run (non-zero skips the main command),
-        // post_command runs after the main command whenever it ran,
-        // on_failure runs when pre or main fails. Same working dir, same
-        // {source} substitution, each with the full timeout budget.
+        // Hooks: pre_command gates the run (non-zero skips the main command), post_command runs after the main command.
         public string? PreCommand { get; set; }
         public string? PostCommand { get; set; }
         public string? OnFailure { get; set; }
-        // Laptop trio: idle CPU priority (null = inherit jobs_defaults / eco_qos),
-        // skip while on battery, hold a sleep inhibitor for the run.
+        // Laptop trio: idle CPU priority (null = inherit jobs_defaults / eco_qos), skip while on battery, hold a sleep.
         public bool? EcoQos { get; set; }
         public bool? OnAcOnly { get; set; }
         public bool? PreventSleep { get; set; }
@@ -424,8 +341,7 @@ namespace TicTack
         }
     }
 
-    // Shared job defaults: per-job values override these. Only the keys worth
-    // sharing live here — triggers and commands stay per job.
+    // Shared job defaults: per-job values override these.
     public class JobsDefaultsConfig
     {
         public bool? Inherit { get; set; }
@@ -489,13 +405,7 @@ namespace TicTack
 
     public static class Config
     {
-        // YamlDotNet's reflection deserializer carries RequiresDynamicCode, but
-        // the 16.3.0 build contains no runtime codegen (no Reflection.Emit,
-        // DynamicMethod, or Expression.Compile — verified by inspection): it is
-        // reflection-invoke only, which works under AOT while the model types
-        // are preserved. The Aot publish profile roots TicTackSv + YamlDotNet
-        // for trimming (see Properties/PublishProfiles/Aot.pubxml), so this
-        // suppression documents that pairing instead of hiding a real risk.
+        // YamlDotNet's reflection deserializer carries RequiresDynamicCode, but the 16.3.0 build contains no runtime.
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection-only deserializer; model assemblies are trim-rooted in the Aot publish profile.")]
         public static TicTackConfig? Load(string path)
         {
@@ -593,7 +503,6 @@ namespace TicTack
             return valid;
         }
         // One source stanza: paths, monitor, destinations, numeric knobs.
-        // False = logged the reason, keep checking the rest.
         private static bool ValidateSource(SourceConfig src, Dictionary<string, string> destinations, ILogger log)
         {
             bool valid = true;
@@ -655,7 +564,6 @@ namespace TicTack
         }
 
         // Source and destination must not overlap in either direction.
-        // False = logged. Unresolvable paths fail closed.
         private static bool ValidatePathsNotOverlapping(SourceConfig src, ILogger log)
         {
             bool valid = true;
@@ -666,8 +574,7 @@ namespace TicTack
                 {
                     var source = Path.GetFullPath(src.Path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                     var destination = Path.GetFullPath(src.Destination).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    // Case-sensitive on Linux, where two paths differing only
-                    // in case are genuinely different directories.
+                    // Case-sensitive on Linux, where two paths differing only in case are genuinely different directories.
                     var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
                     if (source.Equals(destination, cmp)
                         || destination.StartsWith(source + Path.DirectorySeparatorChar, cmp)
@@ -687,8 +594,7 @@ namespace TicTack
         }
 
 
-        // Destination paths: no drive roots, no source-inside-source,
-        // no duplicates, all absolute. False = logged, keeps checking.
+        // Destination paths: no drive roots, no source-inside-source, no duplicates, all absolute.
         private static bool ValidateDestinations(SourceConfig src, Dictionary<string, string> destinations, ILogger log)
         {
             bool valid = true;
@@ -762,10 +668,7 @@ namespace TicTack
                     {
                         if (src.Sync == null || src.StateDbPath == null)
                             cfg.Errors.Add("Source is missing 'sync' or 'state_db_path': " + p);
-                        // Path.GetFileName only splits on the platform
-                        // separator, so on Linux a Windows path returns whole.
-                        // Fall back to '\' splitting (no-op on Windows, where
-                        // GetFileName already handles it).
+                        // Path.GetFileName only splits on the platform separator, so on Linux a Windows path returns whole.
                         var trimmed = p.TrimEnd('\\', '/');
                         var folder = Path.GetFileName(trimmed);
                         if (folder == trimmed && trimmed.Contains('\\'))
@@ -789,8 +692,7 @@ namespace TicTack
             cfg.Sources = expanded;
         }
 
-        // Single source of truth for the token set: display names, the parse
-        // switch, and validation cannot drift apart.
+        // Single source of truth for the token set: display names, the parse switch, and validation cannot drift apart.
         private static readonly (string Token, VerificationLevel Level)[] VerificationTokens =
         {
             ("size", VerificationLevel.Size),
@@ -826,10 +728,7 @@ namespace TicTack
         static string? NormalizeVerification(string? value) =>
             value != null ? value.ToLowerInvariant().Replace("_", "").Replace("-", "") : null;
 
-        // Duration spelling shared by every/keep_within/jitter: "30s", "15m",
-        // "6h", "30d", compounds ("1h30m"), optional whitespace. A bare number
-        // is rejected — the unit is the documentation. Zero ("0s") is valid
-        // (means off); negatives are rejected.
+        // Duration spelling shared by every/keep_within/jitter: "30s", "15m", "6h", "30d", compounds ("1h30m"), optional.
         public static bool TryParseDuration(string? value, out TimeSpan duration)
         {
             duration = TimeSpan.Zero;

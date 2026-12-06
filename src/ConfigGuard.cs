@@ -27,7 +27,7 @@ namespace TicTack
                 string? issue = OperatingSystem.IsWindows()
                     ? CheckWindows(path, checkRead)
                     : OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-#pragma warning disable CA1416
+#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): analyzer cannot narrow Unix guard
                         ? CheckUnix(path, checkRead)
 #pragma warning restore CA1416
                         : null;

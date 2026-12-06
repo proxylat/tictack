@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace TicTack
@@ -9,6 +10,7 @@ namespace TicTack
     internal static class ProcessHardening
     {
         private const int ProcessASLRPolicy = 1;
+        private const int ProcessDynamicCodePolicy = 2;
         private const int ProcessStrictHandleCheckPolicy = 3;
         private const int ProcessExtensionPointDisablePolicy = 6;
         private const int ProcessImageLoadPolicy = 10;
@@ -122,7 +124,16 @@ namespace TicTack
                     uint childFlags = 1;
                     _ = SetProcessMitigationPolicy(ProcessChildProcessPolicy, ref childFlags, sizeof(uint));
                 }
-                log.Debug("Process mitigations applied (DllDir, HeapTerminate, ASLR, StrictHandle, ImageLoad, ExtensionPoint" + (blockChildProcesses ? ", NoChildProcess" : "") + ").");
+
+                bool acgApplied = false;
+                if (!RuntimeFeature.IsDynamicCodeSupported)
+                {
+                    uint dynFlags = 1;
+                    acgApplied = SetProcessMitigationPolicy(ProcessDynamicCodePolicy, ref dynFlags, sizeof(uint));
+                }
+                log.Debug("Process mitigations applied (DllDir, HeapTerminate, ASLR, StrictHandle, ImageLoad, ExtensionPoint"
+                    + (blockChildProcesses ? ", NoChildProcess" : "")
+                    + (acgApplied ? ", ACG" : "") + ").");
             }
             catch (Exception ex)
             {

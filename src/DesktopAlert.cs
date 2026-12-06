@@ -151,8 +151,10 @@ namespace TicTack
         private static void StartNotifySend(string? runAsUser, string? dbusAddr, string title, string message)
         {
             var psi = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true };
-            if (runAsUser != null && dbusAddr != null)
+            if (runAsUser != null && dbusAddr != null && !string.Equals(runAsUser, Environment.UserName, StringComparison.Ordinal))
             {
+                if (!string.Equals(Environment.UserName, "root", StringComparison.Ordinal))
+                    return;
                 psi.FileName = "runuser";
                 psi.ArgumentList.Add("-u");
                 psi.ArgumentList.Add(runAsUser);
@@ -164,6 +166,8 @@ namespace TicTack
             else
             {
                 psi.FileName = "notify-send";
+                if (dbusAddr != null)
+                    psi.Environment["DBUS_SESSION_BUS_ADDRESS"] = dbusAddr;
             }
             psi.ArgumentList.Add("--app-name=TicTack");
             if (_timeoutSeconds == 0)

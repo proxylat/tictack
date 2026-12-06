@@ -35,7 +35,7 @@ namespace TicTack
         }
     }
 
-    // Restic-style retention with OR-semantics per file: a version survives
+    // GFS retention with OR-semantics per file: a version survives
     // when ANY policy keeps it. Unparseable names and pinned versions are
     // always kept — pruning must never delete what it cannot date, and a
     // pin is an explicit "hands off".
@@ -77,11 +77,7 @@ namespace TicTack
                 }
                 return v;
             }
-            // Legacy max_versions is a keep-last under the new spelling: with
-            // no other policy set it behaves exactly like the old cap.
-            var legacy = Clean(config.MaxVersions, "max_versions");
-            var keepLast = Clean(config.KeepLast, "keep_last");
-            policy.KeepLast = keepLast ?? legacy;
+            policy.KeepLast = Clean(config.KeepLast, "keep_last");
             if (!string.IsNullOrWhiteSpace(config.KeepWithin))
             {
                 if (Config.TryParseDuration(config.KeepWithin, out var within))
@@ -143,7 +139,7 @@ namespace TicTack
 
             // GFS ladder: within each calendar bucket the newest version
             // wins; the N newest buckets survive. Week buckets are ISO-8601
-            // (restic parity); day/month are local calendar days.
+            // (ISO-8601 week buckets); day/month are local calendar days.
             KeepBuckets(ordered, keep, KeepDaily, v => v.Timestamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), "keep-daily");
             KeepBuckets(ordered, keep, KeepWeekly, v => IsoWeekKey(v.Timestamp), "keep-weekly");
             KeepBuckets(ordered, keep, KeepMonthly, v => v.Timestamp.ToString("yyyy-MM", CultureInfo.InvariantCulture), "keep-monthly");
@@ -192,8 +188,8 @@ namespace TicTack
         private readonly string _destBase;
         private readonly RetentionPolicy _policy;
 
-        public TimestampVersioning(string versionBase, string destBase, int maxVersions = 10)
-            : this(versionBase, destBase, new RetentionPolicy { KeepLast = Math.Max(0, maxVersions) })
+        public TimestampVersioning(string versionBase, string destBase, int keepLast = 10)
+            : this(versionBase, destBase, new RetentionPolicy { KeepLast = Math.Max(0, keepLast) })
         {
         }
 

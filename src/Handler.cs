@@ -222,10 +222,6 @@ namespace TicTack
 
         public VssFileAccessor(ILogger? log = null) { _log = log; }
 
-#pragma warning disable MA0055 // Finalizer is the orphan-snapshot backstop: an undisposed accessor still releases its shadow copies at GC instead of leaking them to process end.
-        ~VssFileAccessor() { Dispose(false); }
-#pragma warning restore MA0055
-
         // Cheap usability check for factory fallback: create + init only,
         // no snapshot side effects. Privilege failures surface here.
         public void Probe()
@@ -394,12 +390,6 @@ namespace TicTack
         }
 
         public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        void Dispose(bool disposing)
         {
             lock (_gate)
             {

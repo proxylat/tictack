@@ -87,15 +87,13 @@ public class SchedulerTests
                 }
             }
         };
-        // Fresh-store seeding (missing history = today) would hold this
-        // job until its next slot — pre-seed yesterday so it runs now.
+        // Fresh-store seeding (missing history = today) would hold this job until its next slot — pre-seed yesterday so.
         using (var seed = new JobRunStore(Path.Combine(dir, "state.db", "jobs.db")))
             seed.SetLastRun("spam", DateTime.Today.AddDays(-1));
         var scheduler = new TimerScheduler(cfg, log);
         try
         {
-            // 8 MB is past any platform's pipe buffer: the job blocks on
-            // write unless RunJob drains stdout while waiting for exit.
+            // 8 MB is past any platform's pipe buffer: the job blocks on write unless RunJob drains stdout while waiting for.
             File.WriteAllText(Path.Combine(dir, "big.txt"), new string('x', 8 * 1024 * 1024));
             scheduler.Start();
             var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -114,9 +112,7 @@ public class SchedulerTests
     [Fact]
     public async Task FreshStore_DailyJob_WaitsForNextSlot()
     {
-        // Fresh jobs.db (first install or post-quarantine rebuild) must
-        // not fire periodic jobs on the first tick: missing history seeds
-        // to today, and the job waits for its next scheduled time.
+        // Fresh jobs.db (first install or post-quarantine rebuild) must not fire periodic jobs on the first tick: missing.
         var dir = Path.Combine(Path.GetTempPath(), "TicTackTest_jobseed_" + Guid.NewGuid());
         Directory.CreateDirectory(dir);
         var log = new RecordingLogger();
@@ -158,8 +154,7 @@ public class SchedulerTests
     [Fact]
     public async Task FreshStore_OnceJob_StillCatchesUp()
     {
-        // Carve-out: a reached run_once_on with no record has never fired,
-        // so it must run on the first tick — seeding it would skip it forever.
+        // Carve-out: a reached run_once_on with no record has never fired, so it must run on the first tick — seeding it.
         var dir = Path.Combine(Path.GetTempPath(), "TicTackTest_jobonce_" + Guid.NewGuid());
         Directory.CreateDirectory(dir);
         var log = new RecordingLogger();
@@ -496,8 +491,7 @@ public class SchedulerTests
     [Fact]
     public void ExplicitDaily_StillAccepted()
     {
-        // schedule: daily is redundant (time alone means daily) but must keep
-        // working so old configs do not warn.
+        // schedule: daily is redundant (time alone means daily) but must keep working so old configs do not warn.
         var dir = Path.Combine(Path.GetTempPath(), "TicTackTest_jobdaily_" + Guid.NewGuid());
         Directory.CreateDirectory(dir);
         var log = new RecordingLogger();
