@@ -142,7 +142,7 @@ jobs:
         run: |
           # Pinned: a new rule release must not turn the gate red on its own.
           pipx install 'semgrep==1.177.0'
-          semgrep --config r/csharp --metrics off --json -o semgrep.json src corpus
+          semgrep --config r/csharp --metrics off --error --json -o semgrep.json src corpus
       - name: ast-grep banked rules
         run: |
           npm install -g @ast-grep/cli@0.45.0
@@ -398,3 +398,62 @@ jobs:
           identifier: Proxylat.TicTack
           installers-regex: 'TicTackSetup-.*\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
+
+  secrets-and-deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: TruffleHog secret scan
+        uses: trufflesecurity/trufflehog@v3.100.1
+        with:
+          extra_args: --only-verified
+      - name: OSV-Scanner dependency audit
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+
+  pr-policy:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check PR size (<500 LOC)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          loc="$(git diff --numstat "$BASE_SHA" "$HEAD_SHA" | awk '{ if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) sum += $1 + $2 } END { print sum + 0 }')"
+          echo "PR changed lines: $loc"
+          if [ "$loc" -ge 500 ]; then
+            echo "::warning::PR changes $loc lines (>=500 LOC); consider splitting into smaller focused PRs."
+          fi
+      - name: Check scoped PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          title = os.environ["PR_TITLE"].strip()
+          if len(title) > 50:
+              print(f"::error::PR title exceeds 50 chars ({len(title)}): {title}")
+              sys.exit(1)
+          if re.match(r"^(fix|feat)(\([^)]*\))?:", title, re.IGNORECASE):
+              print(f"::error::PR title must not use fix:/feat: prefix: {title}")
+              sys.exit(1)
+          if not re.match(r"^[a-z0-9][a-z0-9_,/-]*: \S.*$", title):
+              print(f"::error::PR title must match '<scope>: <Summary>': {title}")
+              sys.exit(1)
+          print(f"PR title OK: {title}")
+          PY
