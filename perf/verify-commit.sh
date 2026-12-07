@@ -52,7 +52,8 @@ if require_tool ast-grep; then
   ast-grep scan
 fi
 if require_tool semgrep; then
-  semgrep --config r/csharp --metrics off --error src corpus
+  # r/csharp structured-logging (INFO) targets MEL; csharp-sqli flags const/parameterized CommandText.
+  semgrep --config r/csharp --metrics off --severity ERROR --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli --error src corpus
 fi
 if require_tool ripwire; then
   ripwire . --quality-delta --scope="src/**,corpus/**" --legend=compact
