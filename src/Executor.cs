@@ -235,12 +235,24 @@ namespace TicTack
             {
                 if (DiskSpaceGuard.IsDiskFull(ex))
                 {
-                    try { var t = PathUtil.EnsureExtended(args.DestPath) + ".tictack.tmp"; if (File.Exists(t)) File.Delete(t); } catch { }
+                    CleanupTemp(args.DestPath, force: true);
                     return TempCopyResult.Fail("Destination disk full: " + ex.Message, retryable: false);
                 }
+                CleanupTemp(args.DestPath, force: false);
                 return TempCopyResult.Fail(ex.Message, retryable: true);
             }
-            catch (Win32Exception ex) { return TempCopyResult.Fail(ex.Message, retryable: true); }
+            catch (Win32Exception ex) { CleanupTemp(args.DestPath, force: false); return TempCopyResult.Fail(ex.Message, retryable: true); }
+        }
+
+        private static void CleanupTemp(string destPath, bool force)
+        {
+            try
+            {
+                var t = PathUtil.EnsureExtended(destPath) + ".tictack.tmp";
+                if ((force || !File.Exists(t + ".resume")) && File.Exists(t))
+                    File.Delete(t);
+            }
+            catch { }
         }
         private static bool IsReparseSource(string src, FileAttributes? snapAttrs)
         {

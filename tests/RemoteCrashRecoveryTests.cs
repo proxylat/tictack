@@ -77,10 +77,16 @@ namespace TicTack.Tests
                 // either v1 is completely intact (if killed mid-transfer) or v2 is complete (if loopback beat the 5ms timer).
                 var onDisk = File.ReadAllBytes(dstFile);
                 if (!res.Success)
+                {
                     Assert.Equal(v1, onDisk);
+                    foreach (var tmpFile in Directory.GetFiles(_hostDest, "*.tictack.tmp"))
+                        Assert.True(File.Exists(tmpFile + ".resume"), "Unresumable orphan temp left behind: " + tmpFile);
+                }
                 else
+                {
                     Assert.Equal(v2, onDisk);
-                Assert.Empty(Directory.GetFiles(_hostDest, "*.tictack.tmp"));
+                    Assert.Empty(Directory.GetFiles(_hostDest, "*.tictack.tmp"));
+                }
             }
 
             // 3. Restart VM on the same port and confirm host converges to v2.
@@ -92,6 +98,7 @@ namespace TicTack.Tests
 
             Assert.Equal(v2, File.ReadAllBytes(dstFile));
             Assert.Empty(Directory.GetFiles(_hostDest, "*.tictack.tmp"));
+            Assert.Empty(Directory.GetFiles(_hostDest, "*.tictack.tmp.resume"));
         }
 
         [Fact]

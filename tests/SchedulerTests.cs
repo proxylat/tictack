@@ -781,11 +781,12 @@ public class SchedulerTests
             File.WriteAllText(Path.Combine(watchDir, "b.txt"), "two");
 
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline && !File.Exists(marker))
+            while (DateTime.UtcNow < deadline && string.IsNullOrWhiteSpace(TryReadAllText(marker)))
                 await Task.Delay(50);
 
-            Assert.True(File.Exists(marker), "Watch job should have fired after quiet period");
-            var lines = File.ReadAllLines(marker);
+            var text = TryReadAllText(marker);
+            Assert.False(string.IsNullOrWhiteSpace(text), "Watch job should have fired after quiet period");
+            var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             Assert.Single(lines);
             Assert.Contains(watchDir, lines[0]);
         }
@@ -850,7 +851,8 @@ public class SchedulerTests
             Assert.DoesNotContain("skip.tmp", text);
             Assert.DoesNotContain("huge.bin", text);
 
-            var absLine = File.ReadAllLines(outList).FirstOrDefault(l => l.StartsWith("ABS:", StringComparison.Ordinal));
+            var absLine = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(l => l.StartsWith("ABS:", StringComparison.Ordinal));
             Assert.NotNull(absLine);
             var manifestPath = absLine!.Substring(4).Trim();
             Assert.False(File.Exists(manifestPath), "Temp manifest file should be deleted after job exit");

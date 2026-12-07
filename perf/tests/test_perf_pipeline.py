@@ -73,6 +73,11 @@ class PerfPipelineTests(unittest.TestCase):
             _, regr_bad = delta.compare(cur_p, base_p, "ci")
             self.assertEqual(len(regr_bad), 1)
 
+    def test_unit_perf_ci_noise_floor(self):
+        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "lab"), "REGR")
+        self.assertEqual(delta.classify("unit_perf", 450.0, 750.0, "ci"), "REGR")
+
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
