@@ -258,14 +258,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish NativeAOT
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $tag = $env:REF_NAME.TrimStart('v')
           $asmVer = ($tag -split '-')[0]
           dotnet publish src/TicTack.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o service/win
           Remove-Item service/win/*.dll, service/win/*.runtimeconfig.json, service/win/*.deps.json, service/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
       - name: Stage config and stamp version
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $version = $env:REF_NAME.TrimStart('v')
           Copy-Item service/win/config_win.yaml.example service/win/config.yaml
           (Get-Content service/win/setup.iss) -replace '#define MyAppVersion "[^"]*"', "#define MyAppVersion `"$version`"" | Set-Content service/win/setup.iss
       - name: Build installer
@@ -292,8 +296,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish NativeAOT
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $tag = $env:REF_NAME.TrimStart('v')
           $asmVer = ($tag -split '-')[0]
           dotnet publish corpus/Corpus.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o corpus/win
           Remove-Item corpus/win/*.dll, corpus/win/*.runtimeconfig.json, corpus/win/*.deps.json, corpus/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
