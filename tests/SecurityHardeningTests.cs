@@ -85,15 +85,17 @@ namespace TicTack.Tests
         {
             var root = Path.Combine(_tempDir, "root-trav");
             Directory.CreateDirectory(root);
+            var psk = RemoteProto.ResolvePsk("trav-secret", null, null);
             var log = new ListLogger();
 
-            using var agent = new RemoteAgentServer(root, "127.0.0.1:0", "127.0.0.1", 4, useTls: false, psk: Array.Empty<byte>(), log: log);
+            using var agent = new RemoteAgentServer(root, "127.0.0.1:0", "127.0.0.1", 4, useTls: false, psk: psk, log: log);
             agent.Start();
 
             for (int i = 0; i < 5; i++)
             {
                 using var tcp = new TcpClient();
                 tcp.Connect("127.0.0.1", agent.LocalPort);
+                RemoteProto.AuthClient(tcp.GetStream(), tcp.Client, psk);
                 RemoteProto.SendFrame(tcp.GetStream(), tcp.Client, (uint)RemoteOp.Stat, System.Text.Encoding.UTF8.GetBytes("../escape.txt"));
                 Assert.ThrowsAny<Exception>(() => RemoteProto.ReadFrame(tcp.GetStream()));
             }
@@ -101,9 +103,138 @@ namespace TicTack.Tests
             using (var bannedTcp = new TcpClient())
             {
                 bannedTcp.Connect("127.0.0.1", agent.LocalPort);
-                RemoteProto.SendFrame(bannedTcp.GetStream(), bannedTcp.Client, (uint)RemoteOp.List);
-                Assert.ThrowsAny<Exception>(() => RemoteProto.ReadFrame(bannedTcp.GetStream()));
+                Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(bannedTcp.GetStream(), bannedTcp.Client, psk));
             }
+        }
+
+        [Fact]
+        public void RemoteSync_MissingOrEmptyPsk_IsRejectedEverywhere()
+        {
+            var root = Path.Combine(_tempDir, "psk-root");
+            var dest = Path.Combine(_tempDir, "psk-dest");
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(dest);
+            var log = new ListLogger();
+
+            var agentCfg = new TicTackConfig
+            {
+                RemoteSync = new RemoteSystemConfig
+                {
+                    Listen = "127.0.0.1:27200",
+                    Root = root
+                }
+            };
+            Assert.False(Config.Validate(agentCfg, log));
+            Assert.Contains(log.Errors, e => e.Contains("PSK", StringComparison.OrdinalIgnoreCase));
+
+            log.Errors.Clear();
+            var clientCfg = new TicTackConfig
+            {
+                RemoteSync = new RemoteSystemConfig
+                {
+                    Host = "127.0.0.1:27200",
+                    Destination = dest
+                }
+            };
+            Assert.False(Config.Validate(clientCfg, log));
+            Assert.Contains(log.Errors, e => e.Contains("PSK", StringComparison.OrdinalIgnoreCase));
+
+            Assert.Throws<ArgumentException>(() => new RemoteAgentServer(root, "127.0.0.1:0", "127.0.0.1", 2, false, Array.Empty<byte>(), log));
+            Assert.Throws<ArgumentException>(() => new RemoteFileAccessor("127.0.0.1:27200", false, Array.Empty<byte>()));
+            Assert.Throws<ArgumentException>(() => new RemoteFileMonitor("127.0.0.1:27200", false, Array.Empty<byte>(), 5, log));
+            Assert.Throws<System.Security.Authentication.AuthenticationException>(() => RemoteProto.AuthServer(Stream.Null, null, Array.Empty<byte>()));
+            Assert.Throws<System.Security.Authentication.AuthenticationException>(() => RemoteProto.AuthClient(Stream.Null, null, Array.Empty<byte>()));
+        }
+
+        [Fact]
+        public void FileAccessor_OpenRead_RejectsSymlinkAndOutsideRoot()
+        {
+            var root = Path.Combine(_tempDir, "jail-root");
+            var outside = Path.Combine(_tempDir, "jail-outside");
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(outside);
+
+            var insideFile = Path.Combine(root, "good.txt");
+            var outsideFile = Path.Combine(outside, "secret.txt");
+            File.WriteAllText(insideFile, "inside");
+            File.WriteAllText(outsideFile, "outside");
+
+            var accessor = new FileAccessor();
+            using (var s = accessor.OpenReadWithinRoot(insideFile, root))
+            {
+                Assert.True(s.CanRead);
+            }
+            Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenReadWithinRoot(outsideFile, root));
+
+            var linkPath = Path.Combine(root, "escape.txt");
+            try
+            {
+                File.CreateSymbolicLink(linkPath, outsideFile);
+                Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenRead(linkPath));
+                Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenReadWithinRoot(linkPath, root));
+            }
+            catch (IOException)
+            {
+                // Unprivileged Windows without Developer Mode cannot create symlinks.
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task SyncPipeline_SkipsOutsideSymlink_WhileSyncingNormalFiles()
+        {
+            var src = Path.Combine(_tempDir, "sync-src");
+            var dst = Path.Combine(_tempDir, "sync-dst");
+            var outside = Path.Combine(_tempDir, "sync-outside");
+            Directory.CreateDirectory(src);
+            Directory.CreateDirectory(dst);
+            Directory.CreateDirectory(outside);
+
+            var normalFile = Path.Combine(src, "normal.txt");
+            var outsideSecret = Path.Combine(outside, "secret.txt");
+            File.WriteAllText(normalFile, "normal-data");
+            File.WriteAllText(outsideSecret, "secret-data");
+
+            var linkPath = Path.Combine(src, "leak.txt");
+            bool symlinkCreated = false;
+            try
+            {
+                File.CreateSymbolicLink(linkPath, outsideSecret);
+                symlinkCreated = true;
+            }
+            catch (IOException)
+            {
+                // Unprivileged Windows without Developer Mode cannot create symlinks.
+            }
+
+            var srcCfg = new SourceConfig
+            {
+                Path = src,
+                Destination = dst,
+                DebounceSeconds = 0.1
+            };
+            var cfg = new TicTackConfig
+            {
+                Sources = { srcCfg }
+            };
+            var log = new ListLogger();
+            var accessor = new FileAccessor();
+            var copy = new CopyAction(accessor, FileDurability.RenameOnly, log);
+
+            if (symlinkCreated)
+            {
+                var directArgs = new FileActionArgs(new FileChangedEventArgs(ChangeType.Created, linkPath), src, dst);
+                var directRes = await copy.ExecuteAsync(directArgs, System.Threading.CancellationToken.None);
+                Assert.False(directRes.Success);
+                Assert.False(File.Exists(Path.Combine(dst, "leak.txt")));
+            }
+
+            using var pipeline = Program.BuildPipeline(srcCfg, cfg, log);
+            Assert.True(await pipeline.RunOnceAsync());
+
+            Assert.True(File.Exists(Path.Combine(dst, "normal.txt")));
+            Assert.Equal("normal-data", File.ReadAllText(Path.Combine(dst, "normal.txt")));
+            if (symlinkCreated)
+                Assert.False(File.Exists(Path.Combine(dst, "leak.txt")));
         }
 
         private sealed class ListLogger : ILogger

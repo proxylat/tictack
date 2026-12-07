@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -559,8 +561,9 @@ namespace TicTack
                 log.Error("max_file_size_mb must be a number, 'no-limit', or 'none' for source: " + src.Path);
                 valid = false;
             }
-            valid = ValidateDestinations(src, destinations, log) && valid;
-                    return valid;
+            if (!string.IsNullOrEmpty(src.RemoteEndpoint) && (src.RemotePsk == null || src.RemotePsk.Length == 0))
+                { log.Error("remote_sync PSK is required for remote source: " + src.Path); valid = false; }
+            return ValidateDestinations(src, destinations, log) && valid;
         }
 
         // Source and destination must not overlap in either direction.
@@ -770,6 +773,15 @@ namespace TicTack
         private static bool ValidateRemoteSystem(TicTackConfig cfg, RemoteSystemConfig rs, Dictionary<string, string> destinations, ILogger log)
         {
             bool valid = true;
+            if (rs.HasAgent || rs.HasClient)
+            {
+                var psk = ResolveRemotePsk(rs.Psk, rs.PskEnv, rs.PskFile);
+                if (psk.Length == 0)
+                {
+                    log.Error("remote_sync requires a non-empty PSK via psk, psk_env, or psk_file");
+                    valid = false;
+                }
+            }
             if (rs.HasAgent)
             {
                 if (string.IsNullOrWhiteSpace(rs.Listen))
@@ -819,6 +831,7 @@ namespace TicTack
 
             var baseSrc = cfg.Sources != null && cfg.Sources.Count > 0 ? cfg.Sources[0] : new SourceConfig();
             var endpoints = rs.GetEndpoints();
+            var psk = ResolveRemotePsk(rs.Psk, rs.PskEnv, rs.PskFile);
 
             foreach (var ep in endpoints)
             {
@@ -839,6 +852,7 @@ namespace TicTack
                     Sync = rs.Sync ?? baseSrc.Sync,
                     RemoteEndpoint = ep,
                     RemoteTls = rs.Tls,
+                    RemotePsk = psk,
                 });
             }
             return result;
@@ -855,6 +869,21 @@ namespace TicTack
             return !string.IsNullOrEmpty(host)
                 && int.TryParse(endpoint.AsSpan(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
                 && port >= 1 && port <= 65535;
+        }
+
+        internal static byte[] ResolveRemotePsk(string? psk, string? pskEnv, string? pskFile)
+        {
+            string? raw = null;
+            if (!string.IsNullOrEmpty(psk))
+                raw = psk;
+            else if (!string.IsNullOrEmpty(pskEnv))
+                raw = Environment.GetEnvironmentVariable(pskEnv);
+            else if (!string.IsNullOrEmpty(pskFile) && File.Exists(pskFile))
+                raw = File.ReadAllText(pskFile).Trim();
+
+            if (string.IsNullOrEmpty(raw))
+                return Array.Empty<byte>();
+            return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         }
 
         private static string SanitizeEndpointDir(string ep) =>

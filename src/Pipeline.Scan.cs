@@ -508,6 +508,14 @@ namespace TicTack
                     dst = "";
                     return false;
                 }
+                if ((s.Attributes & FileAttributes.ReparsePoint) != FileAttributes.None)
+                {
+                    _p._log.Warn("Skipping symlink/reparse point: " + f);
+                    Interlocked.Increment(ref Skipped);
+                    snap = default;
+                    dst = "";
+                    return false;
+                }
                 SourcePaths.TryAdd(rel, 0);
                 dst = Path.Combine(_p._config.Destination, rel);
                 if (!_p._driveReady(_p._config.Destination))

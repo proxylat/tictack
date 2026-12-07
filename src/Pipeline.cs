@@ -85,6 +85,13 @@ namespace TicTack
         private JobRunStore? _verifyStore;
         private string _verifyKey = null!; // assigned in InitVerifyStore before use
         private string _restoreKey = null!; // assigned in InitVerifyStore before use
+        private static EnumerationOptions SafeEnumOptions(SearchOption option) => new EnumerationOptions
+        {
+            RecurseSubdirectories = option == SearchOption.AllDirectories,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false
+        };
+
         public SyncPipeline(
             SourceConfig config,
             IFileMonitor monitor,
@@ -118,8 +125,8 @@ namespace TicTack
             _log = log;
             _stateDb = stateDb;
             _directoryExists = directoryExists ?? (p => _config.RemoteEndpoint != null && string.Equals(p, _config.Path, StringComparison.Ordinal) || Directory.Exists(p));
-            _enumerateFiles = enumerateFiles ?? ((path, option) => Directory.EnumerateFiles(path, "*", option));
-            _enumerateDirectories = enumerateDirectories ?? ((path, option) => Directory.EnumerateDirectories(path, "*", option));
+            _enumerateFiles = enumerateFiles ?? ((path, option) => Directory.EnumerateFiles(path, "*", SafeEnumOptions(option)));
+            _enumerateDirectories = enumerateDirectories ?? ((path, option) => Directory.EnumerateDirectories(path, "*", SafeEnumOptions(option)));
             _driveReady = driveReady ?? (path => DriveGuard.IsReady(path));
             _sourceStat = sourceStat;
             _drain = new ReadyDrain(_config.Sync != null

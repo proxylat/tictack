@@ -56,6 +56,28 @@ namespace TicTack
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern IntPtr CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool GetFileInformationByHandle(IntPtr hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+        [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern uint GetFinalPathNameByHandle(IntPtr hFile, [Out] char[] lpszFilePath, uint cchFilePath, uint dwFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BY_HANDLE_FILE_INFORMATION
+        {
+            public uint dwFileAttributes;
+            public ulong ftCreationTime;
+            public ulong ftLastAccessTime;
+            public ulong ftLastWriteTime;
+            public uint dwVolumeSerialNumber;
+            public uint nFileSizeHigh;
+            public uint nFileSizeLow;
+            public uint nNumberOfLinks;
+            public uint nFileIndexHigh;
+            public uint nFileIndexLow;
+        }
+
         const int O_RDONLY = 0;
         const uint GENERIC_READ = 0x80000000;
         const uint FILE_SHARE_READ = 0x00000001;
@@ -64,24 +86,121 @@ namespace TicTack
         const uint OPEN_EXISTING = 3;
         const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
         const uint FILE_FLAG_SEQUENTIAL_SCAN = 0x00000008;
+        const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+        const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400;
 
-        public Stream OpenRead(string path)
+        public Stream OpenRead(string path) => OpenReadInternal(path, rootFull: null);
+
+        public Stream OpenReadWithinRoot(string path, string rootFull)
+        {
+            if (string.IsNullOrWhiteSpace(rootFull))
+                throw new ArgumentException("Root path is required.", nameof(rootFull));
+            return OpenReadInternal(path, rootFull);
+        }
+
+        private static Stream OpenReadInternal(string path, string? rootFull)
         {
             if (!OperatingSystem.IsWindows())
             {
-                // Bypass managed Unix sharing locks so active files remain readable.
-                var fd = OpenFile(path, O_RDONLY);
+                int noFollow = OperatingSystem.IsMacOS()
+                    ? 0x0100
+                    : (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x10000 : 0x20000);
+                int eloop = OperatingSystem.IsMacOS() ? 62 : 40;
+
+                // Bypass managed Unix sharing locks while refusing to follow symlinks.
+                var fd = OpenFile(path, O_RDONLY | noFollow);
                 if (fd < 0)
-                    throw new IOException("Failed to open source file: " + path + " (errno " + Marshal.GetLastWin32Error() + ")");
-                return new FileStream(new SafeFileHandle((IntPtr)fd, true), FileAccess.Read);
+                {
+                    int errno = Marshal.GetLastWin32Error();
+                    if (errno == eloop)
+                        throw new UnauthorizedAccessException("Symlink/reparse point forbidden: " + path);
+                    throw new IOException("Failed to open source file: " + path + " (errno " + errno + ")");
+                }
+                var handle = new SafeFileHandle((IntPtr)fd, true);
+                if (rootFull != null && !VerifyUnixHandleInRoot(fd, rootFull))
+                {
+                    handle.Dispose();
+                    throw new UnauthorizedAccessException("Opened file handle escapes configured root: " + path);
+                }
+                return new FileStream(handle, FileAccess.Read);
             }
 
-            path = PathUtil.EnsureExtended(path);
-
-            var rawHandle = CreateFile(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_SEQUENTIAL_SCAN, IntPtr.Zero);
+            var extPath = PathUtil.EnsureExtended(path);
+            var rawHandle = CreateFile(
+                extPath,
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero);
             if (rawHandle == new IntPtr(-1))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            return new FileStream(new SafeFileHandle(rawHandle, true), FileAccess.Read);
+
+            var winHandle = new SafeFileHandle(rawHandle, true);
+            if (!GetFileInformationByHandle(rawHandle, out var info)
+                || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                winHandle.Dispose();
+                throw new UnauthorizedAccessException("Symlink/reparse point forbidden: " + path);
+            }
+            if (rootFull != null && !VerifyWindowsHandleInRoot(rawHandle, rootFull))
+            {
+                winHandle.Dispose();
+                throw new UnauthorizedAccessException("Opened file handle escapes configured root: " + path);
+            }
+            return new FileStream(winHandle, FileAccess.Read);
+        }
+
+        private static bool VerifyUnixHandleInRoot(int fd, string rootFull)
+        {
+            if (!OperatingSystem.IsLinux())
+                return true;
+            var target = File.ResolveLinkTarget($"/proc/self/fd/{fd}", returnFinalTarget: false)?.FullName;
+            if (string.IsNullOrEmpty(target))
+                return false;
+            var canonicalRoot = CanonicalizeDir(rootFull);
+            return IsStrictlyInsideRoot(target, canonicalRoot, StringComparison.Ordinal);
+        }
+
+        private static bool VerifyWindowsHandleInRoot(IntPtr rawHandle, string rootFull)
+        {
+            var buf = new char[1024];
+            uint len = GetFinalPathNameByHandle(rawHandle, buf, (uint)buf.Length, 0);
+            if (len == 0) return false;
+            if (len >= buf.Length)
+            {
+                buf = new char[len + 1];
+                len = GetFinalPathNameByHandle(rawHandle, buf, (uint)buf.Length, 0);
+                if (len == 0 || len >= buf.Length) return false;
+            }
+            var finalPath = StripExtendedPrefix(new string(buf, 0, (int)len));
+            var canonicalRoot = StripExtendedPrefix(CanonicalizeDir(rootFull));
+            return IsStrictlyInsideRoot(finalPath, canonicalRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string CanonicalizeDir(string dir)
+        {
+            var full = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            try
+            {
+                var resolved = new DirectoryInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+                if (!string.IsNullOrEmpty(resolved))
+                    return Path.GetFullPath(resolved).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch { }
+            return full;
+        }
+
+        private static string StripExtendedPrefix(string path) =>
+            path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path.Substring(4) : path;
+
+        private static bool IsStrictlyInsideRoot(string candidate, string root, StringComparison cmp)
+        {
+            return candidate.Length > root.Length
+                && candidate.StartsWith(root, cmp)
+                && (candidate[root.Length] == Path.DirectorySeparatorChar
+                    || candidate[root.Length] == Path.AltDirectorySeparatorChar);
         }
     }
 

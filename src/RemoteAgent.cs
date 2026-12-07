@@ -58,6 +58,8 @@ namespace TicTack
         {
             if (string.IsNullOrWhiteSpace(root))
                 throw new ArgumentException("remote_sync.root is required.", nameof(root));
+            if (psk == null || psk.Length == 0)
+                throw new ArgumentException("remote_sync PSK is required.", nameof(psk));
             _rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (!Directory.Exists(_rootFull))
                 throw new DirectoryNotFoundException("Remote agent root does not exist: " + _rootFull);
@@ -180,11 +182,6 @@ namespace TicTack
                 });
         }
 
-        private void ClearAuthFailure(IPAddress? addr)
-        {
-            if (addr != null) _authFailures.TryRemove(addr, out _);
-        }
-
         private static void ConfigureClientSocket(Socket sock)
         {
             sock.NoDelay = true;
@@ -215,18 +212,14 @@ namespace TicTack
                     rawSock = sock;
                 }
 
-                if (_psk.Length > 0)
+                try
                 {
-                    try
-                    {
-                        RemoteProto.AuthServer(stream, rawSock, _psk);
-                        ClearAuthFailure(peerAddr);
-                    }
-                    catch (AuthenticationException)
-                    {
-                        RecordAuthFailure(peerAddr);
-                        throw;
-                    }
+                    RemoteProto.AuthServer(stream, rawSock, _psk);
+                }
+                catch (AuthenticationException)
+                {
+                    RecordAuthFailure(peerAddr);
+                    throw;
                 }
 
                 sock.ReceiveTimeout = 60000;
@@ -394,7 +387,7 @@ namespace TicTack
             try
             {
                 int totalRead = 0;
-                using (var fs = _accessor.OpenRead(full))
+                using (var fs = _accessor.OpenReadWithinRoot(full, _rootFull))
                 {
                     if (offset > 0) fs.Seek(offset, SeekOrigin.Begin);
                     while (totalRead < count)
@@ -437,7 +430,7 @@ namespace TicTack
             var rented = ArrayPool<byte>.Shared.Rent(RemoteProto.MaxChunkBytes);
             try
             {
-                using var fs = _accessor.OpenRead(full);
+                using var fs = _accessor.OpenReadWithinRoot(full, _rootFull);
                 if (offset > 0) fs.Seek(offset, SeekOrigin.Begin);
                 while (true)
                 {
@@ -488,7 +481,7 @@ namespace TicTack
             var buf = ArrayPool<byte>.Shared.Rent(81920);
             try
             {
-                using var fs = _accessor.OpenRead(full);
+                using var fs = _accessor.OpenReadWithinRoot(full, _rootFull);
                 long remaining = prefixLen;
                 while (remaining > 0)
                 {

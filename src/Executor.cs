@@ -203,16 +203,15 @@ namespace TicTack
                         retryable: false);
                 }
 
-                using (var probe = _accessor.OpenRead(src))
-                {
-                    probe.ReadByte();
-                }
-
-
-                // Snapshot-first: the caller usually statted the source already, so this costs zero syscalls; the re-read.
                 var srcAttributes = args.SourceSnapshot?.Attributes;
                 if (!srcAttributes.HasValue && FileSnapshot.TryRead(src, out var currentSnap))
                     srcAttributes = currentSnap.Attributes;
+                if (IsReparseSource(src, srcAttributes))
+                    return TempCopyResult.Fail("Refusing to copy symlink/reparse point: " + src, retryable: false);
+
+                using (var probe = _accessor.OpenRead(src))
+                    probe.ReadByte();
+
                 var isSparse = (srcAttributes.GetValueOrDefault() & FileAttributes.SparseFile) == FileAttributes.SparseFile;
 
                 var (bytesCopied, copyMs, sourceHash) = await StreamToTempAsync(src, tmp, isSparse, args.SourceSnapshot, ct);
@@ -243,6 +242,15 @@ namespace TicTack
             }
             catch (Win32Exception ex) { return TempCopyResult.Fail(ex.Message, retryable: true); }
         }
+        private static bool IsReparseSource(string src, FileAttributes? snapAttrs)
+        {
+            if ((snapAttrs.GetValueOrDefault() & FileAttributes.ReparsePoint) != FileAttributes.None)
+                return true;
+            return !src.StartsWith("remote://", StringComparison.OrdinalIgnoreCase)
+                && FileSnapshot.TryRead(src, out var live)
+                && (live.Attributes & FileAttributes.ReparsePoint) != FileAttributes.None;
+        }
+
         // Byte pump: sparse flag or preallocate, then hashed or plain copy.
         private async Task<(long BytesCopied, double CopyMs, string? SourceHash)> StreamToTempAsync(string src, string tmp, bool isSparse, FileSnapshot? snap, CancellationToken ct)
         {

@@ -24,6 +24,8 @@ namespace TicTack
 
         public RemoteConn(string host, int port, bool useTls, byte[] psk)
         {
+            if (psk == null || psk.Length == 0)
+                throw new ArgumentException("remote_sync PSK is required.", nameof(psk));
             _host = host;
             _port = port;
             _useTls = useTls;
@@ -60,8 +62,7 @@ namespace TicTack
                 rawSock = tcp.Client;
             }
 
-            if (_psk.Length > 0)
-                RemoteProto.AuthClient(stream, rawSock, _psk);
+            RemoteProto.AuthClient(stream, rawSock, _psk);
 
             _tcp = tcp;
             _stream = stream;
@@ -148,6 +149,8 @@ namespace TicTack
 
         public RemoteFileAccessor(string endpoint, bool useTls, byte[] psk)
         {
+            if (psk == null || psk.Length == 0)
+                throw new ArgumentException("remote_sync PSK is required.", nameof(psk));
             var (host, port) = ParseHostPort(endpoint);
             _host = host;
             _port = port;
@@ -577,6 +580,8 @@ namespace TicTack
 
         public RemoteFileMonitor(string endpoint, bool useTls, byte[] psk, int restartDelaySeconds, ILogger log)
         {
+            if (psk == null || psk.Length == 0)
+                throw new ArgumentException("remote_sync PSK is required.", nameof(psk));
             var (host, port) = RemoteFileAccessor.ParseHostPort(endpoint);
             _host = host;
             _port = port;

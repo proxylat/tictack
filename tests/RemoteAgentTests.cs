@@ -33,7 +33,8 @@ namespace TicTack.Tests
         public void ResolveJailedPath_RejectsTraversalUncAdsAndSymlinkEscape()
         {
             var log = new NullLogger();
-            using var agent = new RemoteAgentServer(_remoteRoot, "127.0.0.1:0", "127.0.0.1", 2, false, Array.Empty<byte>(), log);
+            var psk = RemoteProto.ResolvePsk("test-jail-psk", null, null);
+            using var agent = new RemoteAgentServer(_remoteRoot, "127.0.0.1:0", "127.0.0.1", 2, false, psk, log);
 
             Assert.Throws<UnauthorizedAccessException>(() => agent.ResolveJailedPath("../outside/secret.txt"));
             Assert.Throws<UnauthorizedAccessException>(() => agent.ResolveJailedPath("sub/../../outside/secret.txt"));

@@ -190,23 +190,13 @@ namespace TicTack
             }
         }
 
-        public static byte[] ResolvePsk(string? psk, string? pskEnv, string? pskFile)
-        {
-            string? raw = null;
-            if (!string.IsNullOrEmpty(psk))
-                raw = psk;
-            else if (!string.IsNullOrEmpty(pskEnv))
-                raw = Environment.GetEnvironmentVariable(pskEnv);
-            else if (!string.IsNullOrEmpty(pskFile) && File.Exists(pskFile))
-                raw = File.ReadAllText(pskFile).Trim();
-
-            if (string.IsNullOrEmpty(raw))
-                return Array.Empty<byte>();
-            return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-        }
+        public static byte[] ResolvePsk(string? psk, string? pskEnv, string? pskFile) =>
+            Config.ResolveRemotePsk(psk, pskEnv, pskFile);
 
         public static void AuthServer(Stream stream, Socket? rawSock, byte[] psk)
         {
+            if (psk == null || psk.Length == 0)
+                throw new AuthenticationException("PSK is required for remote authentication.");
             var serverNonce = new byte[NonceBytes];
             RandomNumberGenerator.Fill(serverNonce);
             var challenge = new byte[2 + NonceBytes];
@@ -230,6 +220,8 @@ namespace TicTack
 
         public static void AuthClient(Stream stream, Socket? rawSock, byte[] psk)
         {
+            if (psk == null || psk.Length == 0)
+                throw new AuthenticationException("PSK is required for remote authentication.");
             var (op, challenge) = ReadFrame(stream);
             if (op != (uint)RemoteOp.Auth || challenge.Length != 2 + NonceBytes)
                 throw new AuthenticationException("Invalid remote auth challenge.");
