@@ -64,6 +64,12 @@ jobs:
             $PSTACKS "$d" > "${d%.dmp}.pstacks.txt" 2>&1 || true
             $DDUMP analyze "$d" -c threads -c syncblk -c 'clrstack -all' -c exit > "${d%.dmp}.sos.txt" 2>&1 || true
           done
+      - name: SharpFuzz smoke check
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          dotnet tool install --global SharpFuzz.CommandLine
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          bash fuzz/run-fuzz.sh --smoke
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

@@ -60,3 +60,8 @@ fi
 
 echo "=== [4/4] Perf + Delta Gate ==="
 bash perf/run-perf.sh --mode ci --skip-tests
+
+if [ -x fuzz/run-fuzz.sh ] && command -v sharpfuzz >/dev/null 2>&1; then
+  echo "=== [5/5] SharpFuzz Smoke ==="
+  bash fuzz/run-fuzz.sh --smoke
+fi

@@ -1181,6 +1181,7 @@ TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major V
         <tr><td><strong><code>semgrep</code> + CodeQL</strong></td><td><code>src/</code>, <code>corpus/</code></td><td><code>semgrep --config r/csharp</code> and GitHub CodeQL path-injection / security queries</td></tr>
         <tr><td><strong>NuGet CVE audit</strong></td><td><code>TicTack.csproj</code>, <code>Corpus.csproj</code></td><td><code>dotnet list package --vulnerable --include-transitive</code> fails CI on any known CVE</td></tr>
         <tr><td><strong><code>ripwire --quality-delta</code></strong></td><td><code>src/**</code>, <code>corpus/**</code></td><td>Detects structural complexity and maintainability regressions across commits</td></tr>
+        <tr><td><strong>SharpFuzz (<code>fuzz/</code>)</strong></td><td><code>PatternFilter</code>, <code>PathUtil</code></td><td>IL-instrumented fuzzing harness verified via <code>./fuzz/run-fuzz.sh --smoke</code> in <code>verify-commit.sh</code> and CI</td></tr>
         <tr><td><strong>Release integrity &amp; signing</strong></td><td>GitHub Releases (<code>v*</code>)</td><td><code>SHA256SUMS.txt</code>, <code>actions/attest-build-provenance</code>, detached Linux <code>.dbg</code>, and SignPath.io Windows code signing (see <code>SECURITY.md</code>)</td></tr>
       </table>
     </div>

@@ -84,6 +84,10 @@ Live site: **https://proxylat.github.io/tictack/**
 
 - [Overview](https://proxylat.github.io/tictack/index.html#page-overview) · [Requirements & constraints](https://proxylat.github.io/tictack/index.html#page-requirements) · [Quickstart](https://proxylat.github.io/tictack/index.html#page-setup) · [CLI (TicTack)](https://proxylat.github.io/tictack/index.html#page-cli) · [YAML (TicTack)](https://proxylat.github.io/tictack/index.html#page-configuration) · [Remote sync](https://proxylat.github.io/tictack/index.html#page-remote) · [Third-party automations](https://proxylat.github.io/tictack/index.html#page-jobs) · [Corpus (Architecture)](https://proxylat.github.io/tictack/index.html#page-corpus) · [CLI (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-cli) · [YAML (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-yaml) · [Profiling & Security](https://proxylat.github.io/tictack/index.html#page-diagnostics)
 
+## Fuzzing
+
+`fuzz/TicTack.Fuzz.csproj` provides a SharpFuzz harness for `PatternFilter` and `PathUtil`. Run `./fuzz/run-fuzz.sh --smoke` locally (also wired into `./perf/verify-commit.sh` and CI).
+
 ## License
 
 Licensed under [MIT](LICENSE).
