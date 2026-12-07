@@ -17,8 +17,11 @@ namespace TicTack
         private void OnChanged(object? sender, FileChangedEventArgs e)
         {
             var deadline = DateTime.UtcNow.AddSeconds(_config.DebounceSeconds);
-            _debounce[e.FullPath] = deadline;
-            _pendingEvents[e.FullPath] = e;
+            lock (_eventGate)
+            {
+                _debounce[e.FullPath] = deadline;
+                _pendingEvents[e.FullPath] = e;
+            }
             _drain.Signal(e.FullPath, deadline);
             // Restore fast path: a reappearing file drops its hold row by indexed key.
             if (e.ChangeType != ChangeType.Deleted)
@@ -79,20 +82,24 @@ namespace TicTack
             {
                 if (kv.Value <= now)
                 {
-                    DateTime removed;
-                    _debounce.TryRemove(kv.Key, out removed);
                     var path = kv.Key;
-                    if (_config.RemoteEndpoint != null)
+                    lock (_eventGate)
                     {
-                        if (!_pendingEvents.ContainsKey(path))
+                        if (!_debounce.TryGetValue(path, out var current) || current > now)
+                            continue;
+                        _debounce.TryRemove(path, out _);
+                        if (_config.RemoteEndpoint != null)
+                        {
+                            if (!_pendingEvents.ContainsKey(path))
+                                _pendingEvents[path] = new FileChangedEventArgs(ChangeType.Modified, path);
+                        }
+                        else if (File.Exists(path))
                             _pendingEvents[path] = new FileChangedEventArgs(ChangeType.Modified, path);
+                        else if (_directoryExists(Path.GetDirectoryName(path)!))
+                            _pendingEvents[path] = new FileChangedEventArgs(ChangeType.Deleted, path);
+                        else
+                            continue;
                     }
-                    else if (File.Exists(path))
-                        _pendingEvents[path] = new FileChangedEventArgs(ChangeType.Modified, path);
-                    else if (_directoryExists(Path.GetDirectoryName(path)!))
-                        _pendingEvents[path] = new FileChangedEventArgs(ChangeType.Deleted, path);
-                    else
-                        continue;
                     _signal.Release();
                 }
             }
