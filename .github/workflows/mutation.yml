@@ -1,0 +1,40 @@
+name: Mutation Testing (Stryker.NET)
+
+on:
+  pull_request:
+    paths:
+      - 'src/Filter.cs'
+      - 'src/PathUtil.cs'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stryker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Stryker.NET
+        run: dotnet tool install -g dotnet-stryker
+      - name: Run targeted mutation tests
+        run: |
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          dotnet stryker \
+            --project src/TicTack.csproj \
+            --test-project tests/TicTack.Tests.csproj \
+            --mutate "['src/Filter.cs','src/PathUtil.cs']" \
+            --test-case-filter "Category!=Windows&Category!=Perf" \
+            --reporter markdown --reporter html
+      - name: Upload Stryker report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-report
+          path: StrykerOutput/
+          if-no-files-found: ignore
