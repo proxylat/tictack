@@ -67,7 +67,7 @@ def classify(kind, base_v, cur_v, mode):
         return "PASS"
     pct = (cur_v - base_v) / base_v * 100.0
     thresholds = {
-        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0, "unit_latency": 100.0},
+        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0, "unit_latency": 50.0},
         "lab": {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0},
     }[mode]
     limit = thresholds[kind]
@@ -78,7 +78,7 @@ def classify(kind, base_v, cur_v, mode):
             return "WARN"
         if mode == "ci" and kind == "unit_perf" and (cur_v - base_v) < 50.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 1000.0:
+        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 500.0:
             return "WARN"
         return "REGR"
     if pct < -limit:
@@ -161,7 +161,10 @@ def main(argv):
     if args.auto_ratchet:
         has_warn = "\n" in table and " WARN" in table
         has_imp = " IMPROVED" in table
-        if not has_warn and has_imp:
+        cur_obj = json.loads(Path(args.current).read_text(encoding="utf-8"))
+        base_obj = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+        keeps_unit = len(cur_obj.get("unit_metrics", [])) >= len(base_obj.get("unit_metrics", []))
+        if not has_warn and has_imp and keeps_unit:
             Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
             print(f"Auto-ratcheted {args.current} -> {args.baseline}")
 

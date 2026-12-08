@@ -109,9 +109,9 @@ $cpExe = Join-Path $repoRoot 'corpus\bin\Release\net10.0-windows\Corpus.exe'
 $testsFailed = 0
 if (-not $SkipTests) {
     Write-Host '=== [2/5] Category=Perf Tests (TicTack + Corpus) ==='
-    & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' *> (Join-Path $bareDir 'tictack-perf-tests.log')
+    & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'tictack-perf-tests.log')
     if ($LASTEXITCODE -ne 0) { $testsFailed++ }
-    & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' *> (Join-Path $bareDir 'corpus-perf-tests.log')
+    & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'corpus-perf-tests.log')
     if ($LASTEXITCODE -ne 0) { $testsFailed++ }
 }
 
@@ -143,7 +143,7 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
         $gParts = @($T_GCSTATS -split ' ') + @("$($p.Id)")
         $gProc = Start-Process -FilePath $gParts[0] -ArgumentList $gParts[1..($gParts.Count-1)] -PassThru -NoNewWindow -RedirectStandardOutput $gcstatsFile -ErrorAction SilentlyContinue
     }
-    if ($depth -eq 'full' -and $T_GCDUMP) {
+    if ($depth -eq 'full' -and ($Mode -eq 'lab' -or $WithDump) -and $T_GCDUMP) {
         $gdParts = @($T_GCDUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-t', '15', '-o', (Join-Path $bareDir "$wid-base.gcdump"))
         Invoke-Safe $gdParts
     }

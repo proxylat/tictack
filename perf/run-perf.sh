@@ -83,8 +83,8 @@ fi
 TESTS_FAILED=0
 if [ "$SKIP_TESTS" -eq 0 ]; then
     echo "=== [2/5] Category=Perf Tests (TicTack + Corpus) ==="
-    "$DOTNET" test "$REPO_ROOT/tests/TicTack.Tests.csproj" -c Release --filter "Category=Perf&Category!=Windows" --logger "console;verbosity=detailed" >"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
-    "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --filter "Category=Perf" --logger "console;verbosity=detailed" >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+    "$DOTNET" test "$REPO_ROOT/tests/TicTack.Tests.csproj" -c Release --filter "Category=Perf&Category!=Windows" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+    "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --filter "Category=Perf" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
 fi
 
 python3 - <<PY >"$BARE_DIR/quality.json"
@@ -130,7 +130,7 @@ measure_proc() {
         timeout -s INT 45 $T_GCSTATS "$pid" >"$BARE_DIR/${wid}-gcstats.txt" 2>&1 &
         g_pid=$!
     fi
-    if [ "$depth" = "full" ] && [ -n "$T_GCDUMP" ] && [ -d "/proc/$pid" ]; then
+    if [ "$depth" = "full" ] && { [ "$MODE" = "lab" ] || [ "$WITH_DUMP" -eq 1 ]; } && [ -n "$T_GCDUMP" ] && [ -d "/proc/$pid" ]; then
         timeout 15 $T_GCDUMP collect -p "$pid" -o "$BARE_DIR/${wid}-base.gcdump" >/dev/null 2>&1 || true
     fi
 
