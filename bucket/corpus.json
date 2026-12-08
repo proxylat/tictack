@@ -1,0 +1,26 @@
+{
+    "version": "2.4.0",
+    "description": "Windows 10/11 VSS block, volume, and disk imager (NativeAOT)",
+    "homepage": "https://proxylat.github.io/tictack/",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/proxylat/tictack/releases/download/corpus-v2.4.0/Corpus-2.4.0-win-x64-portable.zip"
+        }
+    },
+    "bin": "Corpus.exe",
+    "checkver": {
+        "url": "https://api.github.com/repos/proxylat/tictack/releases",
+        "regex": "corpus-v([\\d.]+)"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/proxylat/tictack/releases/download/corpus-v$version/Corpus-$version-win-x64-portable.zip",
+                "hash": {
+                    "url": "https://github.com/proxylat/tictack/releases/download/corpus-v$version/SHA256SUMS.txt"
+                }
+            }
+        }
+    }
+}

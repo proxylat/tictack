@@ -73,7 +73,7 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 
 ## Pre-built Releases & Package Managers
 
-Pre-built NativeAOT binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`, Linux `.tar.gz` / `.deb` / detached `.dbg`, `SHA256SUMS.txt`, and GitHub build provenance attestations) are published on [GitHub Releases](https://github.com/proxylat/tictack/releases).
+Pre-built NativeAOT packages are published independently on [GitHub Releases](https://github.com/proxylat/tictack/releases) with `SHA256SUMS.txt` and GitHub build provenance attestations: **TicTack** (`v*` tags: Windows installer + portable `.zip`, Linux portable `.tar.gz` / `.deb` / `.rpm` / Arch `.pkg.tar.zst` / detached `.dbg`) and **Corpus** (`corpus-v*` tags: Windows portable `.zip`).
 
 - **Scoop (Windows):** `scoop bucket add tictack https://github.com/proxylat/tictack && scoop install tictack`
 - **WinGet (Windows):** manifests live in `packaging/winget/` (`Proxylat.TicTack`).
@@ -83,10 +83,6 @@ Pre-built NativeAOT binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe
 Live site: **https://proxylat.github.io/tictack/**
 
 - [Overview](https://proxylat.github.io/tictack/index.html#page-overview) · [Requirements & constraints](https://proxylat.github.io/tictack/index.html#page-requirements) · [Quickstart](https://proxylat.github.io/tictack/index.html#page-setup) · [CLI (TicTack)](https://proxylat.github.io/tictack/index.html#page-cli) · [YAML (TicTack)](https://proxylat.github.io/tictack/index.html#page-configuration) · [Remote sync](https://proxylat.github.io/tictack/index.html#page-remote) · [Third-party automations](https://proxylat.github.io/tictack/index.html#page-jobs) · [Corpus (Architecture)](https://proxylat.github.io/tictack/index.html#page-corpus) · [CLI (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-cli) · [YAML (Corpus)](https://proxylat.github.io/tictack/index.html#page-corpus-yaml) · [Profiling & Security](https://proxylat.github.io/tictack/index.html#page-diagnostics)
-
-## Fuzzing
-
-`fuzz/TicTack.Fuzz.csproj` provides a SharpFuzz harness for `PatternFilter` and `PathUtil`. Run `./fuzz/run-fuzz.sh --smoke` locally (also wired into `./perf/verify-commit.sh` and CI).
 
 ## License
 

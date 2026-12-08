@@ -247,8 +247,8 @@ jobs:
           path: tests/TestResults/
           if-no-files-found: ignore
 
-  release:
-    # Tag push (v*) after green gates: Windows NativeAOT exe + Inno Setup installer.
+  release-tictack-win:
+    # Tag push (v*) after green gates: Windows installer + portable zip (NativeAOT).
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     needs: [test, corpus, static, native-windows, perf-gate]
     runs-on: windows-latest
@@ -266,53 +266,27 @@ jobs:
           $asmVer = ($tag -split '-')[0]
           dotnet publish src/TicTack.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o service/win
           Remove-Item service/win/*.dll, service/win/*.runtimeconfig.json, service/win/*.deps.json, service/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
-      - name: Stage config and stamp version
+      - name: Build installer and portable zip
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
           $version = $env:REF_NAME.TrimStart('v')
           Copy-Item service/win/config_win.yaml.example service/win/config.yaml
           (Get-Content service/win/setup.iss) -replace '#define MyAppVersion "[^"]*"', "#define MyAppVersion `"$version`"" | Set-Content service/win/setup.iss
-      - name: Build installer
-        run: |
           choco install innosetup -y
           iscc service/win/setup.iss
+          New-Item -ItemType Directory -Force -Path dist-win, stage-portable | Out-Null
+          Copy-Item service/win/TicTackSetup-*.exe dist-win/
+          Copy-Item service/win/TicTackSv.exe, service/win/e_sqlite3.dll, service/win/config_win.yaml.example, LICENSE stage-portable/
+          Compress-Archive -Path stage-portable/* -DestinationPath "dist-win/TicTack-$version-win-x64-portable.zip" -Force
       - name: Upload Windows TicTack release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-win-tictack
-          path: |
-            service/win/TicTackSetup-*.exe
-            service/win/TicTackSv.exe
+          name: release-tictack-win
+          path: dist-win/
 
-  release-corpus:
-    # Tag push (v*) after green gates: Windows NativeAOT Corpus.exe (VSS via [GeneratedComInterface]).
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [test, corpus, static, native-windows, perf-gate]
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: 10.0.x
-      - name: Publish NativeAOT
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          $tag = $env:REF_NAME.TrimStart('v')
-          $asmVer = ($tag -split '-')[0]
-          dotnet publish corpus/Corpus.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o corpus/win
-          Remove-Item corpus/win/*.dll, corpus/win/*.runtimeconfig.json, corpus/win/*.deps.json, corpus/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
-      - name: Upload Windows Corpus release assets
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-win-corpus
-          path: |
-            corpus/win/Corpus.exe
-
-  release-linux:
-    # Tag push (v*) after green gates: Linux x64 NativeAOT (.tar.gz + .deb) + detached .dbg symbols.
+  release-tictack-linux:
+    # Tag push (v*) after green gates: Linux portable .tar.gz + .deb + .rpm + Arch .pkg.tar.zst + .dbg.
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     needs: [test, corpus, static, native-windows, perf-gate]
     runs-on: ubuntu-latest
@@ -322,9 +296,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
-      - name: Install NativeAOT linker dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
-      - name: Publish Linux x64 NativeAOT and package (.tar.gz + .deb)
+      - name: Install NativeAOT and packaging dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev rpm zstd
+      - name: Publish Linux x64 NativeAOT and build packages
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           ASM_VER="${TAG%%-*}"
@@ -335,17 +309,20 @@ jobs:
           mkdir -p dist-linux stage-tar
           cp publish/linux/TicTackSv stage-tar/
           [ -f publish/linux/libe_sqlite3.so ] && cp publish/linux/libe_sqlite3.so stage-tar/
-          [ -f publish/linux/TicTackSv.dbg ] && cp publish/linux/TicTackSv.dbg dist-linux/TicTackSv-linux-x64.dbg
-          cp service/linux/tictack.service service/linux/config_linux.yaml.example service/linux/build-service.sh stage-tar/
-          tar -czf "dist-linux/TicTackSv-${TAG}-linux-x64.tar.gz" -C stage-tar .
+          [ -f publish/linux/TicTackSv.dbg ] && cp publish/linux/TicTackSv.dbg "dist-linux/TicTackSv-${TAG}-linux-x64.dbg"
+          cp service/linux/tictack.service service/linux/config_linux.yaml.example service/linux/build-service.sh LICENSE stage-tar/
+          tar -czf "dist-linux/TicTack-${TAG}-linux-x64-portable.tar.gz" -C stage-tar .
 
+          sed -e 's|{{TARGET_DIR}}|/opt/tictack|g' -e 's|{{SERVICE_USER}}|tictack|g' \
+              -e 's|{{SERVICE_GROUP}}|tictack|g' -e 's|{{AOT_HARDENING}}|MemoryDenyWriteExecute=yes|g' \
+              service/linux/tictack.service > stage-tictack.service
+
+          # Debian / Ubuntu (.deb)
           mkdir -p deb-pkg/DEBIAN deb-pkg/opt/tictack deb-pkg/etc/systemd/system
           cp publish/linux/TicTackSv deb-pkg/opt/tictack/
           [ -f publish/linux/libe_sqlite3.so ] && cp publish/linux/libe_sqlite3.so deb-pkg/opt/tictack/
           cp service/linux/config_linux.yaml.example deb-pkg/opt/tictack/
-          sed -e 's|{{TARGET_DIR}}|/opt/tictack|g' -e 's|{{SERVICE_USER}}|tictack|g' \
-              -e 's|{{SERVICE_GROUP}}|tictack|g' -e 's|{{AOT_HARDENING}}|MemoryDenyWriteExecute=yes|g' \
-              service/linux/tictack.service > deb-pkg/etc/systemd/system/tictack.service
+          cp stage-tictack.service deb-pkg/etc/systemd/system/tictack.service
           chmod 755 deb-pkg/opt/tictack/TicTackSv
           cat > deb-pkg/DEBIAN/control <<EOF
           Package: tictack
@@ -357,15 +334,63 @@ jobs:
           Description: One-way real-time file sync and job scheduler
           EOF
           dpkg-deb --build deb-pkg "dist-linux/tictack_${TAG}_amd64.deb"
+
+          # Fedora / RHEL / openSUSE (.rpm)
+          mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > rpmbuild/SPECS/tictack.spec <<EOF
+          %define _build_id_links none
+          Name: tictack
+          Version: ${ASM_VER}
+          Release: 1
+          Summary: One-way real-time file sync and job scheduler
+          License: MIT
+          AutoReqProv: no
+          %description
+          One-way real-time file sync and job scheduler (NativeAOT).
+          %install
+          mkdir -p %{buildroot}/opt/tictack %{buildroot}/etc/systemd/system
+          install -m 755 ${PWD}/publish/linux/TicTackSv %{buildroot}/opt/tictack/TicTackSv
+          if [ -f ${PWD}/publish/linux/libe_sqlite3.so ]; then
+            install -m 755 ${PWD}/publish/linux/libe_sqlite3.so %{buildroot}/opt/tictack/libe_sqlite3.so
+          fi
+          install -m 644 ${PWD}/service/linux/config_linux.yaml.example %{buildroot}/opt/tictack/config_linux.yaml.example
+          install -m 644 ${PWD}/stage-tictack.service %{buildroot}/etc/systemd/system/tictack.service
+          %files
+          /opt/tictack
+          /etc/systemd/system/tictack.service
+          EOF
+          rpmbuild -bb --define "_topdir ${PWD}/rpmbuild" --target x86_64 rpmbuild/SPECS/tictack.spec
+          cp rpmbuild/RPMS/x86_64/tictack-*.rpm "dist-linux/tictack-${TAG}-1.x86_64.rpm"
+
+          # Arch Linux (.pkg.tar.zst)
+          mkdir -p arch-pkg/opt/tictack arch-pkg/etc/systemd/system
+          cp publish/linux/TicTackSv arch-pkg/opt/tictack/
+          [ -f publish/linux/libe_sqlite3.so ] && cp publish/linux/libe_sqlite3.so arch-pkg/opt/tictack/
+          cp service/linux/config_linux.yaml.example arch-pkg/opt/tictack/
+          cp stage-tictack.service arch-pkg/etc/systemd/system/tictack.service
+          chmod 755 arch-pkg/opt/tictack/TicTackSv
+          PKG_SIZE="$(du -sb arch-pkg | awk '{print $1}')"
+          cat > arch-pkg/.PKGINFO <<EOF
+          pkgname = tictack
+          pkgver = ${TAG}-1
+          pkgdesc = One-way real-time file sync and job scheduler (NativeAOT)
+          url = https://proxylat.github.io/tictack/
+          builddate = $(date +%s)
+          packager = TicTack Maintainers
+          size = ${PKG_SIZE}
+          arch = x86_64
+          license = MIT
+          EOF
+          tar --zstd -cf "dist-linux/tictack-${TAG}-1-x86_64.pkg.tar.zst" -C arch-pkg .PKGINFO opt etc
       - name: Upload Linux release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-linux
+          name: release-tictack-linux
           path: dist-linux/
 
-  release-finalize:
+  release-tictack-finalize:
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [release, release-corpus, release-linux]
+    needs: [release-tictack-win, release-tictack-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -373,10 +398,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download all release artifacts
+      - name: Download TicTack release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: release-*
+          pattern: release-tictack-*
           path: dist
           merge-multiple: true
       - name: Sign Windows binaries via SignPath.io (when configured)
@@ -389,7 +414,7 @@ jobs:
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          github-artifact-id: release-win-tictack
+          github-artifact-id: release-tictack-win
           wait-for-completion: true
           output-artifact-directory: dist
       - name: Generate SHA256SUMS.txt
@@ -402,6 +427,7 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*
+          generate_release_notes: true
       - name: Publish to WinGet (when WINGET_TOKEN configured)
         if: ${{ env.WINGET_TOKEN != '' }}
         env:
@@ -411,6 +437,74 @@ jobs:
           identifier: Proxylat.TicTack
           installers-regex: 'TicTackSetup-.*\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
+
+  release-corpus-win:
+    # Tag push (corpus-v*) after green gates: independent Windows NativeAOT portable zip for Corpus.
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/corpus-v') }}
+    needs: [test, corpus, static, native-windows, perf-gate]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish NativeAOT and package portable zip
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = $env:REF_NAME -replace '^corpus-v', ''
+          $asmVer = ($tag -split '-')[0]
+          dotnet publish corpus/Corpus.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o corpus/win
+          Remove-Item corpus/win/*.dll, corpus/win/*.runtimeconfig.json, corpus/win/*.deps.json, corpus/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path dist-corpus, stage-corpus | Out-Null
+          Copy-Item corpus/win/Corpus.exe, corpus/win/e_sqlite3.dll, corpus/win/config_corpus.yaml.example, LICENSE stage-corpus/
+          Compress-Archive -Path stage-corpus/* -DestinationPath "dist-corpus/Corpus-$tag-win-x64-portable.zip" -Force
+      - name: Upload Windows Corpus release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-corpus-win
+          path: dist-corpus/
+
+  release-corpus-finalize:
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/corpus-v') }}
+    needs: [release-corpus-win]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download Corpus release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-corpus-win
+          path: dist
+      - name: Sign Windows binaries via SignPath.io (when configured)
+        if: ${{ env.SIGNPATH_TOKEN != '' }}
+        env:
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: release-corpus-win
+          wait-for-completion: true
+          output-artifact-directory: dist
+      - name: Generate SHA256SUMS.txt
+        run: (cd dist && sha256sum * > SHA256SUMS.txt)
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: 'dist/*'
+      - name: Attach to GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: dist/*
+          generate_release_notes: true
 
   secrets-and-deps:
     runs-on: ubuntu-latest
