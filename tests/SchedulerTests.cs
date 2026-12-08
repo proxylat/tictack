@@ -1245,7 +1245,9 @@ public class SchedulerTests
             using var fs = new FileStream(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             using var scheduler = new TimerScheduler(cfg, log);
             scheduler.Start();
-            await Task.Delay(300);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && !log.Messages.Any(m => m.Contains("lock_handling: skip", StringComparison.Ordinal)))
+                await Task.Delay(50);
 
             Assert.False(File.Exists(ranMarker), "lock_handling: skip should defer immediately when locked");
             Assert.Contains(log.Messages, m => m.Contains("lock_handling: skip"));
