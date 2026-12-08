@@ -68,11 +68,14 @@ namespace TicTack
                 SendOsNotification(title, message, level);
         }
 
+        private static bool IsOsAlertSuppressed() =>
+            string.Equals(Environment.GetEnvironmentVariable("TICTACK_DISABLE_ALERTS"), "1", StringComparison.Ordinal);
+
         public static bool PromptYesNo(string title, string message, bool defaultOnTimeout = false)
         {
             if (_cmdPrompts && Environment.UserInteractive && !Console.IsInputRedirected)
                 return PromptConsole(title, message, defaultOnTimeout);
-            if (_osPrompts)
+            if (_osPrompts && !IsOsAlertSuppressed())
                 return PromptOsDialog(title, message, defaultOnTimeout);
             return defaultOnTimeout;
         }
@@ -105,6 +108,7 @@ namespace TicTack
 
         private static void SendOsNotification(string title, string message, string level)
         {
+            if (IsOsAlertSuppressed()) return;
             try
             {
                 if (OperatingSystem.IsWindows())

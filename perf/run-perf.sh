@@ -4,6 +4,7 @@
 # OS resource counters, Category=Perf tests, and static/quality metrics,
 # then runs perf/summarize.py + perf/delta.py.
 set -uo pipefail
+export TICTACK_DISABLE_ALERTS=1
 
 MODE="ci"
 OUT_DIR=""

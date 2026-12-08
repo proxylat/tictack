@@ -22,6 +22,7 @@ $bareDir = Join-Path $OutDir 'bare'
 New-Item -ItemType Directory -Force -Path $OutDir, $bareDir | Out-Null
 if (-not $Baseline) { $Baseline = Join-Path $repoRoot 'perf\baselines\windows.json' }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:TICTACK_DISABLE_ALERTS = '1'
 $workRoot = Join-Path $OutDir 'scratch'
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
 

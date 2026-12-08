@@ -5,6 +5,7 @@
 #   3. Static + structural quality gates (semgrep, ast-grep, ripwire --quality-delta)
 #   4. Public perf harness + aligned summary + baseline delta gate
 set -euo pipefail
+export TICTACK_DISABLE_ALERTS=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"

@@ -1,4 +1,13 @@
+using System.Runtime.CompilerServices;
+
 namespace TicTack;
+
+internal static class TestAlertGuard
+{
+    [ModuleInitializer]
+    internal static void SuppressOsAlerts() =>
+        Environment.SetEnvironmentVariable("TICTACK_DISABLE_ALERTS", "1");
+}
 
 public class AlertTests : IDisposable
 {

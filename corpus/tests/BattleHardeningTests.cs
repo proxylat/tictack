@@ -2,11 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TicTack;
 using Xunit;
 
 namespace Corpus.Tests
 {
+    internal static class CorpusTestAlertGuard
+    {
+        [ModuleInitializer]
+        internal static void SuppressOsAlerts() =>
+            Environment.SetEnvironmentVariable("TICTACK_DISABLE_ALERTS", "1");
+    }
     // Phase 4 Tier A battle-hardening tests: verify crash-safety, delta+GC+optimize
     // base preservation, Export/Restore bitrot detection, GcScheduler locking,
     // Differential & VerifyBlocks modes, $ATTRIBUTE_LIST fail-closed guard,

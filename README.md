@@ -15,7 +15,8 @@ Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Perf
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512bd4.svg)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Windows%20%7C%20Linux-5c2d91.svg)](https://github.com/proxylat/tictack/releases)
-[![Releases](https://img.shields.io/github/v/release/proxylat/tictack?label=Releases&color=brightgreen)](https://github.com/proxylat/tictack/releases)
+[![TicTack Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=v*&label=TicTack&color=brightgreen)](https://github.com/proxylat/tictack/releases)
+[![Corpus Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=corpus-v*&label=Corpus&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-informational.svg)](https://proxylat.github.io/tictack/)
 [![Docs](https://img.shields.io/badge/docs-proxylat.github.io%2Ftictack-blue.svg)](https://proxylat.github.io/tictack/)
 
