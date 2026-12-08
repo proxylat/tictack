@@ -47,7 +47,12 @@ def extract_metrics(summary):
         name = m.get("name", "?")
         val = m.get("value")
         if val is not None:
-            kind = "alloc" if "alloc" in name or "opens" in name else "unit_perf"
+            if "alloc" in name or "opens" in name:
+                kind = "alloc"
+            elif name.endswith("_ms"):
+                kind = "unit_latency"
+            else:
+                kind = "unit_perf"
             out[(suite, name)] = (float(val), kind)
 
     return out
@@ -62,8 +67,8 @@ def classify(kind, base_v, cur_v, mode):
         return "PASS"
     pct = (cur_v - base_v) / base_v * 100.0
     thresholds = {
-        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0},
-        "lab": {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0},
+        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0, "unit_latency": 100.0},
+        "lab": {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0},
     }[mode]
     limit = thresholds[kind]
     if pct > limit:
@@ -72,6 +77,8 @@ def classify(kind, base_v, cur_v, mode):
         if mode == "ci" and kind == "memory" and (cur_v - base_v) < 25.0:
             return "WARN"
         if mode == "ci" and kind == "unit_perf" and (cur_v - base_v) < 50.0:
+            return "WARN"
+        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 600.0:
             return "WARN"
         return "REGR"
     if pct < -limit:

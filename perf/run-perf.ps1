@@ -46,15 +46,42 @@ function Pick-Tool([string]$name) {
     if (Get-Command dnx -ErrorAction SilentlyContinue) { return "dnx $name" }
     return ''
 }
-function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '') {
+function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '', [int]$timeoutSec = 15) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    $outTmp = $null
+    $errTmp = $null
     try {
-        $exe = $cmdParts[0]; $rest = if ($cmdParts.Count -gt 1) { $cmdParts[1..($cmdParts.Count-1)] } else { @() }
-        if ($outFile) { & $exe @rest > $outFile 2>&1 }
-        else { & $exe @rest *> $null }
+        $exe = $cmdParts[0]
+        $rest = if ($cmdParts.Count -gt 1) { $cmdParts[1..($cmdParts.Count-1)] } else { @() }
+        $spArgs = @{ FilePath = $exe; PassThru = $true; NoNewWindow = $true }
+        if ($rest.Count -gt 0) { $spArgs.ArgumentList = $rest }
+        if ($outFile) {
+            $errTmp = "$outFile.err"
+            $spArgs.RedirectStandardOutput = $outFile
+            $spArgs.RedirectStandardError = $errTmp
+        } else {
+            $id = [guid]::NewGuid().ToString('N')
+            $outTmp = Join-Path $workRoot "safe-$id.out"
+            $errTmp = Join-Path $workRoot "safe-$id.err"
+            $spArgs.RedirectStandardOutput = $outTmp
+            $spArgs.RedirectStandardError = $errTmp
+        }
+        $proc = Start-Process @spArgs
+        if ($proc -and -not $proc.WaitForExit($timeoutSec * 1000)) {
+            try { $proc.Kill() } catch { }
+        }
+        if ($outFile -and $errTmp -and (Test-Path $errTmp)) {
+            if ((Get-Item $errTmp).Length -gt 0) {
+                Get-Content -Raw $errTmp | Add-Content -LiteralPath $outFile -ErrorAction SilentlyContinue
+            }
+        }
     } catch { }
-    finally { $ErrorActionPreference = $prev }
+    finally {
+        if ($outTmp) { Remove-Item -LiteralPath $outTmp -Force -ErrorAction SilentlyContinue }
+        if ($errTmp) { Remove-Item -LiteralPath $errTmp -Force -ErrorAction SilentlyContinue }
+        $ErrorActionPreference = $prev
+    }
 }
 $T_COUNTERS = Pick-Tool 'dotnet-counters'
 $T_GCSTATS  = Pick-Tool 'dotnet-gcstats'
@@ -116,7 +143,7 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
         $gProc = Start-Process -FilePath $gParts[0] -ArgumentList $gParts[1..($gParts.Count-1)] -PassThru -NoNewWindow -RedirectStandardOutput $gcstatsFile -ErrorAction SilentlyContinue
     }
     if ($depth -eq 'full' -and $T_GCDUMP) {
-        $gdParts = @($T_GCDUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-o', (Join-Path $bareDir "$wid-base.gcdump"))
+        $gdParts = @($T_GCDUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-t', '15', '-o', (Join-Path $bareDir "$wid-base.gcdump"))
         Invoke-Safe $gdParts
     }
 
