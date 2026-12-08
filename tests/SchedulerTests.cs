@@ -844,8 +844,6 @@ public class SchedulerTests
                 await Task.Delay(50);
 
             Assert.True(File.Exists(outList), "Watch job should have written captured manifest");
-            // Give finally block a moment to clean up the temp manifest files
-            await Task.Delay(100);
             var text = TryReadAllText(outList);
             Assert.Contains("keep.txt", text);
             Assert.DoesNotContain("skip.tmp", text);
@@ -855,6 +853,9 @@ public class SchedulerTests
                 .FirstOrDefault(l => l.StartsWith("ABS:", StringComparison.Ordinal));
             Assert.NotNull(absLine);
             var manifestPath = absLine!.Substring(4).Trim();
+            var cleanupDeadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < cleanupDeadline && File.Exists(manifestPath))
+                await Task.Delay(50);
             Assert.False(File.Exists(manifestPath), "Temp manifest file should be deleted after job exit");
         }
         finally { try { Directory.Delete(root, true); } catch { } }
