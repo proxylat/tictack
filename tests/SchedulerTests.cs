@@ -1134,7 +1134,9 @@ public class SchedulerTests
 
             using var scheduler = new TimerScheduler(cfg, log);
             scheduler.Start();
-            await Task.Delay(300);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && !log.Messages.Any(m => m.Contains("min_free_gb", StringComparison.Ordinal)))
+                await Task.Delay(50);
 
             Assert.False(File.Exists(ranMarker), "min_free_gb should have blocked launch");
             Assert.Contains(log.Messages, m => m.Contains("min_free_gb"));

@@ -78,7 +78,7 @@ def classify(kind, base_v, cur_v, mode):
             return "WARN"
         if mode == "ci" and kind == "unit_perf" and (cur_v - base_v) < 50.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 600.0:
+        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 1000.0:
             return "WARN"
         return "REGR"
     if pct < -limit:

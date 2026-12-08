@@ -26,7 +26,7 @@ Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Perf
 
 ## Why TicTack
 
-The repository ships two dependency-light binaries — `TicTackSv.exe` and `Corpus.exe`:
+The repository ships two dependency-light binaries — `TicTackSv` and `Corpus`:
 1. **File synchronization (`TicTackSv`):** Runs as a Windows service, a `systemd` unit, or directly from the CLI. It watches your user folders and mirrors changes to a backup drive with version history and deletion archiving.
 2. **Low-latency remote sync (`TicTackSv` `remote_sync:`):** Pulls live changes from remote machines or VMs over encrypted `TTRM` v1 TCP (TLS 1.2/1.3 + mutual PSK) with an OS-sandboxed `--remote-agent` and push change stream.
 3. **Third-party automations (`TicTackSv` `jobs:` & `external_drives:`):** Puts your whole backup stack on autopilot — one engine schedules, sandboxes, and monitors tools like `Corpus.exe`, `restic`, and `rclone`, so local mirroring, disk imaging, and offsite cloud backups run themselves.

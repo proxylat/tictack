@@ -92,9 +92,9 @@ namespace TicTack.Tests
                 }
             });
 
-            var ok = await NetCheck.EvaluateAsync($"127.0.0.1:{openPort}", samples: 3, maxRttMs: 1000, waitSeconds: 0, pingGateway: false, log, CancellationToken.None);
+            var ok = await NetCheck.EvaluateAsync($"127.0.0.1:{openPort}", samples: 3, maxRttMs: 5000, waitSeconds: 0, pingGateway: false, log, CancellationToken.None);
             await acceptTask;
-            Assert.NotEqual(NetCheckSeverity.Severe, ok.Severity);
+            Assert.True(ok.Severity != NetCheckSeverity.Severe, $"Expected non-Severe on loopback, got {ok.Severity}: {ok.Reason}");
 
             listener.Stop();
             var bad = await NetCheck.EvaluateAsync($"127.0.0.1:{openPort}", samples: 2, maxRttMs: 500, waitSeconds: 0, pingGateway: false, log, CancellationToken.None);

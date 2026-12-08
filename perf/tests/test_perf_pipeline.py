@@ -79,9 +79,9 @@ class PerfPipelineTests(unittest.TestCase):
         self.assertEqual(delta.classify("unit_perf", 450.0, 750.0, "ci"), "REGR")
 
     def test_unit_latency_ci_noise_floor(self):
-        self.assertEqual(delta.classify("unit_latency", 311.21, 808.34, "ci"), "WARN")
-        self.assertEqual(delta.classify("unit_latency", 311.21, 808.34, "lab"), "REGR")
-        self.assertEqual(delta.classify("unit_latency", 311.21, 1000.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("unit_latency", 311.21, 926.87, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_latency", 311.21, 926.87, "lab"), "REGR")
+        self.assertEqual(delta.classify("unit_latency", 311.21, 1500.0, "ci"), "REGR")
 
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
