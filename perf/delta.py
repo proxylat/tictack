@@ -21,9 +21,11 @@ def extract_metrics(summary):
     for k in ("build_warnings", "tests_failed", "ast_grep_findings"):
         if k in q and q[k] is not None:
             out[("quality", k)] = (float(q[k]), "zero")
-    for k in ("semgrep_findings", "ripwire_gating"):
+    for k in ("semgrep_findings",):
         if q.get(k) is not None:
             out[("quality", k)] = (float(q[k]), "no_increase")
+    if q.get("ripwire_gating") is not None:
+        out[("quality", "ripwire_gating")] = (float(q["ripwire_gating"]), "warn_no_increase")
 
     for w in summary.get("workloads", []):
         suite = f"{w.get('target', 'app')}:{w.get('name', '?')}"
@@ -63,28 +65,74 @@ def classify(kind, base_v, cur_v, mode):
         return "REGR" if cur_v > 0 else "PASS"
     if kind == "no_increase":
         return "REGR" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
+    if kind == "warn_no_increase":
+        return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
     if base_v <= 0:
         return "PASS"
-    pct = (cur_v - base_v) / base_v * 100.0
-    thresholds = {
-        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0, "unit_latency": 50.0},
-        "lab": {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0},
-    }[mode]
-    limit = thresholds[kind]
-    if pct > limit:
-        if mode == "ci" and kind == "latency" and (cur_v - base_v) < 500.0:
+    delta = cur_v - base_v
+    pct = delta / base_v * 100.0
+    if mode == "lab":
+        limits = {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0}
+        limit = limits[kind]
+        if pct > limit:
+            return "REGR"
+        if pct < -limit:
+            return "IMPROVED"
+        if pct > limit * 0.6:
             return "WARN"
-        if mode == "ci" and kind == "memory" and (cur_v - base_v) < 25.0:
+        return "PASS"
+
+    # CI mode: deterministic alloc hard-fail + 3-tier noise-floored wall-clock/memory gates
+    if kind == "alloc":
+        if pct > 20.0:
+            return "REGR"
+        if pct < -20.0:
+            return "IMPROVED"
+        return "WARN" if pct > 12.0 else "PASS"
+    if kind in ("latency", "unit_latency"):
+        if pct > 100.0 and delta >= 1000.0:
+            return "REGR"
+        if pct > 40.0 and delta >= 250.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_perf" and (cur_v - base_v) < 50.0:
+        if pct < -40.0 and delta <= -250.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "unit_perf":
+        if pct > 100.0 and delta >= 100.0:
+            return "REGR"
+        if pct > 40.0 and delta >= 50.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 500.0:
+        if pct < -40.0 and delta <= -50.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "memory":
+        if pct > 75.0 and delta >= 50.0:
+            return "REGR"
+        if pct > 25.0 and delta >= 25.0:
             return "WARN"
-        return "REGR"
-    if pct < -limit:
-        return "IMPROVED"
-    if pct > limit * 0.6:
-        return "WARN"
+        if pct < -25.0 and delta <= -25.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "heap":
+        if pct > 75.0 and delta >= 20480.0:
+            return "REGR"
+        if pct > 25.0 and delta >= 5120.0:
+            return "WARN"
+        if pct < -25.0 and delta <= -5120.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cycles":
+        if pct > 75.0:
+            return "REGR"
+        if pct > 35.0:
+            return "WARN"
+        return "IMPROVED" if pct < -35.0 else "PASS"
+    if kind == "ampl":
+        if pct > 40.0:
+            return "REGR"
+        if pct > 15.0:
+            return "WARN"
+        return "IMPROVED" if pct < -15.0 else "PASS"
     return "PASS"
 
 

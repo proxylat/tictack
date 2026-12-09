@@ -69,7 +69,10 @@ if ! "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -v q --nologo >"
     TICTACK_DIR="$OUT_DIR/bin-tt"
     "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -p:BaseIntermediateOutputPath="$OUT_DIR/obj-tt/" -p:GenerateAssemblyInfo=false -p:GenerateTargetFrameworkAttribute=false -o "$TICTACK_DIR" -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1 || true
 fi
-"$DOTNET" build "$REPO_ROOT/corpus/Corpus.csproj" -c Release -v q --nologo >"$BARE_DIR/build-corpus.log" 2>&1 || true
+if ! "$DOTNET" build "$REPO_ROOT/corpus/Corpus.csproj" -c Release -v q --nologo >"$BARE_DIR/build-corpus.log" 2>&1; then
+    echo "ERROR: Corpus.csproj build failed (see $BARE_DIR/build-corpus.log)" >&2
+    exit 1
+fi
 WARN_COUNT=$(cat "$BARE_DIR/build-tictack.log" "$BARE_DIR/build-corpus.log" 2>/dev/null | grep -cE ': warning [A-Z]{2,}[0-9]+' || true)
 WARN_COUNT=${WARN_COUNT:-0}
 
@@ -77,6 +80,10 @@ TICTACK_DLL="$TICTACK_DIR/TicTackSv.dll"
 CORPUS_DLL="$REPO_ROOT/corpus/bin/Release/net10.0-windows/Corpus.dll"
 if [ ! -f "$TICTACK_DLL" ]; then
     echo "ERROR: TicTackSv.dll not built (see $BARE_DIR/build-tictack.log)" >&2
+    exit 1
+fi
+if [ ! -f "$CORPUS_DLL" ]; then
+    echo "ERROR: Corpus.dll not built (see $BARE_DIR/build-corpus.log)" >&2
     exit 1
 fi
 

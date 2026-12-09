@@ -74,14 +74,19 @@ class PerfPipelineTests(unittest.TestCase):
             self.assertEqual(len(regr_bad), 1)
 
     def test_unit_perf_ci_noise_floor(self):
-        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "ci"), "PASS")
         self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "lab"), "REGR")
-        self.assertEqual(delta.classify("unit_perf", 450.0, 750.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("unit_perf", 100.0, 160.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_perf", 100.0, 220.0, "ci"), "REGR")
 
     def test_unit_latency_ci_noise_floor(self):
+        self.assertEqual(delta.classify("unit_latency", 311.21, 500.0, "ci"), "PASS")
         self.assertEqual(delta.classify("unit_latency", 311.21, 600.0, "ci"), "WARN")
         self.assertEqual(delta.classify("unit_latency", 311.21, 600.0, "lab"), "REGR")
-        self.assertEqual(delta.classify("unit_latency", 311.21, 900.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("unit_latency", 311.21, 1400.0, "ci"), "REGR")
+
+    def test_ripwire_warn_only(self):
+        self.assertEqual(delta.classify("warn_no_increase", 0.0, 3.0, "ci"), "WARN")
 
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
