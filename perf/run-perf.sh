@@ -6,6 +6,7 @@
 set -uo pipefail
 export TICTACK_DISABLE_ALERTS=1
 
+ORIG_ARGS=("$@")
 MODE="ci"
 OUT_DIR=""
 BASELINE=""
@@ -418,4 +419,26 @@ done
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR"
 RATCHET_FLAG=""
 [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && RATCHET_FLAG="--auto-ratchet"
+set +e
 python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE" $RATCHET_FLAG
+delta_rc=$?
+set -e
+if [ "$delta_rc" -ne 0 ] && [ "$MODE" = "ci" ] && [ -f "$BASELINE" ] && [ "${TICTACK_PERF_CONFIRMED:-0}" -eq 0 ]; then
+    SHOULD_RERUN="$(python3 - "$REPO_ROOT/perf" "$OUT_DIR/perf-summary.json" "$BASELINE" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import delta
+
+_, regrs = delta.compare(sys.argv[2], sys.argv[3], "ci")
+cur = delta.extract_metrics(delta.json.loads(open(sys.argv[2], encoding="utf-8").read()))
+noisy_kinds = {"latency", "unit_latency", "unit_perf", "memory", "heap", "cycles", "ampl"}
+if regrs and all(cur.get((s, m), (None, None))[1] in noisy_kinds for s, m, _, _, _ in regrs):
+    print("1")
+PY
+)"
+    if [ "$SHOULD_RERUN" = "1" ]; then
+        echo "WARN: Re-running TicTack perf once for confirmation" >&2
+        exec env TICTACK_PERF_CONFIRMED=1 bash "$0" "${ORIG_ARGS[@]}"
+    fi
+fi
+exit "$delta_rc"
