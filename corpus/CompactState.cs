@@ -141,7 +141,7 @@ namespace Corpus
         public static CompactStateRecord? Read(string storeRoot, int generation)
         {
             ArgumentNullException.ThrowIfNull(storeRoot);
-            var path = Path.Combine(storeRoot, "manifests", $"{generation:D6}.compact.json");
+            var path = Path.Join(storeRoot, "manifests", $"{generation:D6}.compact.json");
             if (!File.Exists(path))
                 return null;
             CompactStateRecord? record;

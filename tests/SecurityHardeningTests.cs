@@ -18,6 +18,7 @@ namespace TicTack.Tests
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true); } catch { }
         }
 
@@ -160,18 +161,18 @@ namespace TicTack.Tests
             File.WriteAllText(outsideFile, "outside");
 
             var accessor = new FileAccessor();
-            using (var s = accessor.OpenReadWithinRoot(insideFile, root))
+            using (var s = FileAccessor.OpenReadWithinRoot(insideFile, root))
             {
                 Assert.True(s.CanRead);
             }
-            Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenReadWithinRoot(outsideFile, root));
+            Assert.Throws<UnauthorizedAccessException>(() => FileAccessor.OpenReadWithinRoot(outsideFile, root));
 
             var linkPath = Path.Combine(root, "escape.txt");
             try
             {
                 File.CreateSymbolicLink(linkPath, outsideFile);
                 Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenRead(linkPath));
-                Assert.Throws<UnauthorizedAccessException>(() => accessor.OpenReadWithinRoot(linkPath, root));
+                Assert.Throws<UnauthorizedAccessException>(() => FileAccessor.OpenReadWithinRoot(linkPath, root));
             }
             catch (IOException)
             {

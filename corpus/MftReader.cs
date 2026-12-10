@@ -265,7 +265,7 @@ namespace Corpus
                 if (norm.Length == 0)
                     continue;
                 var pathed = norm.Contains('\\', StringComparison.Ordinal);
-                var system = norm.StartsWith("$", StringComparison.Ordinal);
+                var system = norm.StartsWith('$');
                 foreach (var e in entries)
                 {
                     if (e.FileRef == RootFileRef)

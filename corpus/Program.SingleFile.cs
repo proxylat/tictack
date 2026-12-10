@@ -172,7 +172,7 @@ namespace Corpus
                 manifest = store.GetManifest(gen);
             var db = Path.Combine(CorpusConfig.StateRoot(cfg), "corpus-chunks.db");
             var summary = DeepVerifyJob.Run(cfg.StorePath, db, manifest, cfg.DeepVerifyPercent, log,
-                CancellationToken.None, new ZstdDeltaCodec(cfg.Compression.Level));
+                new ZstdDeltaCodec(cfg.Compression.Level), CancellationToken.None);
             log.Info("deep-verify: " + summary.Checked + "/" + summary.TotalChunks + " checked, " + summary.Failed + " failed");
             return summary.Ok ? 0 : 1;
         }

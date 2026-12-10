@@ -18,6 +18,7 @@ public class ValidatorTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_srcDir, true); } catch { }
         try { Directory.Delete(_dstDir, true); } catch { }
     }

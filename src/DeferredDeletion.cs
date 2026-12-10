@@ -81,7 +81,7 @@ namespace TicTack
         {
             lock (_lock)
             {
-                if (_disposed) throw new ObjectDisposedException(nameof(DeferredDeletion));
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 var incoming = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var f in files)
                 {
@@ -541,7 +541,7 @@ namespace TicTack
         {
             lock (_lock)
             {
-                if (_disposed) throw new ObjectDisposedException(nameof(DeferredDeletion));
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 var had = _hasPending || File.Exists(_dbPath);
                 CloseConn();
                 try { SqliteConnection.ClearAllPools(); } catch { }
@@ -840,7 +840,7 @@ namespace TicTack
             public string? SourceRoot;
         }
 
-        internal class DeferredState
+        internal sealed class DeferredState
         {
             public DateTime BlockedAt { get; set; }
             public DateTime LastWarningAt { get; set; }
@@ -859,9 +859,9 @@ namespace TicTack
 
     public sealed class BatchSummary
     {
-        public DateTime BlockedAt;
-        public DateTime LastWarningAt;
-        public int Files;
+        public DateTime BlockedAt { get; set; }
+        public DateTime LastWarningAt { get; set; }
+        public int Files { get; set; }
     }
 
     public enum DeferredActionType

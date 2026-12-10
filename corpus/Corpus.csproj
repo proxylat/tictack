@@ -5,7 +5,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Corpus</AssemblyName>
     <RootNamespace>Corpus</RootNamespace>
     <Version>2.4.0</Version>

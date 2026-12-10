@@ -17,6 +17,7 @@ public class FsWatchMonitorTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         _monitor.Dispose();
         try { Directory.Delete(_dir, true); } catch { }
     }

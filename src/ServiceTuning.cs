@@ -155,17 +155,20 @@ namespace TicTack
             catch (Exception ex) { log.Warn(name + " apply failed: " + ex.Message); }
         }
 
+        private static readonly string[] DefaultRequiredPrivileges = new[]
+        {
+            "SeChangeNotifyPrivilege", "SeBackupPrivilege",
+            "SeRestorePrivilege", "SeManageVolumePrivilege",
+        };
+
         private static void ApplyRequiredPrivileges(TicTackConfig cfg, ILogger log, string serviceName)
         {
             // Explicit opt-out: empty list = leave the full token alone.
             if (cfg.RequiredPrivileges != null && cfg.RequiredPrivileges.Length == 0) return;
             // Default (key absent): least-privilege 4. Custom list: verbatim.
             var isDefault = cfg.RequiredPrivileges == null;
-            var privs = (cfg.RequiredPrivileges ?? new[]
-            {
-                "SeChangeNotifyPrivilege", "SeBackupPrivilege",
-                "SeRestorePrivilege", "SeManageVolumePrivilege",
-            }).Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
+            var privs = (cfg.RequiredPrivileges ?? DefaultRequiredPrivileges)
+                .Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
             if (privs.Length == 0) { log.Warn("RequiredPrivileges skipped: list has no usable entries"); return; }
             try
             {

@@ -6,10 +6,10 @@ using Xunit;
 namespace Corpus.Tests
 {
     [CollectionDefinition("ChunkIdOverride", DisableParallelization = true)]
-    public class ChunkIdOverrideCollection { }
+    public sealed class ChunkIdOverrideGroup { }
 
     [Collection("ChunkIdOverride")]
-    public class SecurityHardeningCorpusTests : IDisposable
+    public sealed class SecurityHardeningCorpusTests : IDisposable
     {
         private readonly string _tempDir;
 
@@ -21,6 +21,7 @@ namespace Corpus.Tests
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             try
             {
                 if (Directory.Exists(_tempDir))

@@ -156,7 +156,7 @@ namespace TicTack
             {
                 if (OperatingSystem.IsWindows())
                 {
-                    SetThreadExecutionState(EsContinuous | EsSystemRequired);
+                    _ = SetThreadExecutionState(EsContinuous | EsSystemRequired);
                     h._windowsHeld = true;
                 }
                 else
@@ -212,7 +212,7 @@ namespace TicTack
             _disposed = true;
             if (_windowsHeld)
             {
-                try { SetThreadExecutionState(EsContinuous); } catch { }
+                try { _ = SetThreadExecutionState(EsContinuous); } catch { }
                 _windowsHeld = false;
             }
             if (_companion != null)

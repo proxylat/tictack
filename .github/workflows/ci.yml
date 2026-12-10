@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Restore
@@ -38,13 +38,9 @@ jobs:
       - name: Run tests
         shell: bash
         run: |
-          # Windows-gated tests early-return on Linux and would report false
-          # passes; exclude them on ubuntu so they report skipped instead.
+          # Windows-gated tests run in the dedicated native-windows job;
           # Perf tests run in the dedicated perf-gate job.
-          FILTER="--filter Category!=Perf"
-          if [ "$RUNNER_OS" = "Linux" ]; then FILTER="--filter Category!=Windows&Category!=Perf"; fi
-          # shellcheck disable=SC2086
-          dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore $FILTER --settings tests/coverlet.runsettings --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
+          dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore --filter "Category!=Windows&Category!=Perf" --settings tests/coverlet.runsettings --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
       - name: Analyze hang dumps
         if: failure() && matrix.os == 'ubuntu-latest'
         run: |
@@ -87,7 +83,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Restore
@@ -123,12 +119,12 @@ jobs:
           path: corpus/tests/TestResults/
           if-no-files-found: ignore
 
-  static:
+  static-dotnet:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: NuGet transitive CVE audit
@@ -142,18 +138,31 @@ jobs:
               exit 1
             fi
           done
+      - name: Verify formatting (dotnet format)
+        run: |
+          for proj in src/TicTack.csproj corpus/Corpus.csproj tests/TicTack.Tests.csproj corpus/tests/Corpus.Tests.csproj fuzz/TicTack.Fuzz.csproj; do
+            dotnet format "$proj" --verify-no-changes --no-restore
+          done
       - name: Perf harness unit tests
         run: python3 -m unittest discover -s perf/tests -v
+
+  static-semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache semgrep
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.local/pipx
+          key: ${{ runner.os }}-semgrep-1.188.0
       - name: semgrep r/csharp
         run: |
           # Pinned: a new rule release must not turn the gate red on its own.
-          pipx install 'semgrep==1.177.0'
+          command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
+          export PATH="$HOME/.local/bin:$PATH"
           # r/csharp structured-logging (INFO) targets MEL; csharp-sqli flags const/parameterized CommandText.
-          semgrep --config r/csharp --metrics off --severity ERROR --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli --error --json -o semgrep.json src corpus
-      - name: ast-grep banked rules
-        run: |
-          npm install -g @ast-grep/cli@0.45.0
-          ast-grep scan
+          semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli --error --json -o semgrep.json src corpus
       - name: Upload semgrep results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -161,6 +170,34 @@ jobs:
           name: static-results
           path: semgrep.json
           if-no-files-found: ignore
+
+  static-astgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache ast-grep
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-ast-grep-0.51.0
+      - name: ast-grep banked rules
+        run: |
+          npm install -g @ast-grep/cli@0.51.0
+          ast-grep scan
+
+  static-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Workflow lint (zizmor + pinact)
+        run: |
+          pipx install zizmor
+          go install github.com/suzuki-shunsuke/pinact/v3/cmd/pinact@latest
+          export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
+          zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+          pinact run --fix=false --no-api
 
   perf-gate:
     strategy:
@@ -171,7 +208,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Install .NET diagnostic tools once
@@ -208,7 +245,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Restore
@@ -263,7 +300,7 @@ jobs:
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
-          extra_args: --only-verified
+          extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
       - name: OSV-Scanner dependency audit
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
 

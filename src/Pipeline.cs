@@ -24,7 +24,7 @@ namespace TicTack
         private readonly IVersioningStrategy _versioning;
         private readonly IDeletionStrategy _deletion;
         private readonly ILogger _log;
-        private IFileFilter? _filter;
+        private CompositeFilter? _filter;
         private IDisposable? _queueCounter;
         private readonly IDisposable? _holdCounter;
 
@@ -356,66 +356,66 @@ namespace TicTack
 
         private void InitCompleter(IFileAction copyAction, IValidator validator, ILogger log)
         {
-        if (copyAction is CopyAction copy && validator is HashValidator) copy.ComputeSourceHash = true;
-        // Pipelined completion: the completer owns flush -> rename -> validate -> upsert on one thread; workers only copy.
-        _completer = _config.Sync != null
-            && string.Equals(_config.Sync.CompleteMode, "pipelined", StringComparison.OrdinalIgnoreCase)
-            && copyAction is CopyAction realCopy
-            ? new FileCompleter(realCopy, validator, log, 2 * Math.Max(1, _config.Sync.InitialSyncWorkers))
-            : null;
-        // Capture the queue itself, not `this`: a constructor that throws after this point would otherwise leak the whole.
-        var pendingEvents = _pendingEvents;
-        _queueCounter = TicTackEventSource.Log.RegisterQueueCounter(_config.Path, () => pendingEvents.Count);
+            if (copyAction is CopyAction copy && validator is HashValidator) copy.ComputeSourceHash = true;
+            // Pipelined completion: the completer owns flush -> rename -> validate -> upsert on one thread; workers only copy.
+            _completer = _config.Sync != null
+                && string.Equals(_config.Sync.CompleteMode, "pipelined", StringComparison.OrdinalIgnoreCase)
+                && copyAction is CopyAction realCopy
+                ? new FileCompleter(realCopy, validator, log, 2 * Math.Max(1, _config.Sync.InitialSyncWorkers))
+                : null;
+            // Capture the queue itself, not `this`: a constructor that throws after this point would otherwise leak the whole.
+            var pendingEvents = _pendingEvents;
+            _queueCounter = TicTackEventSource.Log.RegisterQueueCounter(_config.Path, () => pendingEvents.Count);
         }
 
         [MemberNotNull(nameof(_deleter), nameof(_parityScanner), nameof(_churn), nameof(_deletions))]
         private void InitSyncState(string[]? autoExcludePrefixes, string? deferredDir, string? deferredFilePrefix, ILogger log)
         {
-        var filters = new List<IFileFilter>();
-        if (_config.Filter != null && _config.Filter.Exclude != null && _config.Filter.Exclude.Count > 0)
-            filters.Add(new PatternFilter(_config.Filter.Exclude.ToArray()));
-        if (autoExcludePrefixes != null && autoExcludePrefixes.Length > 0)
-            filters.Add(new PathPrefixFilter(autoExcludePrefixes));
-        long? maxSize = _config.Filter != null ? Config.ParseFileSizeLimit(_config.Filter.MaxFileSizeMb) : null;
-        if (maxSize.HasValue && maxSize.Value > 0)
-            filters.Add(new SizeFilter(maxSize.Value));
-        _filter = filters.Count > 0 ? new CompositeFilter(filters) : null;
-        _deleter = new TrackedDeleter(_deletion, _stateDb, _log);
-        _parityScanner = new ParityScanner(_config, _filter, _directoryExists, _enumerateFiles, _enumerateDirectories, _deleter, _log);
-        // Anomaly brake: feeds on copies/deletes/renames, freezes all three funnels on trip.
-        var syncCfg = _config.Sync;
-        _churnArmed = false;
-        _churn = new ChurnMonitor(Path.Combine(_config.Destination, ".tictack-churn-hold"),
-            TimeSpan.FromMinutes(syncCfg != null && syncCfg.SpikeWindowMinutes > 0 ? syncCfg.SpikeWindowMinutes : 60),
-            (long)((syncCfg != null && syncCfg.SpikeBytesGb > 0 ? syncCfg.SpikeBytesGb : 100) * 1024L * 1024L * 1024L),
-            syncCfg != null && syncCfg.SpikeFiles > 0 ? syncCfg.SpikeFiles : 50000,
-            syncCfg != null && syncCfg.SpikeRenames > 0 ? syncCfg.SpikeRenames : 10000,
-            _log, null,
-            () => !_churnArmed || (_initialSync != null && !_initialSync.IsCompleted));
-        _deletions = new DeletionGuard(_config, _stateDb, _deleter, _deferred, log, () => ArmDeferredCheckTimer(), _churn);
+            var filters = new List<IFileFilter>();
+            if (_config.Filter != null && _config.Filter.Exclude != null && _config.Filter.Exclude.Count > 0)
+                filters.Add(new PatternFilter(_config.Filter.Exclude.ToArray()));
+            if (autoExcludePrefixes != null && autoExcludePrefixes.Length > 0)
+                filters.Add(new PathPrefixFilter(autoExcludePrefixes));
+            long? maxSize = _config.Filter != null ? Config.ParseFileSizeLimit(_config.Filter.MaxFileSizeMb) : null;
+            if (maxSize.HasValue && maxSize.Value > 0)
+                filters.Add(new SizeFilter(maxSize.Value));
+            _filter = filters.Count > 0 ? new CompositeFilter(filters) : null;
+            _deleter = new TrackedDeleter(_deletion, _stateDb, _log);
+            _parityScanner = new ParityScanner(_config, _filter, _directoryExists, _enumerateFiles, _enumerateDirectories, _deleter, _log);
+            // Anomaly brake: feeds on copies/deletes/renames, freezes all three funnels on trip.
+            var syncCfg = _config.Sync;
+            _churnArmed = false;
+            _churn = new ChurnMonitor(Path.Combine(_config.Destination, ".tictack-churn-hold"),
+                TimeSpan.FromMinutes(syncCfg != null && syncCfg.SpikeWindowMinutes > 0 ? syncCfg.SpikeWindowMinutes : 60),
+                (long)((syncCfg != null && syncCfg.SpikeBytesGb > 0 ? syncCfg.SpikeBytesGb : 100) * 1024L * 1024L * 1024L),
+                syncCfg != null && syncCfg.SpikeFiles > 0 ? syncCfg.SpikeFiles : 50000,
+                syncCfg != null && syncCfg.SpikeRenames > 0 ? syncCfg.SpikeRenames : 10000,
+                _log, null,
+                () => !_churnArmed || (_initialSync != null && !_initialSync.IsCompleted));
+            _deletions = new DeletionGuard(_config, _stateDb, _deleter, _deferred, log, () => ArmDeferredCheckTimer(), _churn);
         }
 
         [MemberNotNull(nameof(_scrubber))]
         private void InitVerifyStore(ILogger log)
         {
-        var syncCfg = _config.Sync;
-        _verifyKey = "fullverify-" + SourceLeaf(_config).ToLowerInvariant() + "-" + DeferredDeletion.StableHash(_config.Path);
-        _restoreKey = "restore-" + SourceLeaf(_config).ToLowerInvariant() + "-" + DeferredDeletion.StableHash(_config.Path);
-        try
-        {
-            var dir = !string.IsNullOrEmpty(_config.StateDbPath) ? _config.StateDbPath
-                : OperatingSystem.IsWindows()
-                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "TicTack")
-                    : "/var/lib/tictack";
-            if (!Directory.Exists(dir))
-                Directory.CreateDirectory(dir);
-            _verifyStore = new JobRunStore(Path.Combine(dir, "verify.db"));
+            var syncCfg = _config.Sync;
+            _verifyKey = "fullverify-" + SourceLeaf(_config).ToLowerInvariant() + "-" + DeferredDeletion.StableHash(_config.Path);
+            _restoreKey = "restore-" + SourceLeaf(_config).ToLowerInvariant() + "-" + DeferredDeletion.StableHash(_config.Path);
+            try
+            {
+                var dir = !string.IsNullOrEmpty(_config.StateDbPath) ? _config.StateDbPath
+                    : OperatingSystem.IsWindows()
+                        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "TicTack")
+                        : "/var/lib/tictack";
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+                _verifyStore = new JobRunStore(Path.Combine(dir, "verify.db"));
+            }
+            catch (Exception ex) { _log.Debug("Verify cadence store unavailable, verifying every run: " + ex.Message); }
+            _scrubber = new Scrubber(_config, _filter, _stateDb, _deleter.DeleteAsync, _verifyStore, log, _directoryExists, _enumerateFiles);
+            // Opt-in vault mode: harden the destination root at startup.
+            if (syncCfg != null && syncCfg.DestinationProtect)
+                DestinationGuard.Enforce(_config.Destination, log);
         }
-        catch (Exception ex) { _log.Debug("Verify cadence store unavailable, verifying every run: " + ex.Message); }
-        _scrubber = new Scrubber(_config, _filter, _stateDb, _deleter.DeleteAsync, _verifyStore, log, _directoryExists, _enumerateFiles);
-        // Opt-in vault mode: harden the destination root at startup.
-        if (syncCfg != null && syncCfg.DestinationProtect)
-            DestinationGuard.Enforce(_config.Destination, log);
-    }
     }
 }

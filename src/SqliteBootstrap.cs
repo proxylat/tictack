@@ -43,7 +43,7 @@ namespace TicTack
                 ctime INTEGER NOT NULL DEFAULT 0,
                 hash TEXT
             )";
-            // NOTE: idx_state_fileid is created by EnsureStateColumns below, not here — old 3-column DBs must gain the column.
+        // NOTE: idx_state_fileid is created by EnsureStateColumns below, not here — old 3-column DBs must gain the column.
 
         private const string JobRunsSql = @"CREATE TABLE IF NOT EXISTS job_runs (
                 name TEXT PRIMARY KEY,
@@ -229,8 +229,10 @@ namespace TicTack
         {
             // Pooled state/job handles would survive and keep pointing at the unlinked inode; clear them before the moves.
             try { SqliteConnection.ClearAllPools(); } catch { }
-            var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)
-                + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            var stamp = string.Concat(
+                DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture),
+                "-",
+                Guid.NewGuid().ToString("N").AsSpan(0, 8));
             var quarantine = dbPath + ".corrupt-" + stamp;
             try
             {

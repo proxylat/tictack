@@ -11,6 +11,7 @@ public class VssAccessorTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_dir, true); } catch { }
     }
 
@@ -63,7 +64,7 @@ public class VssAccessorTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         using var accessor = new VssFileAccessor();
         Assert.Throws<PlatformNotSupportedException>(() => accessor.OpenRead(Path.Combine(_dir, "x")));
-        Assert.Throws<PlatformNotSupportedException>(() => accessor.Probe());
+        Assert.Throws<PlatformNotSupportedException>(() => VssFileAccessor.Probe());
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public class VssAccessorTests : IDisposable
         try
         {
             using var probe = new VssFileAccessor();
-            probe.Probe();
+            VssFileAccessor.Probe();
         }
         catch
         {
@@ -105,7 +106,7 @@ public class VssAccessorTests : IDisposable
         try
         {
             accessor = new VssFileAccessor();
-            accessor.Probe();
+            VssFileAccessor.Probe();
         }
         catch
         {

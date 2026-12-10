@@ -7,15 +7,12 @@ perf-summary.json. Stdlib only.
 """
 
 import argparse
-import csv
 import datetime
 import json
-import math
 import os
 import re
 import statistics
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 METRIC_RE = re.compile(r"\[PERF_METRIC\]\s*(\{.*\})")
@@ -40,13 +37,13 @@ def fmt_num(val, decimals=1, na="n/a"):
 def fmt_int(val, na="n/a"):
     if val is None:
         return na
-    return f"{int(round(val))}"
+    return f"{round(val)}"
 
 
 def fmt_signed_int(val, na="n/a"):
     if val is None:
         return na
-    v = int(round(val))
+    v = round(val)
     return f"+{v}" if v >= 0 else f"{v}"
 
 
@@ -614,7 +611,7 @@ def build_summary(run_dir):
     ]
 
     header = (
-        f"# TicTack & Corpus Performance Summary — {meta.get('timestamp', datetime.datetime.now(datetime.timezone.utc).isoformat())}\n\n"
+        f"# TicTack & Corpus Performance Summary — {meta.get('timestamp', datetime.datetime.now(datetime.UTC).isoformat())}\n\n"
         f"- os: `{meta.get('os', sys.platform)}` | mode: `{meta.get('mode', 'ci')}` | "
         f"git_sha: `{meta.get('git_sha', 'unknown')}` | cpus: `{meta.get('cpus', os.cpu_count())}` | "
         f"pmu: `{meta.get('pmu', 'off')}` | cache_dropped: `{meta.get('cache_dropped', False)}`\n"

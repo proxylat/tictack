@@ -1,0 +1,2 @@
+*.log
+C:\var\log\app.log

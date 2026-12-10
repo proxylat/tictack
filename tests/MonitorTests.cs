@@ -8,6 +8,7 @@ public class MonitorTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_dir, true); } catch { }
     }
 

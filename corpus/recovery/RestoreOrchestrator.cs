@@ -86,7 +86,7 @@ namespace Corpus
                 return number;
             const string marker = @"\\.\PhysicalDrive";
             if (spec.StartsWith(marker, StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(spec.Substring(marker.Length), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var drive) && drive >= 0)
+                && int.TryParse(spec.AsSpan(marker.Length), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var drive) && drive >= 0)
                 return drive;
             return null;
         }
@@ -383,10 +383,15 @@ namespace Corpus
             _log.Info(msg);
             return new DiskLayout
             {
-                SchemaVersion = layout.SchemaVersion, Generation = layout.Generation,
-                DiskNumber = layout.DiskNumber, DiskGuid = layout.DiskGuid,
-                DiskSizeBytes = selEnd, SectorSizeBytes = layout.SectorSizeBytes,
-                Style = layout.Style, Partitions = kept, Hmac = layout.Hmac,
+                SchemaVersion = layout.SchemaVersion,
+                Generation = layout.Generation,
+                DiskNumber = layout.DiskNumber,
+                DiskGuid = layout.DiskGuid,
+                DiskSizeBytes = selEnd,
+                SectorSizeBytes = layout.SectorSizeBytes,
+                Style = layout.Style,
+                Partitions = kept,
+                Hmac = layout.Hmac,
             };
         }
 

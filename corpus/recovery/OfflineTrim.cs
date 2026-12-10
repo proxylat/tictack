@@ -46,8 +46,8 @@ namespace Corpus
     // Fake for Linux-green tests: records commands, replays queued results.
     public sealed class FakeTrimRunner : ITrimRunner
     {
-        public readonly IList<string> Calls = new List<string>();
-        public Func<string, TrimResult>? Handler;
+        public IList<string> Calls { get; } = new List<string>();
+        public Func<string, TrimResult>? Handler { get; set; }
 
         public TrimResult Run(string command)
         {
@@ -163,7 +163,7 @@ namespace Corpus
                 return 1;
             }
             const string marker = "rem Corpus: disable hibernation (staged by --trim-no-hibernate)";
-            var script = Path.Combine(offlineWindowsDir, "Setup", "Scripts", "SetupComplete.cmd");
+            var script = Path.Join(offlineWindowsDir, "Setup", "Scripts", "SetupComplete.cmd");
             if (dryRun)
             {
                 log.Info($"dry run: trim planned, nothing applied: stage powercfg /h off in {script}");
@@ -176,7 +176,7 @@ namespace Corpus
                 return 0;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(script)!);
-            var prefix = existing.Length == 0 ? "@echo off\r\n" : (existing.EndsWith("\n", StringComparison.Ordinal) ? string.Empty : "\r\n");
+            var prefix = existing.Length == 0 ? "@echo off\r\n" : (existing.EndsWith('\n') ? string.Empty : "\r\n");
             File.AppendAllText(script, prefix + marker + "\r\npowercfg /h off\r\n");
             log.Info($"offline trim: staged powercfg /h off in {script} (runs at first boot)");
             return 0;

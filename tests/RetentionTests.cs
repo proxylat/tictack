@@ -17,6 +17,7 @@ public class RetentionTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_baseDir, true); } catch { }
     }
 

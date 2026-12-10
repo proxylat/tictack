@@ -20,6 +20,7 @@ public class DeletionTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_baseDir, true); } catch { }
     }
 

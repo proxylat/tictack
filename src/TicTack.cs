@@ -59,9 +59,9 @@ namespace TicTack
                     return 1;
                 rootLogger = log;
                 if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, log))
-                return 1;
+                    return 1;
                 if (!Config.Validate(cfg, log))
-                return 1;
+                    return 1;
                 if (!ConfigGuard.CheckConfigFile(o.CfgPath, log, cfg.StrictConfigPerms))
                     return 1;
                 if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, log, cfg.StrictConfigPerms))
@@ -74,7 +74,7 @@ namespace TicTack
                 int? maint = await RunMaintenanceModesAsync(o, args, cfg, log);
                 if (maint.HasValue)
                     return maint.Value;
-            return await RunSelectedModeAsync(o, cfg, log);
+                return await RunSelectedModeAsync(o, cfg, log);
             }
             catch (Exception ex)
             {
@@ -92,52 +92,54 @@ namespace TicTack
 
         private static async Task<int> RunSelectedModeAsync(MainOptions o, TicTackConfig cfg, ILogger log)
         {
-        if (o.isValidate)
-        {
-            log.Info("Configuration OK");
+            if (o.isValidate)
+            {
+                log.Info("Configuration OK");
+                return 0;
+            }
+
+            if (o.isOnce)
+            {
+                await RunOnceAsync(cfg, log);
+                return 0;
+            }
+
+            if (o.isCli)
+            {
+                RunCli(cfg, log);
+                return 0;
+            }
+
+            if (o.isRemoteAgent)
+            {
+                RunRemoteAgent(cfg, log);
+                return 0;
+            }
+
+            if (OperatingSystem.IsWindows() && (o.isService || !Environment.UserInteractive))
+            {
+                RunService(o.CfgPath);
+                return 0;
+            }
+
+            log.Info("Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --forget [--dry-run] | --versions-list [glob] | --versions-pin <file@ts> | --versions-unpin <file@ts> | --deferred-list | --deferred-approve <source> | --deferred-check <source> | --reprove <source> | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>");
             return 0;
         }
 
-        if (o.isOnce)
-        {
-            await RunOnceAsync(cfg, log);
-            return 0;
-        }
-
-        if (o.isCli)
-        {
-            RunCli(cfg, log);
-            return 0;
-        }
-
-        if (o.isRemoteAgent)
-        {
-            RunRemoteAgent(cfg, log);
-            return 0;
-        }
-
-        if (OperatingSystem.IsWindows() && (o.isService || !Environment.UserInteractive))
-        {
-            RunService(o.CfgPath);
-            return 0;
-        }
-
-        log.Info("Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --forget [--dry-run] | --versions-list [glob] | --versions-pin <file@ts> | --versions-unpin <file@ts> | --deferred-list | --deferred-approve <source> | --deferred-check <source> | --reprove <source> | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>");
-        return 0;
-        }
+        private static readonly string[] RepoFlagSeparators = new[] { "-r " };
 
         private sealed class MainOptions
         {
-            public bool isService = false, isCli = false, isOnce = false, isValidate = false, isExternalDrives = false, isRebuild = false, isRemoteAgent = false;
-            public bool isDeferredList = false;
-            public string? deferredVerb = null, deferredTarget = null;
-            public bool isForget = false, isArchiveForget = false, forgetDryRun = false, forgetCleanAll = false, versionsJson = false;
-            public string? forgetKeepLast = null, forgetKeepWithin = null, forgetKeepDaily = null, forgetKeepWeekly = null, forgetKeepMonthly = null, forgetKeepYearly = null;
-            public bool isVersionsList = false;
-            public string? versionsGlob = null, versionsLatest = null;
-            public string? pinVerb = null, pinTarget = null;
-            public bool isOsCapture = false, isOsRestore = false;
-            public string? osSource = null, osDest = null;
+            public bool isService, isCli, isOnce, isValidate, isExternalDrives, isRebuild, isRemoteAgent;
+            public bool isDeferredList;
+            public string? deferredVerb, deferredTarget;
+            public bool isForget, isArchiveForget, forgetDryRun, forgetCleanAll, versionsJson;
+            public string? forgetKeepLast, forgetKeepWithin, forgetKeepDaily, forgetKeepWeekly, forgetKeepMonthly, forgetKeepYearly;
+            public bool isVersionsList;
+            public string? versionsGlob, versionsLatest;
+            public string? pinVerb, pinTarget;
+            public bool isOsCapture, isOsRestore;
+            public string? osSource, osDest;
             public string CfgPath = "";
         }
 
@@ -228,17 +230,17 @@ namespace TicTack
                 var a = args[i].ToLowerInvariant();
                 if (ApplyModeFlag(o, a)) continue;
                 if (ParseValuedArg(o, args, ref i)) continue;
-            switch (a)
-            {
-                case "--help":
-                case "-h":
-                case "-?":
-                    PrintHelp();
-                    return 0;
-                case "--version":
-                case "-v":
-                    PrintVersion();
-                    return 0;
+                switch (a)
+                {
+                    case "--help":
+                    case "-h":
+                    case "-?":
+                        PrintHelp();
+                        return 0;
+                    case "--version":
+                    case "-v":
+                        PrintVersion();
+                        return 0;
                 }
             }
             return null;
@@ -254,26 +256,26 @@ namespace TicTack
         private static TicTackConfig? LoadConfigOrDie(string cfgPath) // sole caller passes non-null o.CfgPath
         {
             TicTackConfig? cfg;
-        try
-        {
-            cfg = Config.Load(cfgPath);
-        }
-        catch (YamlDotNet.Core.YamlException ex)
-        {
-            // User error, not a crash: plain message on stderr, no stack trace, no crash log.
-            var msg = "Invalid config " + cfgPath + ": " + ex.Message + ConfigErrorHint(ex);
-            Console.Error.WriteLine(msg);
-            if (OperatingSystem.IsWindows())
+            try
             {
-                try { EventLog.WriteEntry("TicTackSv", msg, EventLogEntryType.Error); } catch { }
+                cfg = Config.Load(cfgPath);
             }
-            return null;
-        }
-        if (cfg == null)
-        {
-            Console.Error.WriteLine("config.yaml not found or invalid");
-            return null;
-        }
+            catch (YamlDotNet.Core.YamlException ex)
+            {
+                // User error, not a crash: plain message on stderr, no stack trace, no crash log.
+                var msg = "Invalid config " + cfgPath + ": " + ex.Message + ConfigErrorHint(ex);
+                Console.Error.WriteLine(msg);
+                if (OperatingSystem.IsWindows())
+                {
+                    try { EventLog.WriteEntry("TicTackSv", msg, EventLogEntryType.Error); } catch { }
+                }
+                return null;
+            }
+            if (cfg == null)
+            {
+                Console.Error.WriteLine("config.yaml not found or invalid");
+                return null;
+            }
             return cfg;
         }
 
@@ -382,64 +384,64 @@ namespace TicTack
 
         internal static HashSet<string> CollectDestinationRoots(TicTackConfig cfg)
         {
-                var destinationDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (cfg.Sources != null)
+            var destinationDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (cfg.Sources != null)
+            {
+                foreach (var src in cfg.Sources)
                 {
-                    foreach (var src in cfg.Sources)
-                    {
-                        if (string.IsNullOrEmpty(src.Destination)) continue;
-                        var root = Path.GetPathRoot(src.Destination);
-                        if (!string.IsNullOrEmpty(root))
-                            destinationDrives.Add(root.TrimEnd('\\'));
-                    }
+                    if (string.IsNullOrEmpty(src.Destination)) continue;
+                    var root = Path.GetPathRoot(src.Destination);
+                    if (!string.IsNullOrEmpty(root))
+                        destinationDrives.Add(root.TrimEnd('\\'));
                 }
+            }
             return destinationDrives;
         }
 
         internal static bool ConfirmExternalDrives(string cmd, IReadOnlyList<string> drives, ILogger log)
         {
-                Console.WriteLine("Eligible drives:");
-                foreach (var drive in drives)
-                {
-                    var repoPath = cmd.Contains("{drive}", StringComparison.Ordinal)
-                        ? cmd.Split(new[] { "-r " }, StringSplitOptions.None).LastOrDefault()?.Replace("{drive}", drive.TrimEnd('\\'))
-                        : null;
-                    Console.WriteLine("  " + drive + (repoPath != null ? " → " + repoPath : ""));
-                }
-                Console.WriteLine();
-                Console.Write("Proceed? (y/n): ");
-                var input = Console.ReadLine();
-                if (string.IsNullOrEmpty(input) || !input.TrimStart().StartsWith("y", StringComparison.OrdinalIgnoreCase))
-                {
-                    log.Info("External drive backups cancelled by user");
-                    return false;
-                }
+            Console.WriteLine("Eligible drives:");
+            foreach (var drive in drives)
+            {
+                var repoPath = cmd.Contains("{drive}", StringComparison.Ordinal)
+                    ? cmd.Split(RepoFlagSeparators, StringSplitOptions.None).LastOrDefault()?.Replace("{drive}", drive.TrimEnd('\\'))
+                    : null;
+                Console.WriteLine("  " + drive + (repoPath != null ? " → " + repoPath : ""));
+            }
+            Console.WriteLine();
+            Console.Write("Proceed? (y/n): ");
+            var input = Console.ReadLine();
+            if (string.IsNullOrEmpty(input) || !input.TrimStart().StartsWith("y", StringComparison.OrdinalIgnoreCase))
+            {
+                log.Info("External drive backups cancelled by user");
+                return false;
+            }
             return true;
         }
 
         internal static async Task RunDriveBackupAsync(string drive, string cmd, string? sourcePaths, string wd, ILogger log)
         {
-                    var fullCmd = cmd.Replace("{drive}", drive.TrimEnd('\\'));
-                    if (sourcePaths != null)
-                        fullCmd = fullCmd.Replace("{source}", sourcePaths);
-    
-                    log.Info("Running backup for " + drive + ": " + fullCmd);
-    
-                    try
-                    {
-                        // No redirection: the backup tool's output stays on the console; the runner owns the timeout and tree kill.
-                        var (exitCode, _, _, timedOut) = await ProcessRunner.RunAsync(fullCmd, wd, redirect: false);
-                        if (timedOut)
-                            log.Error("Backup on " + drive + " timed out after 10 minutes, killed");
-                        else if (exitCode != 0)
-                            log.Error("Backup on " + drive + " exited " + exitCode);
-                        else
-                            log.Info("Backup on " + drive + " completed");
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("Backup on " + drive + " failed", ex);
-                    }
+            var fullCmd = cmd.Replace("{drive}", drive.TrimEnd('\\'));
+            if (sourcePaths != null)
+                fullCmd = fullCmd.Replace("{source}", sourcePaths);
+
+            log.Info("Running backup for " + drive + ": " + fullCmd);
+
+            try
+            {
+                // No redirection: the backup tool's output stays on the console; the runner owns the timeout and tree kill.
+                var (exitCode, _, _, timedOut) = await ProcessRunner.RunAsync(fullCmd, wd, redirect: false);
+                if (timedOut)
+                    log.Error("Backup on " + drive + " timed out after 10 minutes, killed");
+                else if (exitCode != 0)
+                    log.Error("Backup on " + drive + " exited " + exitCode);
+                else
+                    log.Info("Backup on " + drive + " completed");
+            }
+            catch (Exception ex)
+            {
+                log.Error("Backup on " + drive + " failed", ex);
+            }
         }
 
         internal static async Task<bool> RunOnceAsync(TicTackConfig cfg, ILogger log)
@@ -553,7 +555,7 @@ namespace TicTack
             try
             {
                 var a = new VssFileAccessor(log);
-                a.Probe();
+                VssFileAccessor.Probe();
                 return a;
             }
             catch (Exception ex)
@@ -631,7 +633,7 @@ namespace TicTack
                 log.Error("Rebuild failed: " + src.Path, ex);
                 return 1;
             }
-                return 0;
+            return 0;
         }
 
 
@@ -683,104 +685,104 @@ namespace TicTack
         // Stop the service first for approve/cancel: the service owns the store connection, so a second writer either.
         internal static async Task<int> RunDeferredAsync(TicTackConfig cfg, ILogger log, bool list, string? verb, string? target)
         {
-                    var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-                    var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
-                        ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tictack.log")
-                        : cfg.Logging.Path;
-                    var deferredDir = Path.GetDirectoryName(logPath) ?? baseDir;
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
+                ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tictack.log")
+                : cfg.Logging.Path;
+            var deferredDir = Path.GetDirectoryName(logPath) ?? baseDir;
 
 
             if (list) return ListDeferredHolds(cfg, log, deferredDir);
 
-                    if (string.IsNullOrEmpty(target))
-                    {
-                        log.Error("Missing <source>: " + verb + " needs a source stem, see --deferred-list");
-                        return 1;
-                    }
-                    var match = ResolveDeferredSource(cfg, target, log);
-                    if (match == null) return 1;
-                    var stem = DeferredFilePrefix(match);
+            if (string.IsNullOrEmpty(target))
+            {
+                log.Error("Missing <source>: " + verb + " needs a source stem, see --deferred-list");
+                return 1;
+            }
+            var match = ResolveDeferredSource(cfg, target, log);
+            if (match == null) return 1;
+            var stem = DeferredFilePrefix(match);
 
             if (verb == "--deferred-check") return CheckDeferredHold(match, log, deferredDir, stem);
             if (verb == "--reprove" || verb == "--deferred-cancel") return CancelDeferredHold(match, log, deferredDir, stem);
             if (verb == "--deferred-approve") return await ApproveDeferredHoldAsync(match, cfg, log, stem);
 
-                    log.Error("Unknown deferred verb '" + verb + "'");
-                    return 1;
+            log.Error("Unknown deferred verb '" + verb + "'");
+            return 1;
         }
 
         static int ListDeferredHolds(TicTackConfig cfg, ILogger log, string deferredDir)
         {
-                        var any = false;
-                        foreach (var src in cfg.Sources)
-                        {
-                            using var dd = new DeferredDeletion(deferredDir, DeferredFilePrefix(src), DeferredHoldDays(src), log);
-                            var batches = dd.GetBatchSummaries();
-                            if (batches.Count == 0) continue;
-                            any = true;
-                            var now = DateTime.UtcNow;
-                            var oldest = batches.Min(b => b.BlockedAt);
-                            log.Info(DeferredFilePrefix(src) + "  " + src.Path + "  batches=" + batches.Count
-                                + " files=" + batches.Sum(b => b.Files)
-                                + " oldest=" + FormatAge(now - oldest) + " ago"
-                                + " next=" + FormatNextDue(batches, DeferredHoldDays(src), now));
-                        }
-                        if (!any) log.Info("No deferred holds.");
-                        return 0;
+            var any = false;
+            foreach (var src in cfg.Sources)
+            {
+                using var dd = new DeferredDeletion(deferredDir, DeferredFilePrefix(src), DeferredHoldDays(src), log);
+                var batches = dd.GetBatchSummaries();
+                if (batches.Count == 0) continue;
+                any = true;
+                var now = DateTime.UtcNow;
+                var oldest = batches.Min(b => b.BlockedAt);
+                log.Info(DeferredFilePrefix(src) + "  " + src.Path + "  batches=" + batches.Count
+                    + " files=" + batches.Sum(b => b.Files)
+                    + " oldest=" + FormatAge(now - oldest) + " ago"
+                    + " next=" + FormatNextDue(batches, DeferredHoldDays(src), now));
+            }
+            if (!any) log.Info("No deferred holds.");
+            return 0;
         }
 
         static int CheckDeferredHold(SourceConfig match, ILogger log, string deferredDir, string stem)
         {
-                        using var dd = new DeferredDeletion(deferredDir, stem, DeferredHoldDays(match), log);
-                        if (!dd.HasPending) log.Info("No deferred holds for " + stem);
-                        else dd.CheckWarnings();
-                        return 0;
+            using var dd = new DeferredDeletion(deferredDir, stem, DeferredHoldDays(match), log);
+            if (!dd.HasPending) log.Info("No deferred holds for " + stem);
+            else dd.CheckWarnings();
+            return 0;
         }
 
         static int CancelDeferredHold(SourceConfig match, ILogger log, string deferredDir, string stem)
         {
-                        using var dd = new DeferredDeletion(deferredDir, stem, DeferredHoldDays(match), log);
-                        if (!dd.HasPending && !File.Exists(DeferredDbPath(deferredDir, match)))
-                        {
-                            log.Info("No deferred holds for " + stem);
-                            return 0;
-                        }
-                        try { dd.ClearStore("reprove"); }
-                        catch (IOException)
-                        {
-                            log.Error("Hold store is locked — stop the TicTackSv service first, then retry");
-                            return 1;
-                        }
-                        log.Info("Hold cancelled for " + stem + ", destination files kept");
-                        return 0;
+            using var dd = new DeferredDeletion(deferredDir, stem, DeferredHoldDays(match), log);
+            if (!dd.HasPending && !File.Exists(DeferredDbPath(deferredDir, match)))
+            {
+                log.Info("No deferred holds for " + stem);
+                return 0;
+            }
+            try { dd.ClearStore("reprove"); }
+            catch (IOException)
+            {
+                log.Error("Hold store is locked — stop the TicTackSv service first, then retry");
+                return 1;
+            }
+            log.Info("Hold cancelled for " + stem + ", destination files kept");
+            return 0;
         }
 
         static async Task<int> ApproveDeferredHoldAsync(SourceConfig match, TicTackConfig cfg, ILogger log, string stem)
         {
-                        SyncPipeline? pipeline = null;
-                        try
-                        {
-                            pipeline = BuildPipeline(match, cfg, log);
-                            var (ran, proceeded, cancelled) = await pipeline.DrainExpiredAsync();
-                            if (!ran)
-                            {
-                                log.Error("Exclusive lock unavailable — stop the TicTackSv service first, then retry");
-                                return 1;
-                            }
-                            if (proceeded > 0) log.Warn("Deferred deletion: proceeding with " + proceeded + " files");
-                            else if (cancelled > 0) log.Info("Deferred deletion: cancelled, files reappeared");
-                            else log.Info("Nothing to approve for " + stem + ": no expired batches");
-                            return 0;
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error("Deferred approve failed: " + match.Path, ex);
-                            return 1;
-                        }
-                        finally
-                        {
-                            pipeline?.Dispose();
-                        }
+            SyncPipeline? pipeline = null;
+            try
+            {
+                pipeline = BuildPipeline(match, cfg, log);
+                var (ran, proceeded, cancelled) = await pipeline.DrainExpiredAsync();
+                if (!ran)
+                {
+                    log.Error("Exclusive lock unavailable — stop the TicTackSv service first, then retry");
+                    return 1;
+                }
+                if (proceeded > 0) log.Warn("Deferred deletion: proceeding with " + proceeded + " files");
+                else if (cancelled > 0) log.Info("Deferred deletion: cancelled, files reappeared");
+                else log.Info("Nothing to approve for " + stem + ": no expired batches");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                log.Error("Deferred approve failed: " + match.Path, ex);
+                return 1;
+            }
+            finally
+            {
+                pipeline?.Dispose();
+            }
         }
 
 
@@ -898,37 +900,37 @@ namespace TicTack
             string? keepLast, string? keepWithin, string? keepDaily, string? keepWeekly, string? keepMonthly,
             string? keepYearly, bool cleanAll, ILogger log)
         {
-                RetentionPolicy? overrides = null;
-                if (cleanAll || keepLast != null || keepWithin != null || keepDaily != null || keepWeekly != null || keepMonthly != null || keepYearly != null)
+            RetentionPolicy? overrides = null;
+            if (cleanAll || keepLast != null || keepWithin != null || keepDaily != null || keepWeekly != null || keepMonthly != null || keepYearly != null)
+            {
+                overrides = new RetentionPolicy { CleanAll = cleanAll };
+                int? Num(string? raw, string flag)
                 {
-                    overrides = new RetentionPolicy { CleanAll = cleanAll };
-                    int? Num(string? raw, string flag)
+                    if (raw == null) return null;
+                    if (!int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0)
+                        throw new InvalidOperationException("Invalid " + flag + " '" + raw + "' (use >= 0)");
+                    return n;
+                }
+                try
+                {
+                    overrides.KeepLast = Num(keepLast, "--keep-last");
+                    overrides.KeepDaily = Num(keepDaily, "--keep-daily");
+                    overrides.KeepWeekly = Num(keepWeekly, "--keep-weekly");
+                    overrides.KeepMonthly = Num(keepMonthly, "--keep-monthly");
+                    overrides.KeepYearly = Num(keepYearly, "--keep-yearly");
+                    if (keepWithin != null)
                     {
-                        if (raw == null) return null;
-                        if (!int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0)
-                            throw new InvalidOperationException("Invalid " + flag + " '" + raw + "' (use >= 0)");
-                        return n;
-                    }
-                    try
-                    {
-                        overrides.KeepLast = Num(keepLast, "--keep-last");
-                        overrides.KeepDaily = Num(keepDaily, "--keep-daily");
-                        overrides.KeepWeekly = Num(keepWeekly, "--keep-weekly");
-                        overrides.KeepMonthly = Num(keepMonthly, "--keep-monthly");
-                        overrides.KeepYearly = Num(keepYearly, "--keep-yearly");
-                        if (keepWithin != null)
-                        {
-                            if (!Config.TryParseDuration(keepWithin, out var within))
-                                throw new InvalidOperationException("Invalid --keep-within '" + keepWithin + "' (use 30d/12h)");
-                            overrides.KeepWithin = within;
-                        }
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        log.Error(ex.Message);
-                        return (null, 1);
+                        if (!Config.TryParseDuration(keepWithin, out var within))
+                            throw new InvalidOperationException("Invalid --keep-within '" + keepWithin + "' (use 30d/12h)");
+                        overrides.KeepWithin = within;
                     }
                 }
+                catch (InvalidOperationException ex)
+                {
+                    log.Error(ex.Message);
+                    return (null, 1);
+                }
+            }
             return (overrides, 0);
         }
 
@@ -936,46 +938,46 @@ namespace TicTack
         {
             var removed = 0;
             var keptTotal = 0;
-                    var vcfg = src.Sync?.Versioning;
-                    if (vcfg == null || string.IsNullOrEmpty(vcfg.Path)) return (removed, keptTotal);
-                    if (!Directory.Exists(vcfg.Path))
+            var vcfg = src.Sync?.Versioning;
+            if (vcfg == null || string.IsNullOrEmpty(vcfg.Path)) return (removed, keptTotal);
+            if (!Directory.Exists(vcfg.Path))
+            {
+                log.Info("forget: no versions dir for " + src.Path);
+                return (removed, keptTotal);
+            }
+            var policy = overrides ?? RetentionPolicy.FromConfig(vcfg, log);
+            if (policy.IsEmpty) policy = new RetentionPolicy { KeepLast = 10 };
+            try
+            {
+                var groups = GroupVersions(vcfg.Path);
+                foreach (var group in groups.Values)
+                {
+                    var files = group.Select(e => new VersionFile(e.FullPath, e.Stamp, e.HasStamp, e.Pinned)).ToList();
+                    var kept = 0;
+                    foreach (var d in policy.Evaluate(files, DateTime.Now))
                     {
-                        log.Info("forget: no versions dir for " + src.Path);
-                        return (removed, keptTotal);
-                    }
-                    var policy = overrides ?? RetentionPolicy.FromConfig(vcfg, log);
-                    if (policy.IsEmpty) policy = new RetentionPolicy { KeepLast = 10 };
-                    try
-                    {
-                        var groups = GroupVersions(vcfg.Path);
-                        foreach (var group in groups.Values)
+                        if (d.Keep) { kept++; continue; }
+                        if (dryRun)
+                            log.Info("would remove " + d.Path + " (" + d.Reason + ")");
+                        else
                         {
-                            var files = group.Select(e => new VersionFile(e.FullPath, e.Stamp, e.HasStamp, e.Pinned)).ToList();
-                            var kept = 0;
-                            foreach (var d in policy.Evaluate(files, DateTime.Now))
-                            {
-                                if (d.Keep) { kept++; continue; }
-                                if (dryRun)
-                                    log.Info("would remove " + d.Path + " (" + d.Reason + ")");
-                                else
-                                {
-                                    try { File.Delete(d.Path); removed++; }
-                                    catch (Exception ex) { log.Warn("forget: cannot delete " + d.Path + ": " + ex.Message); }
-                                }
-                            }
-                            keptTotal += kept;
-                            if (dryRun) log.Info("would keep " + kept + " version(s) of " + group[0].Display);
-                        }
-                        if (!dryRun)
-                        {
-                            foreach (var dir in groups.Values.SelectMany(g => g).Select(e => Path.GetDirectoryName(e.FullPath)).Distinct(StringComparer.Ordinal))
-                                if (dir != null) CopyAction.FlushDirectory(dir);
+                            try { File.Delete(d.Path); removed++; }
+                            catch (Exception ex) { log.Warn("forget: cannot delete " + d.Path + ": " + ex.Message); }
                         }
                     }
-                    catch (Exception ex)
-                    {
-                        log.Error("forget failed: " + src.Path, ex);
-                    }
+                    keptTotal += kept;
+                    if (dryRun) log.Info("would keep " + kept + " version(s) of " + group[0].Display);
+                }
+                if (!dryRun)
+                {
+                    foreach (var dir in groups.Values.SelectMany(g => g).Select(e => Path.GetDirectoryName(e.FullPath)).Distinct(StringComparer.Ordinal))
+                        if (dir != null) CopyAction.FlushDirectory(dir);
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("forget failed: " + src.Path, ex);
+            }
             return (removed, keptTotal);
         }
 
@@ -1514,50 +1516,50 @@ namespace TicTack
         }
 
         private static IFileAccessor CreateAccessorOrFallback(SourceConfig s, ILogger l)
+        {
+            if (!string.Equals(s.Sync != null ? s.Sync.FileAccess : null, "vss", StringComparison.OrdinalIgnoreCase))
+                return new FileAccessor();
+            if (!OperatingSystem.IsWindows())
             {
-                if (!string.Equals(s.Sync != null ? s.Sync.FileAccess : null, "vss", StringComparison.OrdinalIgnoreCase))
-                    return new FileAccessor();
-                if (!OperatingSystem.IsWindows())
-                {
-                    l.Warn("sync.file_access 'vss' is Windows-only; using direct access.");
-                    return new FileAccessor();
-                }
-                try
-                {
-                    var a = new VssFileAccessor(l);
-                    a.Probe();
-                    return a;
-                }
-                catch (Exception ex)
-                {
-                    l.Warn("VSS unavailable (" + ex.Message + "); using direct access.");
-                    return new FileAccessor();
-                }
+                l.Warn("sync.file_access 'vss' is Windows-only; using direct access.");
+                return new FileAccessor();
             }
+            try
+            {
+                var a = new VssFileAccessor(l);
+                VssFileAccessor.Probe();
+                return a;
+            }
+            catch (Exception ex)
+            {
+                l.Warn("VSS unavailable (" + ex.Message + "); using direct access.");
+                return new FileAccessor();
+            }
+        }
 
         internal static IFileMonitor CreateWatcher(string path, MonitorConfig mc) => OperatingSystem.IsWindows()
             ? new FileWatcherMonitor(path, mc.WatcherBufferKb, mc.RestartDelaySeconds)
             : new FsWatchMonitor(path, mc.WatcherBufferKb, mc.RestartDelaySeconds);
 
         internal static IFileMonitor? TryCreateUsn(string path, MonitorConfig mc, StateDb? stateDb, ILogger log, string fallbackMsg)
+        {
+            if (!OperatingSystem.IsWindows())
             {
-                if (!OperatingSystem.IsWindows())
-                {
-                    log.Warn("USN journal is Windows-only; " + fallbackMsg + ".");
-                    return null;
-                }
-                try
-                {
-                    var m = new UsnJournalMonitor(path, mc.RestartDelaySeconds, mc.UsnPollIntervalMs, mc.UsnParentPrefilter, log, mc.UsnResolveGap, mc.UsnCheckpoint, stateDb);
-                    m.ProbeVolume();
-                    return m;
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("USN journal unavailable (" + ex.Message + "); " + fallbackMsg + ".");
-                    return null;
-                }
+                log.Warn("USN journal is Windows-only; " + fallbackMsg + ".");
+                return null;
             }
+            try
+            {
+                var m = new UsnJournalMonitor(path, mc.RestartDelaySeconds, mc.UsnPollIntervalMs, mc.UsnParentPrefilter, log, mc.UsnResolveGap, mc.UsnCheckpoint, stateDb);
+                m.ProbeVolume();
+                return m;
+            }
+            catch (Exception ex)
+            {
+                log.Warn("USN journal unavailable (" + ex.Message + "); " + fallbackMsg + ".");
+                return null;
+            }
+        }
 
         internal static IFileMonitor CreateUsnOrFallback(string path, MonitorConfig mc, StateDb? stateDb, ILogger log)
         {
@@ -1566,100 +1568,100 @@ namespace TicTack
 
         internal static FileDurability ParseDurability(SourceConfig src)
         {
-                var durability = FileDurability.Full;
-                if (src.Sync != null)
-                {
-                    if (string.Equals(src.Sync.Durability, "rename-only", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.RenameOnly;
-                    else if (string.Equals(src.Sync.Durability, "write-through", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.WriteThrough;
-                    else if (string.Equals(src.Sync.Durability, "fdatasync", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.FDataSync;
-                }
+            var durability = FileDurability.Full;
+            if (src.Sync != null)
+            {
+                if (string.Equals(src.Sync.Durability, "rename-only", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.RenameOnly;
+                else if (string.Equals(src.Sync.Durability, "write-through", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.WriteThrough;
+                else if (string.Equals(src.Sync.Durability, "fdatasync", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.FDataSync;
+            }
             return durability;
         }
 
         internal static StateDb? OpenStateDbOrNull(SourceConfig src, ILogger log)
         {
-                StateDb? stateDb = null;
-                try
-                {
-                    var dbPath = GetStateDbPath(src);
-                    stateDb = new StateDb(dbPath, log);
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("StateDB init failed, continuing without: " + ex.Message);
-                }
+            StateDb? stateDb = null;
+            try
+            {
+                var dbPath = GetStateDbPath(src);
+                stateDb = new StateDb(dbPath, log);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("StateDB init failed, continuing without: " + ex.Message);
+            }
             return stateDb;
         }
 
         internal static (string[] Excludes, string DeferredDir, string DeferredPrefix) ResolveSourcePaths(SourceConfig src, TicTackConfig cfg, ILogger log)
         {
-                var sep = Path.DirectorySeparatorChar;
-                var baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/') + sep;
-                var srcDir = src.Path.TrimEnd('\\', '/') + sep;
-                var excludes = new List<string>();
-                if (baseDir.StartsWith(srcDir, StringComparison.OrdinalIgnoreCase))
-                    excludes.Add(baseDir);
-                var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
-                    ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tictack.log")
-                    : cfg.Logging.Path;
-                var logDir = (Path.GetDirectoryName(logPath) ?? baseDir).TrimEnd('\\', '/') + sep;
-                if (logDir.StartsWith(srcDir, StringComparison.OrdinalIgnoreCase) && !excludes.Contains(logDir))
-                    excludes.Add(logDir);
-                var deferredDir = Path.GetDirectoryName(logPath) ?? baseDir;
-                var deferredPrefix = DeferredFilePrefix(src);
-                var legacyDeferred = Path.Combine(src.Destination, ".tictack-deferred.json");
-                try
+            var sep = Path.DirectorySeparatorChar;
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/') + sep;
+            var srcDir = src.Path.TrimEnd('\\', '/') + sep;
+            var excludes = new List<string>();
+            if (baseDir.StartsWith(srcDir, StringComparison.OrdinalIgnoreCase))
+                excludes.Add(baseDir);
+            var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
+                ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tictack.log")
+                : cfg.Logging.Path;
+            var logDir = (Path.GetDirectoryName(logPath) ?? baseDir).TrimEnd('\\', '/') + sep;
+            if (logDir.StartsWith(srcDir, StringComparison.OrdinalIgnoreCase) && !excludes.Contains(logDir))
+                excludes.Add(logDir);
+            var deferredDir = Path.GetDirectoryName(logPath) ?? baseDir;
+            var deferredPrefix = DeferredFilePrefix(src);
+            var legacyDeferred = Path.Combine(src.Destination, ".tictack-deferred.json");
+            try
+            {
+                // Old dest-side single file moves to the legacy per-source name; DeferredDeletion migrates it into the hold database.
+                var legacyTarget = Path.Combine(deferredDir, LegacyDeferredFileName(src));
+                // Legacy dest file first: short-circuits before any directory enumeration on fresh installs.
+                if (File.Exists(legacyDeferred) && !File.Exists(legacyTarget)
+                    && Directory.EnumerateFiles(deferredDir, deferredPrefix + "-*.json").FirstOrDefault() == null)
                 {
-                    // Old dest-side single file moves to the legacy per-source name; DeferredDeletion migrates it into the hold database.
-                    var legacyTarget = Path.Combine(deferredDir, LegacyDeferredFileName(src));
-                    // Legacy dest file first: short-circuits before any directory enumeration on fresh installs.
-                    if (File.Exists(legacyDeferred) && !File.Exists(legacyTarget)
-                        && Directory.EnumerateFiles(deferredDir, deferredPrefix + "-*.json").FirstOrDefault() == null)
-                    {
-                        if (!Directory.Exists(deferredDir))
-                            Directory.CreateDirectory(deferredDir);
-                        File.Move(legacyDeferred, legacyTarget);
-                    }
+                    if (!Directory.Exists(deferredDir))
+                        Directory.CreateDirectory(deferredDir);
+                    File.Move(legacyDeferred, legacyTarget);
                 }
-                catch (Exception ex) { log.Warn("Legacy deferred-state migration failed: " + ex.Message); }
+            }
+            catch (Exception ex) { log.Warn("Legacy deferred-state migration failed: " + ex.Message); }
             return (excludes.ToArray(), deferredDir, deferredPrefix);
         }
 
         internal static (IFileMonitor Monitor, List<IFileMonitor>? CompositeMembers) CreateMonitor(
             MonitorConfig monitorConfig, SourceConfig src, StateDb? stateDb, ILogger log, bool logMonitorStartup)
         {
-                IFileMonitor monitor;
-                List<IFileMonitor>? compositeMembers = null;
-                switch (monitorConfig.Type != null ? monitorConfig.Type.ToLowerInvariant() : "")
-                {
-                    case "watcher":
-                        monitor = CreateWatcher(src.Path, monitorConfig);
-                        if (logMonitorStartup)
-                            log.Debug("Syncing: " + SourceName(src) + " (watcher).");
-                        break;
-                    case "usn":
-                        monitor = CreateUsnOrFallback(src.Path, monitorConfig, stateDb, log);
-                        if (logMonitorStartup)
-                        {
-                            // Degradation notice stays Info; the happy path is Debug.
-                            if (monitor is UsnJournalMonitor)
-                                log.Debug("Syncing: " + SourceName(src) + " (usn).");
-                            else log.Info("Syncing: " + SourceName(src) + " (watcher, USN unavailable).");
-                        }
-                        break;
-                    case "polling":
-                        monitor = new PollingMonitor(src.Path, monitorConfig.PollingIntervalSeconds);
-                        if (logMonitorStartup)
-                            log.Debug("Syncing: " + SourceName(src) + " (polling every " + monitorConfig.PollingIntervalSeconds + "s).");
-                        break;
-                    default:
-                        compositeMembers = BuildCompositeMembers(
-                            monitorConfig, src.Path, () => CreateWatcher(src.Path, monitorConfig), () => TryCreateUsn(src.Path, monitorConfig, stateDb, log, "skipping USN member"));
-                        monitor = new CompositeMonitor(compositeMembers.ToArray());
-                        if (logMonitorStartup)
-                            log.Debug("Syncing: " + SourceName(src) + " (composite: " + string.Join(" + ", compositeMembers.Select(MemberShortName)) + ").");
-                        break;
-                }
+            IFileMonitor monitor;
+            List<IFileMonitor>? compositeMembers = null;
+            switch (monitorConfig.Type != null ? monitorConfig.Type.ToLowerInvariant() : "")
+            {
+                case "watcher":
+                    monitor = CreateWatcher(src.Path, monitorConfig);
+                    if (logMonitorStartup)
+                        log.Debug("Syncing: " + SourceName(src) + " (watcher).");
+                    break;
+                case "usn":
+                    monitor = CreateUsnOrFallback(src.Path, monitorConfig, stateDb, log);
+                    if (logMonitorStartup)
+                    {
+                        // Degradation notice stays Info; the happy path is Debug.
+                        if (monitor is UsnJournalMonitor)
+                            log.Debug("Syncing: " + SourceName(src) + " (usn).");
+                        else log.Info("Syncing: " + SourceName(src) + " (watcher, USN unavailable).");
+                    }
+                    break;
+                case "polling":
+                    monitor = new PollingMonitor(src.Path, monitorConfig.PollingIntervalSeconds);
+                    if (logMonitorStartup)
+                        log.Debug("Syncing: " + SourceName(src) + " (polling every " + monitorConfig.PollingIntervalSeconds + "s).");
+                    break;
+                default:
+                    compositeMembers = BuildCompositeMembers(
+                        monitorConfig, src.Path, () => CreateWatcher(src.Path, monitorConfig), () => TryCreateUsn(src.Path, monitorConfig, stateDb, log, "skipping USN member"));
+                    monitor = new CompositeMonitor(compositeMembers.ToArray());
+                    if (logMonitorStartup)
+                        log.Debug("Syncing: " + SourceName(src) + " (composite: " + string.Join(" + ", compositeMembers.Select(MemberShortName)) + ").");
+                    break;
+            }
             return (monitor, compositeMembers);
         }
 

@@ -33,7 +33,7 @@ namespace Corpus
     {
         public static IEnumerable<Chunk> Read(Stream stream, int chunkBytes)
         {
-            if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkBytes);
             var buf = new byte[chunkBytes];
             long index = 0;
             while (true)
@@ -54,7 +54,7 @@ namespace Corpus
         // with empty data + IsHole; data chunks fill exactly like Read.
         public static IEnumerable<Chunk> ReadSparse(Stream stream, int chunkBytes, Func<long, bool> isHole)
         {
-            if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkBytes);
             ArgumentNullException.ThrowIfNull(isHole);
             if (!stream.CanSeek) throw new NotSupportedException();
             var buf = new byte[chunkBytes];
@@ -91,8 +91,8 @@ namespace Corpus
             int chunkBytes)
         {
             ArgumentNullException.ThrowIfNull(runs);
-            if (bytesPerCluster <= 0) throw new ArgumentOutOfRangeException(nameof(bytesPerCluster));
-            if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytesPerCluster);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkBytes);
             var n = (int)((volumeLength + chunkBytes - 1) / chunkBytes);
             var map = new bool[n];
             var r = 0;
@@ -123,7 +123,7 @@ namespace Corpus
         // the fixed path, byte-identical.
         public static (int Min, int Max) BuzHashBounds(int avgBytes)
         {
-            if (avgBytes <= 0) throw new ArgumentOutOfRangeException(nameof(avgBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(avgBytes);
             var min = Math.Max(avgBytes / 4, 64);
             var max = (int)Math.Min(4L * avgBytes, 64L * 1024 * 1024);
             if (max < avgBytes) max = avgBytes;
@@ -133,9 +133,9 @@ namespace Corpus
 
         public static IEnumerable<Chunk> ReadVariable(Stream stream, int avgBytes, int minBytes, int maxBytes)
         {
-            if (avgBytes <= 0) throw new ArgumentOutOfRangeException(nameof(avgBytes));
-            if (minBytes <= 0) throw new ArgumentOutOfRangeException(nameof(minBytes));
-            if (maxBytes < minBytes) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(avgBytes);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minBytes);
+            ArgumentOutOfRangeException.ThrowIfLessThan(maxBytes, minBytes);
             if (avgBytes < minBytes || avgBytes > maxBytes) throw new ArgumentOutOfRangeException(nameof(avgBytes));
             ArgumentNullException.ThrowIfNull(stream);
             return ReadVariableCore(stream, MaskFor(avgBytes - minBytes), minBytes, maxBytes);

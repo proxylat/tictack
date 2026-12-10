@@ -11,7 +11,7 @@ namespace TicTack
 {
     public sealed class FileWatcherMonitor : IFileMonitor, IGapSource
     {
-        [DllImport("kernel32.dll", SetLastError = true)]
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr CreateFile(string lpFileName, uint dwDesiredAccess,
             uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition,
             uint dwFlagsAndAttributes, IntPtr hTemplateFile);
@@ -101,7 +101,7 @@ namespace TicTack
                     // Signal immediately before the first read: the kernel starts buffering directory changes only once this call is.
                     _armed.Set();
                     var buf = new byte[_bufferSize];
-            PumpMessages(buf);
+                    PumpMessages(buf);
                 }
                 catch (Exception ex) when (!_stopping)
                 {
@@ -122,27 +122,27 @@ namespace TicTack
 
         private void PumpMessages(byte[] buf)
         {
-                while (!_stopping)
+            while (!_stopping)
+            {
+                uint ret;
+                if (!ReadDirectoryChangesW(_dirHandle, buf, (uint)buf.Length, true,
+                        NotifyFileName | NotifyDirName | NotifySize | NotifyLastWrite,
+                        out ret, IntPtr.Zero, IntPtr.Zero))
                 {
-                    uint ret;
-                    if (!ReadDirectoryChangesW(_dirHandle, buf, (uint)buf.Length, true,
-                            NotifyFileName | NotifyDirName | NotifySize | NotifyLastWrite,
-                            out ret, IntPtr.Zero, IntPtr.Zero))
-                    {
-                        var err = Marshal.GetLastWin32Error();
-                        if (err == 6 || err == 995) break;
-                        FireError(new IOException("ReadDirectoryChangesW error " + err));
-                        break;
-                    }
-                    if (ret == 0)
-                    {
-                        FireError(new IOException("ReadDirectoryChangesW buffer overflow; rescanning"));
-                        Rescan();
-                        SignalGap();
-                        break;
-                    }
-                    ParseEvents(buf, ret);
+                    var err = Marshal.GetLastWin32Error();
+                    if (err == 6 || err == 995) break;
+                    FireError(new IOException("ReadDirectoryChangesW error " + err));
+                    break;
                 }
+                if (ret == 0)
+                {
+                    FireError(new IOException("ReadDirectoryChangesW buffer overflow; rescanning"));
+                    Rescan();
+                    SignalGap();
+                    break;
+                }
+                ParseEvents(buf, ret);
+            }
         }
 
         private void ParseEvents(byte[] buf, uint len)
@@ -163,7 +163,7 @@ namespace TicTack
 
                 switch (action)
                 {
-                    case ActionAdded:   FlushRename(); FireChanged(ChangeType.Created, full); break;
+                    case ActionAdded: FlushRename(); FireChanged(ChangeType.Created, full); break;
                     case ActionRemoved: FlushRename(); FireChanged(ChangeType.Deleted, full); break;
                     case ActionModified: FlushRename(); FireChanged(ChangeType.Modified, full); break;
                     case ActionRenamedOld: _pendingRename = full; break;

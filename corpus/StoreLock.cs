@@ -127,7 +127,7 @@ namespace Corpus
                 i++;
             if (i == 0)
                 throw Refuse(raw);
-            if (!long.TryParse(t.Substring(0, i), NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 0)
+            if (!long.TryParse(t.AsSpan(0, i), NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 0)
                 throw Refuse(raw);
             var suffix = t.Substring(i).ToLowerInvariant();
             try
@@ -160,7 +160,7 @@ namespace Corpus
         }
 
         private static string BuildIdentity() =>
-            $"pid={Process.GetCurrentProcess().Id} host={Environment.MachineName} since={DateTime.UtcNow:o} id={Guid.NewGuid():N}";
+            $"pid={Environment.ProcessId} host={Environment.MachineName} since={DateTime.UtcNow:o} id={Guid.NewGuid():N}";
 
         private static bool TryCreate(string path, string identity, out FileStream? handle)
         {
@@ -230,7 +230,7 @@ namespace Corpus
                 return false;
             if (!host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
                 return true;
-            if (pid == Process.GetCurrentProcess().Id)
+            if (pid == Environment.ProcessId)
                 return true; // fresh own-pid file: a live re-entrant attempt, never steal
             return IsPidAlive(pid);
         }
@@ -279,7 +279,7 @@ namespace Corpus
                 {
                     if (token.StartsWith("pid=", StringComparison.Ordinal))
                     {
-                        if (!int.TryParse(token.Substring(4), NumberStyles.None, CultureInfo.InvariantCulture, out pid))
+                        if (!int.TryParse(token.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out pid))
                             return false;
                     }
                     else if (token.StartsWith("host=", StringComparison.Ordinal))

@@ -687,7 +687,7 @@ namespace Corpus
         // (explicit opt-out) or unresolvable (non-Windows, no MFT).
         // Snapshot-first: the frozen shadow the bytes come from — a live
         // MFT could shift mid-capture and tear the manifest.
-        private static IExclusionResolver? ResolveImageExclusions(CorpusConfig cfg, IBlockSource source, string volume, List<string> cliExcludes, ILogger log)
+        private static MftExclusionResolver? ResolveImageExclusions(CorpusConfig cfg, IBlockSource source, string volume, List<string> cliExcludes, ILogger log)
         {
             var merged = Store.MergeExclusionNames(cfg.Exclude, cliExcludes);
             if (merged.Count == 0)

@@ -288,7 +288,7 @@ namespace Corpus
             return layout;
         }
 
-        private static IExclusionResolver? ResolvePartitionExclusions(PartitionImageInput part, IReadOnlyList<string> excludeNames, ILogger log)
+        private static MftExclusionResolver? ResolvePartitionExclusions(PartitionImageInput part, IReadOnlyList<string> excludeNames, ILogger log)
         {
             if (excludeNames.Count == 0 || !string.Equals(part.Filesystem, "ntfs", StringComparison.OrdinalIgnoreCase))
                 return null;

@@ -46,7 +46,7 @@ namespace Corpus
             var effectivePath = keyPath ?? _overrideKeyPath;
             var path = !string.IsNullOrWhiteSpace(effectivePath)
                 ? effectivePath
-                : Path.Combine(storeRoot, "id.key");
+                : Path.Join(storeRoot, "id.key");
 
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir))

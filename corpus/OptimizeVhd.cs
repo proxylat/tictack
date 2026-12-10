@@ -57,7 +57,7 @@ namespace Corpus
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("--optimize-vhd needs Windows (Hyper-V powershell.exe)");
             var (code, stdout, stderr, _) = ProcessRunner.RunAsync(
-                "powershell.exe " + arguments, Path.GetTempPath(), true, CancellationToken.None, Timeout.Infinite)
+                "powershell.exe " + arguments, Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }

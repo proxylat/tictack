@@ -57,7 +57,7 @@ namespace Corpus
 
         internal static (string? FullPath, bool IsDirectory, bool IsTraversal) ResolveContainedPath(string rootPath, string rawRel)
         {
-            if (rawRel.IndexOf('\0') >= 0)
+            if (rawRel.Contains('\0', StringComparison.Ordinal))
                 return (null, false, true);
 
             var segments = rawRel.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);

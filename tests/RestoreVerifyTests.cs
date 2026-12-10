@@ -27,6 +27,7 @@ public class RestoreVerifyTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_root, true); } catch { }
     }
 
@@ -43,13 +44,13 @@ public class RestoreVerifyTests : IDisposable
             new ExponentialBackoffRetry(1, 0, 1), _validator, new NoVersioning(),
             _deletion, _log, db);
         p.Start();
-        WaitFor(() => _log.Messages.Count(m => m.Contains("Sync complete")) >= 1, "initial sync");
+        WaitFor(() => _log.Messages.Any(m => m.Contains("Sync complete")), "initial sync");
         return p;
     }
 
     // Call after _log.Messages.Clear(): waits for the next completion.
     private void WaitForSecondSync() =>
-        WaitFor(() => _log.Messages.Count(m => m.Contains("Sync complete")) >= 1, "rescan");
+        WaitFor(() => _log.Messages.Any(m => m.Contains("Sync complete")), "rescan");
 
     private static void WaitFor(Func<bool> cond, string what)
     {

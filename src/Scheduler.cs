@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System;
 using System.Collections.Generic;
@@ -25,6 +26,10 @@ namespace TicTack
         private readonly MonitorConfig _monitorConfig;
         private readonly string _stateDir;
         private CancellationTokenSource? _cts;
+
+        private static readonly SearchValues<char> ToolDelimiters = SearchValues.Create(":/\\ \t");
+        private static readonly char[] WordSeparators = [' ', '\t'];
+        private static readonly string[] NotFoundMarkers = [": command not found", ": not found"];
 
         public TimerScheduler(TicTackConfig config, ILogger log)
         {
@@ -257,22 +262,22 @@ namespace TicTack
 
         private void SeedJobEntry(JobConfig job, JobEntry entry, ILogger log)
         {
-        if (entry.Kind != JobKind.Interval && entry.Kind != JobKind.Watch)
-        {
-            var last = _store!.GetLastRun(job.Name!); // set unless zero jobs; runs once per parsed job
-            if (last == null && entry.Kind != JobKind.Once)
+            if (entry.Kind != JobKind.Interval && entry.Kind != JobKind.Watch)
             {
-                // Fresh store (first install or post-quarantine rebuild): no history would read as overdue-since-forever and fire.
-                entry.LastRunOn = DateTime.Today;
-                try { _store.SetLastRun(job.Name!, DateTime.Today); }
-                catch (Exception ex) { log.Debug("Job seed failed for '" + job.Name + "': " + ex.Message); }
-                log.Info("Job '" + job.Name + "' has no run history, waiting for its next scheduled time");
+                var last = _store!.GetLastRun(job.Name!); // set unless zero jobs; runs once per parsed job
+                if (last == null && entry.Kind != JobKind.Once)
+                {
+                    // Fresh store (first install or post-quarantine rebuild): no history would read as overdue-since-forever and fire.
+                    entry.LastRunOn = DateTime.Today;
+                    try { _store.SetLastRun(job.Name!, DateTime.Today); }
+                    catch (Exception ex) { log.Debug("Job seed failed for '" + job.Name + "': " + ex.Message); }
+                    log.Info("Job '" + job.Name + "' has no run history, waiting for its next scheduled time");
+                }
+                else
+                {
+                    entry.LastRunOn = last ?? DateTime.MinValue;
+                }
             }
-            else
-            {
-                entry.LastRunOn = last ?? DateTime.MinValue;
-            }
-        }
         }
 
         private void SeedJobHistory(JobConfig job, JobEntry entry, ILogger log)
@@ -1298,7 +1303,7 @@ namespace TicTack
             JobEntry job, string cmd, string wd, int timeoutMs, bool low, CancellationToken ct)
         {
             if (job.Retry == null || job.Retry.MaxAttempts <= 1)
-                return await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name).ConfigureAwait(false);
+                return await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name, ct).ConfigureAwait(false);
 
             var retry = new ExponentialBackoffRetry(job.Retry.MaxAttempts, job.Retry.DelayMs, job.Retry.Backoff, _log);
             (int ExitCode, string StdOut, string StdErr, bool TimedOut) last = default;
@@ -1306,7 +1311,7 @@ namespace TicTack
             {
                 return await retry.ExecuteAsync(async () =>
                 {
-                    last = await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, ct, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name).ConfigureAwait(false);
+                    last = await ProcessRunner.RunAsync(cmd, wd, redirect: !job.ShowTerminal, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name, ct).ConfigureAwait(false);
                     if (last.TimedOut) return last;
                     if (last.ExitCode != 0) throw new InvalidOperationException("exit " + last.ExitCode);
                     return last;
@@ -1326,7 +1331,7 @@ namespace TicTack
             _log.Info("Running job '" + job.Config.Name + "' on-failure: " + hook);
             // No recursion: a failing pager is logged, never re-paged.
             var (exit, _, err, timedOut) = await ProcessRunner.RunAsync(
-                hook, wd, redirect: true, ct, timeoutMs, low).ConfigureAwait(false);
+                hook, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
             if (timedOut) _log.Error(TimeoutMessage(job.Config.Name + " on-failure", job.TimeoutMinutes));
             else if (exit != 0) _log.Error("Job '" + job.Config.Name + "' on-failure exited " + exit + ": " + err);
             else _log.Info("Job '" + job.Config.Name + "' on-failure completed");
@@ -1390,9 +1395,9 @@ namespace TicTack
         // Failure-point hint for the two service-account signatures.
         internal static string? JobFailureHint(string stderr, string? command)
         {
-            if (stderr.IndexOf("is not recognized", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                stderr.IndexOf("command not found", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                stderr.IndexOf(": not found", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (stderr.Contains("is not recognized", StringComparison.OrdinalIgnoreCase) ||
+                stderr.Contains("command not found", StringComparison.OrdinalIgnoreCase) ||
+                stderr.Contains(": not found", StringComparison.OrdinalIgnoreCase))
             {
                 var tool = ParseMissingTool(stderr) ?? FirstWord(command);
                 var script = OperatingSystem.IsWindows() ? @"service\win\add-tool-env.bat" : "service/linux/add-tool-env.sh";
@@ -1400,8 +1405,8 @@ namespace TicTack
                     (tool != null ? "'" + tool + "' must be resolvable — run " + script + " " + tool + ", then restart the service."
                                    : "bare commands must be resolvable — run " + script + " <name>, then restart the service.");
             }
-            if (stderr.IndexOf("Access is denied", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                stderr.IndexOf("Permission denied", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (stderr.Contains("Access is denied", StringComparison.OrdinalIgnoreCase) ||
+                stderr.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
             {
                 return OperatingSystem.IsWindows()
                     ? "Job runs as LocalSystem: grant NT AUTHORITY\\SYSTEM read/execute on the paths this command touches."
@@ -1420,14 +1425,14 @@ namespace TicTack
                 if (close > open + 1)
                     return stderr.Substring(open + 1, close - open - 1);
             }
-            foreach (var marker in new[] { ": command not found", ": not found" })
+            foreach (var marker in NotFoundMarkers)
             {
                 var at = stderr.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
                 if (at <= 0) continue;
-                var head = stderr.Substring(0, at).TrimEnd();
-                var cut = head.LastIndexOfAny(new[] { ':', '/', '\\', ' ', '\t' });
-                var tool = cut >= 0 ? head.Substring(cut + 1) : head;
-                if (tool.Length > 0) return tool;
+                var head = stderr.AsSpan(0, at).TrimEnd();
+                var cut = head.LastIndexOfAny(ToolDelimiters);
+                var tool = cut >= 0 ? head[(cut + 1)..] : head;
+                if (tool.Length > 0) return tool.ToString();
             }
             return null;
         }
@@ -1435,7 +1440,7 @@ namespace TicTack
         internal static string? FirstWord(string? command)
         {
             if (string.IsNullOrWhiteSpace(command)) return null;
-            var word = command.TrimStart().Split(new[] { ' ', '\t' }, 2)[0].Trim('"');
+            var word = command.TrimStart().Split(WordSeparators, 2)[0].Trim('"');
             return word.Length > 0 ? word : null;
         }
 
@@ -1477,7 +1482,7 @@ namespace TicTack
 
         public enum OverlapPolicy { Skip, Queue }
 
-        private class JobEntry
+        private sealed class JobEntry
         {
             public JobConfig Config { get; set; } = null!;
             public TimeSpan TimeOfDay { get; set; }
@@ -1538,7 +1543,7 @@ namespace TicTack
             var pre = sub(cfg.PreCommand);
             _log.Info("Running job '" + cfg.Name + "' pre-command: " + pre);
             var (preExit, _, preErr, preTimedOut) = await ProcessRunner.RunAsync(
-                pre, wd, redirect: true, ct, timeoutMs, low).ConfigureAwait(false);
+                pre, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
             if (preTimedOut || preExit != 0)
             {
                 _log.Error(preTimedOut
@@ -1558,7 +1563,7 @@ namespace TicTack
             var post = sub(cfg.PostCommand);
             _log.Info("Running job '" + cfg.Name + "' post-command: " + post);
             var (postExit, _, postErr, postTimedOut) = await ProcessRunner.RunAsync(
-                post, wd, redirect: true, ct, timeoutMs, low).ConfigureAwait(false);
+                post, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
             if (postTimedOut) _log.Error(TimeoutMessage(cfg.Name + " post-command", job.TimeoutMinutes));
             else if (postExit != 0) _log.Error("Job '" + cfg.Name + "' post-command exited " + postExit + ": " + postErr);
             else _log.Info("Job '" + cfg.Name + "' post-command completed");

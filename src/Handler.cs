@@ -50,8 +50,8 @@ namespace TicTack
 
     public class FileAccessor : IFileAccessor
     {
-        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-        static extern int OpenFile(string path, int flags);
+        [DllImport("libc", EntryPoint = "open", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
+        static extern int OpenFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern IntPtr CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
@@ -91,14 +91,14 @@ namespace TicTack
 
         public Stream OpenRead(string path) => OpenReadInternal(path, rootFull: null);
 
-        public Stream OpenReadWithinRoot(string path, string rootFull)
+        public static Stream OpenReadWithinRoot(string path, string rootFull)
         {
             if (string.IsNullOrWhiteSpace(rootFull))
                 throw new ArgumentException("Root path is required.", nameof(rootFull));
             return OpenReadInternal(path, rootFull);
         }
 
-        private static Stream OpenReadInternal(string path, string? rootFull)
+        private static FileStream OpenReadInternal(string path, string? rootFull)
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -323,7 +323,7 @@ namespace TicTack
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        static extern bool GetVolumeNameForVolumeMountPoint(string volumeMountPoint, StringBuilder volumeName, uint bufferLength);
+        static extern bool GetVolumeNameForVolumeMountPoint(string volumeMountPoint, [Out] char[] volumeName, uint bufferLength);
 
         internal sealed class SnapshotEntry
         {
@@ -343,7 +343,7 @@ namespace TicTack
 
         // Cheap usability check for factory fallback: create + init only,
         // no snapshot side effects. Privilege failures surface here.
-        public void Probe()
+        public static void Probe()
         {
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("VSS snapshots require Windows.");
@@ -415,7 +415,7 @@ namespace TicTack
             SnapshotEntry? entry;
             lock (_gate)
             {
-                if (_disposed) throw new ObjectDisposedException(nameof(VssFileAccessor));
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 _cache.TryGetValue(canonicalVolume, out entry);
                 if (entry != null && DateTime.UtcNow - entry.CreatedUtc < SnapshotTtl
                     && SnapshotMatchesLive(entry, fullPath, volumeRoot))
@@ -521,9 +521,12 @@ namespace TicTack
 
         internal static string CanonicalVolumeName(string volumeRoot)
         {
-            var sb = new StringBuilder(50);
-            if (GetVolumeNameForVolumeMountPoint(volumeRoot, sb, (uint)sb.Capacity))
-                return sb.ToString();
+            var buf = new char[50];
+            if (GetVolumeNameForVolumeMountPoint(volumeRoot, buf, (uint)buf.Length))
+            {
+                var nul = Array.IndexOf(buf, '\0');
+                return nul >= 0 ? new string(buf, 0, nul) : new string(buf);
+            }
             throw new IOException("VSS: cannot resolve volume name for: " + volumeRoot + " (win32 " + Marshal.GetLastWin32Error() + ")");
         }
 
@@ -532,7 +535,7 @@ namespace TicTack
             var rel = fullPath.StartsWith(volumeRoot, StringComparison.OrdinalIgnoreCase)
                 ? fullPath.Substring(volumeRoot.Length).TrimStart('\\', '/')
                 : throw new IOException("VSS: path escapes its volume: " + fullPath);
-            return deviceObject.EndsWith("\\", StringComparison.Ordinal)
+            return deviceObject.EndsWith('\\')
                 ? deviceObject + rel
                 : deviceObject + "\\" + rel;
         }
@@ -588,7 +591,7 @@ namespace TicTack
                 var canonical = VssFileAccessor.CanonicalVolumeName(root);
                 entry = accessor.CreateSnapshot(canonical);
                 var mapped = VssFileAccessor.MapToSnapshot(entry.DeviceObject, root, fullPath);
-                if (!mapped.EndsWith("\\", StringComparison.Ordinal)) mapped += "\\";
+                if (!mapped.EndsWith('\\')) mapped += "\\";
                 mountPath = Path.Combine(Path.GetTempPath(), "tictack-vss-" + Guid.NewGuid().ToString("n"));
                 Directory.CreateSymbolicLink(mountPath, mapped);
                 return new VssSnapshotScope(accessor, entry, mountPath);

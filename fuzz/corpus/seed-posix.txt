@@ -1,0 +1,2 @@
+/var/log/*.gz
+/var/log/syslog.1.gz

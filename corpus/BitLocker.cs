@@ -147,7 +147,7 @@ namespace Corpus
                 if (idx < 0)
                     continue;
                 var id = line.Substring(idx + 3).Trim().TrimEnd('\r');
-                if (id.StartsWith("{", StringComparison.Ordinal) && id.EndsWith("}", StringComparison.Ordinal)
+                if (id.StartsWith('{') && id.EndsWith('}')
                     && !ids.Contains(id, StringComparer.Ordinal))
                     ids.Add(id);
             }

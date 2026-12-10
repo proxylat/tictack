@@ -41,10 +41,10 @@ namespace Corpus
         private static extern bool DeviceIoControl(SafeFileHandle hDevice, uint dwIoControlCode, ref DuplicateExtentsData lpInBuffer, int nInBufferSize, IntPtr lpOutBuffer, int nOutBufferSize, out int lpBytesReturned, IntPtr lpOverlapped);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool GetVolumePathNameW(string lpszFileName, StringBuilder lpszVolumePathName, int cchBufferLength);
+        private static extern bool GetVolumePathNameW(string lpszFileName, [Out] char[] lpszVolumePathName, int cchBufferLength);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool GetVolumeInformationW(string lpRootPathName, StringBuilder? lpVolumeNameBuffer, int nVolumeNameSize, out uint lpVolumeSerialNumber, out uint lpMaximumComponentLength, out uint lpFileSystemFlags, StringBuilder lpFileSystemNameBuffer, int nFileSystemNameSize);
+        private static extern bool GetVolumeInformationW(string lpRootPathName, [Out] char[]? lpVolumeNameBuffer, int nVolumeNameSize, out uint lpVolumeSerialNumber, out uint lpMaximumComponentLength, out uint lpFileSystemFlags, [Out] char[] lpFileSystemNameBuffer, int nFileSystemNameSize);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool GetDiskFreeSpaceW(string lpRootPathName, out uint lpSectorsPerCluster, out uint lpBytesPerSector, out uint lpNumberOfFreeClusters, out uint lpTotalNumberOfClusters);
@@ -172,18 +172,20 @@ namespace Corpus
 
         private static string VolumeOf(string fullPath)
         {
-            var sb = new StringBuilder(512);
-            if (!GetVolumePathNameW(fullPath, sb, sb.Capacity))
+            var buf = new char[512];
+            if (!GetVolumePathNameW(fullPath, buf, buf.Length))
                 throw new IOException($"GetVolumePathNameW({fullPath}) failed: {Marshal.GetLastWin32Error()}");
-            return sb.ToString();
+            var nul = Array.IndexOf(buf, '\0');
+            return nul >= 0 ? new string(buf, 0, nul) : new string(buf);
         }
 
         private static string FilesystemOf(string volumeRoot)
         {
-            var fs = new StringBuilder(32);
-            if (!GetVolumeInformationW(volumeRoot, null, 0, out _, out _, out _, fs, fs.Capacity))
+            var fs = new char[32];
+            if (!GetVolumeInformationW(volumeRoot, null, 0, out _, out _, out _, fs, fs.Length))
                 throw new IOException($"GetVolumeInformationW({volumeRoot}) failed: {Marshal.GetLastWin32Error()}");
-            return fs.ToString();
+            var nul = Array.IndexOf(fs, '\0');
+            return nul >= 0 ? new string(fs, 0, nul) : new string(fs);
         }
 
         private static long ClusterBytes(string volumeRoot)

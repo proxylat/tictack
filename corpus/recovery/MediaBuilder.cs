@@ -128,10 +128,10 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(log);
             if (!Directory.Exists(publishDir))
                 throw new InvalidDataException($"publish dir missing: {publishDir}");
-            var corpusDir = Path.Combine(stageDir, "Corpus");
+            var corpusDir = Path.Join(stageDir, "Corpus");
             Directory.CreateDirectory(corpusDir);
             CopyDir(publishDir, corpusDir);
-            File.WriteAllText(Path.Combine(corpusDir, "config_corpus.yaml"), BakedConfig(opts));
+            File.WriteAllText(Path.Join(corpusDir, "config_corpus.yaml"), BakedConfig(opts));
             var assets = FindAssetsDir();
             foreach (var file in new[] { "restore.cmd", "README-restore.txt" })
                 File.Copy(Path.Combine(assets, file), Path.Combine(corpusDir, file), overwrite: true);

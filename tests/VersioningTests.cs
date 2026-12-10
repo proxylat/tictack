@@ -17,6 +17,7 @@ public class VersioningTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_baseDir, true); } catch { }
     }
 

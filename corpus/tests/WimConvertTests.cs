@@ -350,7 +350,7 @@ public sealed class WimConvertTests : IDisposable
         async Task Run(string args)
         {
             var (code, _, stderr, _) = await ProcessRunner.RunAsync(
-                WimlibRunner.DefaultBinaryPath + " " + args, _dir, true, CancellationToken.None, Timeout.Infinite);
+                WimlibRunner.DefaultBinaryPath + " " + args, _dir, true, Timeout.Infinite, ct: CancellationToken.None);
             Assert.True(code == 0, args + " failed: " + stderr);
         }
         var wim = Path.Combine(_dir, "base.wim");

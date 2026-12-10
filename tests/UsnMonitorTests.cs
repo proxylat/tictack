@@ -13,6 +13,7 @@ public class UsnMonitorTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_dir, true); } catch { }
     }
 
@@ -137,8 +138,12 @@ public class UsnMonitorTests : IDisposable
             m.SeedWatchDirs();
             var rec = new UsnJournalMonitor.UsnRecord
             {
-                FileRef = 0xF1, ParentRef = 0xB0, Usn = 1,
-                Reason = FileCreate | Close, Attributes = 0x80, FileName = "x.txt",
+                FileRef = 0xF1,
+                ParentRef = 0xB0,
+                Usn = 1,
+                Reason = FileCreate | Close,
+                Attributes = 0x80,
+                FileName = "x.txt",
             };
             m.Dispatch(rec);
             Assert.Equal(1, m.PrefilteredSkips);
@@ -155,8 +160,12 @@ public class UsnMonitorTests : IDisposable
             m.SeedWatchDirs();
             var rec = new UsnJournalMonitor.UsnRecord
             {
-                FileRef = 0xF1, ParentRef = 0xB0, Usn = 1,
-                Reason = FileCreate | Close, Attributes = 0x80, FileName = "x.txt",
+                FileRef = 0xF1,
+                ParentRef = 0xB0,
+                Usn = 1,
+                Reason = FileCreate | Close,
+                Attributes = 0x80,
+                FileName = "x.txt",
             };
             m.Dispatch(rec);
             Assert.Equal(0, m.PrefilteredSkips);

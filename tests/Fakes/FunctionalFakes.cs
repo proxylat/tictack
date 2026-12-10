@@ -16,7 +16,7 @@ public class EventMonitor : IFileMonitor
 
     public void Start() => Started = true;
     public void Stop() => Started = false;
-    public void Dispose() { }
+    public void Dispose() { GC.SuppressFinalize(this); }
 }
 
 public sealed class GapEventMonitor : EventMonitor, IGapSource
@@ -81,7 +81,7 @@ public sealed class CountingComparer : IFileComparer
 {
     private readonly IFileComparer _inner;
 
-    public int Calls;
+    public int Calls { get; private set; }
 
     public CountingComparer(IFileComparer inner) => _inner = inner;
 
@@ -98,8 +98,8 @@ public sealed class RecordingValidator : IValidator
 {
     private readonly IValidator _inner;
 
-    public int Calls;
-    public FileSnapshot? LastSnapshot;
+    public int Calls { get; private set; }
+    public FileSnapshot? LastSnapshot { get; private set; }
 
     public RecordingValidator(IValidator inner) => _inner = inner;
 

@@ -11,7 +11,7 @@ internal static class TestAlertGuard
 
 public class AlertTests : IDisposable
 {
-    public void Dispose() => DesktopAlert.Configure(null);
+    public void Dispose() { GC.SuppressFinalize(this); DesktopAlert.Configure(null); }
 
     [Fact]
     public void Write_CreatesFileThenCoolsDown()

@@ -50,7 +50,7 @@ namespace TicTack
 
         public void Start(CancellationToken ct)
         {
-            _loop = Task.Run(() => LoopAsync(ct));
+            _loop = Task.Run(() => LoopAsync(ct), CancellationToken.None);
         }
 
         // No new items. The loop finishes the in-flight item, releases
@@ -106,7 +106,7 @@ namespace TicTack
                     {
                         // Shutdown mid-item: the rename may already be
                         // durable without an upsert — safe (re-copies).
-                        item.Done.TrySetCanceled();
+                        item.Done.TrySetCanceled(ct);
                         continue;
                     }
                     item.Done.TrySetResult(fresh);
@@ -117,7 +117,7 @@ namespace TicTack
             {
                 // Abandon path: release anyone still queued so no funnel
                 // waits forever on a loop that is gone.
-                while (_queue.Reader.TryRead(out var pending)) pending.Done.TrySetCanceled();
+                while (_queue.Reader.TryRead(out var pending)) pending.Done.TrySetCanceled(CancellationToken.None);
             }
         }
 

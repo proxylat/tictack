@@ -157,7 +157,7 @@ namespace TicTack
 
         // glibc only: the struct layout below is glibc's. musl/macOS have
         // no libc.so.6, so the load fails and callers take the fallback.
-        [DllImport("libc.so.6", SetLastError = true)]
-        private static extern int stat(string pathname, out StatBuffer buf);
+        [DllImport("libc.so.6", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
+        private static extern int stat([MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, out StatBuffer buf);
     }
 }

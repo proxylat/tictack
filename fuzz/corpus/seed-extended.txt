@@ -1,0 +1,2 @@
+*.bin
+\\?\C:\very\long\path\segment\file.bin

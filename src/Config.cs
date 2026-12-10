@@ -562,7 +562,7 @@ namespace TicTack
                 valid = false;
             }
             if (!string.IsNullOrEmpty(src.RemoteEndpoint) && (src.RemotePsk == null || src.RemotePsk.Length == 0))
-                { log.Error("remote_sync PSK is required for remote source: " + src.Path); valid = false; }
+            { log.Error("remote_sync PSK is required for remote source: " + src.Path); valid = false; }
             return ValidateDestinations(src, destinations, log) && valid;
         }
 
@@ -746,7 +746,7 @@ namespace TicTack
                 int numStart = i;
                 while (i < s.Length && char.IsDigit(s[i])) i++;
                 if (i == numStart) return false;
-                if (!long.TryParse(s.Substring(numStart, i - numStart), NumberStyles.Integer, CultureInfo.InvariantCulture, out var num)) return false;
+                if (!long.TryParse(s.AsSpan(numStart, i - numStart), NumberStyles.Integer, CultureInfo.InvariantCulture, out var num)) return false;
                 while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
                 int unitStart = i;
                 while (i < s.Length && char.IsLetter(s[i])) i++;

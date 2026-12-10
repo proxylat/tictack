@@ -34,15 +34,29 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
-      - name: Build and test
+      - name: Build and test (parallel TicTack & Corpus)
         shell: bash
         run: |
-          dotnet build src/TicTack.csproj -c Release --nologo
-          dotnet build corpus/Corpus.csproj -c Release --nologo
           FILTER="--filter Category!=Perf"
           if [ "$RUNNER_OS" = "Linux" ]; then FILTER="--filter Category!=Windows&Category!=Perf"; fi
-          dotnet test tests/TicTack.Tests.csproj -c Release $FILTER
-          dotnet test corpus/tests/Corpus.Tests.csproj -c Release --filter "Category!=Perf"
+          (
+            dotnet build src/TicTack.csproj -c Release --nologo
+            # shellcheck disable=SC2086
+            dotnet test tests/TicTack.Tests.csproj -c Release $FILTER
+          ) >tictack-verify.log 2>&1 &
+          pid_t=$!
+          (
+            dotnet build corpus/Corpus.csproj -c Release --nologo
+            dotnet test corpus/tests/Corpus.Tests.csproj -c Release --filter "Category!=Perf"
+          ) >corpus-verify.log 2>&1 &
+          pid_c=$!
+          set +e
+          wait "$pid_t"; rc_t=$?
+          wait "$pid_c"; rc_c=$?
+          set -e
+          cat tictack-verify.log
+          cat corpus-verify.log
+          [ "$rc_t" -eq 0 ] && [ "$rc_c" -eq 0 ]
 
   release-tictack-win:
     if: startsWith(inputs.tag || github.ref_name, 'v')

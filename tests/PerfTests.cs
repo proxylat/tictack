@@ -4,7 +4,7 @@ using Xunit.Abstractions;
 namespace TicTack;
 
 [CollectionDefinition("SerialPerf", DisableParallelization = true)]
-public sealed class SerialPerfCollection { }
+public sealed class SerialPerfGroup { }
 
 [Collection("SerialPerf")]
 [Trait("Category", "Perf")]

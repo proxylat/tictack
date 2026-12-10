@@ -5,7 +5,16 @@ on:
     paths:
       - 'src/Filter.cs'
       - 'src/PathUtil.cs'
+      - 'src/ConfigGuard.cs'
+      - 'src/DestinationGuard.cs'
+      - 'src/DeletionGuard.cs'
+      - 'src/ProcessHardening.cs'
+      - 'src/RemoteSandbox.cs'
+      - 'src/RemoteProto.cs'
+      - 'src/Validator.cs'
       - 'tests/**'
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -17,19 +26,30 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
       - name: Install Stryker.NET
-        run: dotnet tool install -g dotnet-stryker
+        run: dotnet tool install -g dotnet-stryker --version 5.2.0
       - name: Run targeted mutation tests
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           export PATH="$HOME/.dotnet/tools:$PATH"
+          SINCE_ARG=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            SINCE_ARG="--since:origin/main"
+          fi
+          # shellcheck disable=SC2086
           dotnet stryker \
             --project src/TicTack.csproj \
             --test-project tests/TicTack.Tests.csproj \
-            --mutate "['src/Filter.cs','src/PathUtil.cs']" \
+            --mutate "['src/Filter.cs','src/PathUtil.cs','src/ConfigGuard.cs','src/DestinationGuard.cs','src/DeletionGuard.cs','src/ProcessHardening.cs','src/RemoteSandbox.cs','src/RemoteProto.cs','src/Validator.cs']" \
             --test-case-filter "Category!=Windows&Category!=Perf" \
+            --threshold-break 80 \
+            $SINCE_ARG \
             --reporter markdown --reporter html
       - name: Upload Stryker report
         if: always()

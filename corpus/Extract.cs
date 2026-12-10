@@ -85,7 +85,7 @@ namespace Corpus
                 throw new ExtractRefusedException($"extract: invalid --snapshot '{generation}' (must be a positive generation number)");
             if (File.Exists(outDir))
                 throw new ExtractRefusedException($"extract: --out '{outDir}' is a file, refusing", outDir);
-            var keyPath = Path.Combine(storeRoot, "id.key");
+            var keyPath = Path.Join(storeRoot, "id.key");
             if (!File.Exists(keyPath))
                 throw new ExtractRefusedException($"extract: store '{storeRoot}' has no id.key (not a corpus store?)", storeRoot);
             if (!File.Exists(dbPath))
@@ -611,7 +611,7 @@ namespace Corpus
         private const long MaxCacheBytes = 64L * 1024 * 1024;
         // Bounded parallel-decode width, same clamp as Store.EncodeWindow.
         private static readonly int DecodeDop = Math.Clamp(Environment.ProcessorCount, 2, 16);
-        internal static int? DecodeDopOverride = null; // tests only: forces worker count
+        internal static int? DecodeDopOverride; // tests only: forces worker count
         private readonly SnapshotManifest _manifest;
         private readonly int _generation;
         private readonly string _packsDir;
@@ -1016,8 +1016,7 @@ namespace Corpus
         public void Read(long byteOffset, byte[] buffer, int bufOffset, int count, bool zeroUnmapped)
         {
             ArgumentNullException.ThrowIfNull(buffer);
-            if (byteOffset < 0)
-                throw new ArgumentOutOfRangeException(nameof(byteOffset));
+            ArgumentOutOfRangeException.ThrowIfNegative(byteOffset);
             if (bufOffset < 0 || bufOffset > buffer.Length || count < 0 || count > buffer.Length - bufOffset)
                 throw new ArgumentOutOfRangeException(nameof(count));
             var remaining = count;

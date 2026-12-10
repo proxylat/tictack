@@ -178,10 +178,10 @@ namespace Corpus
     // Fake for Linux-green tests: records calls, canned health.
     public sealed class FakeHyperVRunner : IHyperVRunner
     {
-        public readonly IList<string> Calls = new List<string>();
-        public string Health = "heartbeat OkApplicationsHealthy";
-        public bool FailBoot;
-        public bool FailHealth;
+        public IList<string> Calls { get; } = new List<string>();
+        public string Health { get; set; } = "heartbeat OkApplicationsHealthy";
+        public bool FailBoot { get; set; }
+        public bool FailHealth { get; set; }
 
         public string Boot(string vhdxPath, string vmName)
         {

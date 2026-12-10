@@ -87,8 +87,8 @@ namespace TicTack
         private readonly Action<CopyCheckpoint>? _checkpoint;
         private readonly ILogger? _log;
 
-        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-        static extern int OpenDirectory(string path, int flags);
+        [DllImport("libc", EntryPoint = "open", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
+        static extern int OpenDirectory([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
         [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
         static extern int Fsync(int fd);
@@ -329,10 +329,10 @@ namespace TicTack
             try
             {
                 int read;
-                while ((read = await srcStream.ReadAsync(buffer, 0, FileHasher.BufferSize, ct).ConfigureAwait(false)) > 0)
+                while ((read = await srcStream.ReadAsync(buffer.AsMemory(0, FileHasher.BufferSize), ct).ConfigureAwait(false)) > 0)
                 {
                     hasher.AppendData(buffer, 0, read);
-                    await dstStream.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                    await dstStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 }
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
@@ -351,13 +351,13 @@ namespace TicTack
             try
             {
                 int read;
-                while ((read = await srcStream.ReadAsync(buffer, 0, FileHasher.BufferSize, ct).ConfigureAwait(false)) > 0)
+                while ((read = await srcStream.ReadAsync(buffer.AsMemory(0, FileHasher.BufferSize), ct).ConfigureAwait(false)) > 0)
                 {
                     hasher?.AppendData(buffer, 0, read);
                     if (buffer.AsSpan(0, read).IndexOfAnyExcept((byte)0) < 0)
                         dstStream.Seek(read, SeekOrigin.Current);
                     else
-                        await dstStream.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                        await dstStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 }
                 dstStream.SetLength(srcStream.Length);
                 dstStream.Seek(srcStream.Length, SeekOrigin.Begin);
@@ -384,10 +384,10 @@ namespace TicTack
                     while (rem > 0)
                     {
                         var take = (int)Math.Min(FileHasher.BufferSize, rem);
-                        var read = await srcStream.ReadAsync(buffer, 0, take, ct).ConfigureAwait(false);
+                        var read = await srcStream.ReadAsync(buffer.AsMemory(0, take), ct).ConfigureAwait(false);
                         if (read == 0) break;
                         hasher?.AppendData(buffer, 0, read);
-                        await dstStream.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                        await dstStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                         rem -= read;
                     }
                     cursor = range.FileOffset + range.Length;
@@ -613,7 +613,7 @@ namespace TicTack
                     if (Fsync(fd) != 0) { DirSyncError = Marshal.GetLastSystemError(); DirSyncStep = "flush"; return false; }
                     return true;
                 }
-                finally { Close(fd); }
+                finally { _ = Close(fd); }
             }
             if (OperatingSystem.IsWindows())
             {
@@ -750,7 +750,7 @@ namespace TicTack
         }
 
         // A directory fsync flushes every pending entry change in that dir, so one sync per affected parent covers the.
-        
+
         private void SyncParents(string oldPath, string newPath)
         {
 
@@ -765,7 +765,7 @@ namespace TicTack
                 if (!CopyAction.FlushDirectory(parent))
                     _log?.Debug("Rename directory sync failed: " + parent);
             }
-        
+
         }
     }
 }

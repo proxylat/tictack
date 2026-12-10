@@ -23,10 +23,8 @@ namespace Corpus
         {
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("ESP live read needs Windows block-device paths.");
-            if (offsetBytes < 0)
-                throw new ArgumentOutOfRangeException(nameof(offsetBytes));
-            if (lengthBytes <= 0)
-                throw new ArgumentOutOfRangeException(nameof(lengthBytes));
+            ArgumentOutOfRangeException.ThrowIfNegative(offsetBytes);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lengthBytes);
             _devicePath = Resolve(diskNumber, offsetBytes, lengthBytes)
                 ?? throw new InvalidDataException($"no live volume matches disk {diskNumber} offset {offsetBytes} length {lengthBytes} (single-extent volumes only; spanned/striped never match)");
             _useUnbuffered = useUnbuffered;

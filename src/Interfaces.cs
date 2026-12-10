@@ -93,6 +93,10 @@ namespace TicTack
 
         public override int GetHashCode() => HashCode.Combine(Length, LastWriteTimeUtcTicks);
 
+        public static bool operator ==(FileSnapshot left, FileSnapshot right) => left.Equals(right);
+
+        public static bool operator !=(FileSnapshot left, FileSnapshot right) => !left.Equals(right);
+
         public static bool TryRead(string path, out FileSnapshot snapshot)
         {
             try

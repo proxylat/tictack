@@ -70,8 +70,9 @@ namespace TicTack
         }
 
         public static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunAsync(
-            string command, string workingDir, bool redirect, CancellationToken ct = default, int timeoutMs = TimeoutMs,
-            bool lowPriority = false, bool sandbox = false, string? sandboxLevel = null, string? sandboxName = null)
+            string command, string workingDir, bool redirect, int timeoutMs = TimeoutMs,
+            bool lowPriority = false, bool sandbox = false, string? sandboxLevel = null, string? sandboxName = null,
+            CancellationToken ct = default)
         {
             bool useAppContainer = OperatingSystem.IsWindows()
                 && string.Equals(sandboxLevel, "appcontainer", StringComparison.OrdinalIgnoreCase);
@@ -89,8 +90,8 @@ namespace TicTack
                 Task<string>? stdout = null, stderr = null;
                 if (redirect)
                 {
-                    stdout = (acProc?.Stdout ?? p.StandardOutput).ReadToEndAsync();
-                    stderr = (acProc?.Stderr ?? p.StandardError).ReadToEndAsync();
+                    stdout = (acProc?.Stdout ?? p.StandardOutput).ReadToEndAsync(ct);
+                    stderr = (acProc?.Stderr ?? p.StandardError).ReadToEndAsync(ct);
                 }
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

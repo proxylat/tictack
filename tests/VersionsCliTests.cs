@@ -16,6 +16,7 @@ public class VersionsCliTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_baseDir, true); } catch { }
     }
 

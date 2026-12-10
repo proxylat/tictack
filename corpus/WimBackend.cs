@@ -66,7 +66,7 @@ namespace Corpus
                 throw new WimSplitRefusedException(_binaryPath, $"wimlib-imagex not found at {_binaryPath} — install wimlib; refusing rather than running nothing");
             // Unbounded wait: splits run for minutes on multi-GB WIMs.
             var (code, stdout, stderr, _) = ProcessRunner.RunAsync(
-                _binaryPath + " " + arguments, Path.GetTempPath(), true, CancellationToken.None, Timeout.Infinite)
+                _binaryPath + " " + arguments, Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }
@@ -119,7 +119,7 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(log);
             if (string.IsNullOrWhiteSpace(swmTarget))
                 throw new SingleFileTargetMissingException("--split-swm");
-            if (fileSizeMb <= 0) throw new ArgumentOutOfRangeException(nameof(fileSizeMb));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fileSizeMb);
             if (!File.Exists(wimPath))
                 throw new SingleFileSourceNotFoundException(wimPath);
             if (wimPath.EndsWith(".esd", StringComparison.OrdinalIgnoreCase))
@@ -258,7 +258,7 @@ namespace Corpus
             {
                 var t = line.TrimStart();
                 if (t.StartsWith("Index", StringComparison.OrdinalIgnoreCase)
-                    && t.Length > 5 && t[5..].TrimStart().StartsWith(":", StringComparison.Ordinal))
+                    && t.Length > 5 && t[5..].TrimStart().StartsWith(':'))
                     count++;
             }
             return count;

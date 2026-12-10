@@ -83,8 +83,7 @@ namespace Corpus
                 BitConverter.GetBytes(mftRuns[i].StartLcn).CopyTo(buf, i * 16);
                 BitConverter.GetBytes(mftRuns[i].ClusterCount).CopyTo(buf, (i * 16) + 8);
             }
-            using var sha = SHA256.Create();
-            return Convert.ToHexString(sha.ComputeHash(buf)).ToLowerInvariant();
+            return Convert.ToHexStringLower(SHA256.HashData(buf));
         }
 
         // Null-tolerant: a side without a fingerprint (file sources, old

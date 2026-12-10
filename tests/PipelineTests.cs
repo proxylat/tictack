@@ -41,6 +41,7 @@ public class PipelineTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         _pipeline.Dispose();
         try { Directory.Delete(_root, true); } catch { }
     }
@@ -762,7 +763,9 @@ public class PipelineTests : IDisposable
             var copy = new RecordingAction(new CopyAction(new FileAccessor()));
             var cfg = new SourceConfig
             {
-                Path = src, Destination = dst, DebounceSeconds = 0.05,
+                Path = src,
+                Destination = dst,
+                DebounceSeconds = 0.05,
                 Filter = new FilterConfig { MaxFileSizeMb = "1" },
                 Sync = new SyncConfig { Verification = "size" }
             };

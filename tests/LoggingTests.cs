@@ -6,7 +6,7 @@ namespace TicTack;
 // so a parallel test class cannot write into (or read from) the redirected
 // writer.
 [CollectionDefinition("SerialConsole", DisableParallelization = true)]
-public sealed class SerialConsoleCollection { }
+public sealed class SerialConsoleGroup { }
 
 [Collection("SerialConsole")]
 public class LoggingTests
@@ -273,7 +273,7 @@ public class LoggingTests
             var content = File.ReadAllText(path);
             // First occurrence + one closing count line; the two middle
             // repeats never hit disk.
-            Assert.Equal(2, Regex.Matches(content, "same storm").Count);
+            Assert.Equal(2, Regex.Count(content, "same storm"));
             Assert.Contains("(repeated 2x)", content);
             Assert.Contains("after", content);
         }
