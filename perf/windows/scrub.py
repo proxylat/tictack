@@ -64,7 +64,7 @@ def redact_path_value(v):
     if not v:
         return v
     low = v.lower()
-    if low.startswith("c:\\windows") or low.startswith("\\\\?\\volume{"):
+    if low.startswith(("c:\\windows", "\\\\?\\volume{")):
         return v
     if re.match(r"^(?:[A-Za-z]:\\|\\\\[^\\]+\\)", v):
         # Preserve only the filename for non-system paths

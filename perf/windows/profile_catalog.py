@@ -17,8 +17,50 @@ Stdlib only, no dependencies.
 
 import sys
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from datetime import datetime
 from pathlib import Path
+
+
+def _parse_xml_safe(path):
+    """Parse namespaced XML via expat (rejects DTDs/external entities)."""
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+    stack = []
+    root = None
+
+    def fmt_tag(name):
+        if " " in name:
+            uri, local = name.split(" ", 1)
+            return f"{{{uri}}}{local}"
+        return name
+
+    def start(name, attrs):
+        nonlocal root
+        el = ET.Element(fmt_tag(name), {fmt_tag(k): v for k, v in attrs.items()})
+        if stack:
+            stack[-1].append(el)
+        else:
+            root = el
+        stack.append(el)
+
+    def end(_name):
+        stack.pop()
+
+    def data(txt):
+        if stack:
+            cur = stack[-1]
+            cur.text = (cur.text or "") + txt
+
+    def forbid_dtd(*_args, **_kwargs):
+        raise ValueError("DTD declarations are forbidden")
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = data
+    parser.StartDoctypeDeclHandler = forbid_dtd
+    with open(path, "rb") as f:
+        parser.ParseFile(f)
+    return root
 
 NS = "http://tempuri.org/SerializableElement.xsd"
 HERE = Path(__file__).resolve().parent
@@ -42,7 +84,7 @@ TABLE_NAMES = {
 def parse_profile(path):
     """(data, view_order). data: {schema_guid: {preset_name: {...}}};
     view_order: [(guid, preset_name)] in WPA view position."""
-    root = ET.parse(path).getroot()
+    root = _parse_xml_safe(path)
     out = {}
     for schema in root.iter(f"{{{NS}}}GraphSchema"):
         guid = schema.attrib.get("Guid", "?")

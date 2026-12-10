@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "perf"))
 sys.path.insert(0, str(ROOT / "perf" / "windows"))
 
-import delta  # noqa: E402
-import scrub  # noqa: E402
-import summarize  # noqa: E402
+import delta
+import scrub
+import summarize
 
 
 class PerfPipelineTests(unittest.TestCase):
