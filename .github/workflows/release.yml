@@ -10,6 +10,17 @@ on:
       tag:
         required: true
         type: string
+    secrets:
+      SIGNPATH_API_TOKEN:
+        required: false
+      SIGNPATH_ORGANIZATION_ID:
+        required: false
+      SIGNPATH_PROJECT_SLUG:
+        required: false
+      SIGNPATH_SIGNING_POLICY_SLUG:
+        required: false
+      WINGET_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -30,7 +41,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+      - name: Validate release tag
+        shell: bash
+        env:
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF_NAME" =~ ^(corpus-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag format: $REF_NAME"
+            exit 1
+          fi
+          git rev-parse --verify "refs/tags/${REF_NAME}^{commit}" >/dev/null
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "refs/tags/${REF_NAME}^{commit}" origin/main
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
@@ -66,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
@@ -85,8 +110,14 @@ jobs:
           $version = $env:REF_NAME.TrimStart('v')
           Copy-Item service/win/config_win.yaml.example service/win/config.yaml
           (Get-Content service/win/setup.iss) -replace '#define MyAppVersion "[^"]*"', "#define MyAppVersion `"$version`"" | Set-Content service/win/setup.iss
-          choco install innosetup -y
-          iscc service/win/setup.iss
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) {
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found on runner."
+          }
+          & $iscc service/win/setup.iss
           New-Item -ItemType Directory -Force -Path dist-win, stage-portable | Out-Null
           Copy-Item service/win/TicTackSetup-*.exe dist-win/
           Copy-Item service/win/TicTackSv.exe, service/win/e_sqlite3.dll, service/win/config_win.yaml.example, LICENSE stage-portable/
@@ -105,7 +136,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
@@ -203,6 +234,7 @@ jobs:
   release-tictack-finalize:
     if: startsWith(inputs.tag || github.ref_name, 'v')
     needs: [release-tictack-win, release-tictack-linux]
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -212,7 +244,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
       - name: Download TicTack release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -256,6 +288,12 @@ jobs:
               git log -n 50 --no-merges --pretty=format:"- %s (%h)"
               echo ""
             fi
+            echo ""
+            echo "## SHA256 Checksums"
+            echo ""
+            echo "| File | SHA256 |"
+            echo "|---|---|"
+            awk '{printf "| `%s` | `%s` |\n", $2, toupper($1)}' dist/SHA256SUMS.txt
           } > release-notes.md
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
@@ -281,7 +319,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 10.0.x
@@ -305,6 +343,7 @@ jobs:
   release-corpus-finalize:
     if: startsWith(inputs.tag || github.ref_name, 'corpus-v')
     needs: [release-corpus-win]
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -314,7 +353,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
       - name: Download Corpus release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -357,6 +396,12 @@ jobs:
               git log -n 50 --no-merges --pretty=format:"- %s (%h)" -- corpus/
               echo ""
             fi
+            echo ""
+            echo "## SHA256 Checksums"
+            echo ""
+            echo "| File | SHA256 |"
+            echo "|---|---|"
+            awk '{printf "| `%s` | `%s` |\n", $2, toupper($1)}' dist/SHA256SUMS.txt
           } > release-notes.md
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5

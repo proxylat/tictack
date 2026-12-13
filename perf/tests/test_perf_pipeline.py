@@ -88,6 +88,21 @@ class PerfPipelineTests(unittest.TestCase):
     def test_ripwire_warn_only(self):
         self.assertEqual(delta.classify("warn_no_increase", 0.0, 3.0, "ci"), "WARN")
 
+    def test_new_metrics_ci_tiers(self):
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 14.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 16.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 26.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("working_set", 100.0, 120.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("working_set", 100.0, 130.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("working_set", 100.0, 180.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("io_rate", 50.0, 80.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("io_bytes", 1000.0, 1150.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("io_bytes", 1000.0, 1250.0, "ci"), "REGR")
+        mb = 1024 * 1024
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 7 * mb, "ci"), "PASS")
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 9 * mb, "ci"), "WARN")
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 21 * mb, "ci"), "REGR")
+
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

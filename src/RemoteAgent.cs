@@ -579,7 +579,8 @@ namespace TicTack
                     throw new UnauthorizedAccessException("Parent traversal forbidden.");
             }
 
-            var candidate = Path.GetFullPath(Path.Combine(_rootFull, Path.Combine(segments)));
+            var candidate = Path.GetFullPath(
+                segments.Length == 0 ? _rootFull : Path.Combine([_rootFull, .. segments]));
             if (!IsInsideRoot(candidate))
                 throw new UnauthorizedAccessException("Path escapes remote root.");
 

@@ -34,6 +34,18 @@ def extract_metrics(summary):
             out[(suite, "med_ms")] = (float(st["med_ms"]), "latency")
         if w.get("private_mb") is not None:
             out[(suite, "private_mb")] = (float(w["private_mb"]), "memory")
+        if w.get("peak_ws_mb") is not None:
+            out[(suite, "peak_ws_mb")] = (float(w["peak_ws_mb"]), "working_set")
+        if w.get("cpu_1c_pct") is not None:
+            out[(suite, "cpu_1c_pct")] = (float(w["cpu_1c_pct"]), "cpu_pct")
+        if w.get("cpu_all_pct") is not None:
+            out[(suite, "cpu_all_pct")] = (float(w["cpu_all_pct"]), "cpu_pct")
+        if w.get("io_rate_mbps") is not None:
+            out[(suite, "io_rate_mbps")] = (float(w["io_rate_mbps"]), "io_rate")
+        if w.get("io_bytes") is not None and w["io_bytes"] > 0:
+            out[(suite, "io_bytes")] = (float(w["io_bytes"]), "io_bytes")
+        if w.get("hard_fault_bytes") is not None:
+            out[(suite, "hard_fault_bytes")] = (float(w["hard_fault_bytes"]), "hard_fault")
         if w.get("cycles_delta") is not None:
             out[(suite, "cycles_delta")] = (float(w["cycles_delta"]), "cycles")
         if w.get("io_ampl") is not None:
@@ -72,7 +84,12 @@ def classify(kind, base_v, cur_v, mode):
     delta = cur_v - base_v
     pct = delta / base_v * 100.0
     if mode == "lab":
-        limits = {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0}
+        limits = {
+            "latency": 10.0, "memory": 10.0, "working_set": 10.0, "cycles": 15.0,
+            "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0,
+            "unit_latency": 15.0, "cpu_pct": 15.0, "io_rate": 20.0,
+            "io_bytes": 10.0, "hard_fault": 25.0,
+        }
         limit = limits[kind]
         if pct > limit:
             return "REGR"
@@ -105,12 +122,38 @@ def classify(kind, base_v, cur_v, mode):
         if pct < -40.0 and delta <= -50.0:
             return "IMPROVED"
         return "PASS"
-    if kind == "memory":
+    if kind in ("memory", "working_set"):
         if pct > 75.0 and delta >= 50.0:
             return "REGR"
         if pct > 25.0 and delta >= 25.0:
             return "WARN"
         if pct < -25.0 and delta <= -25.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cpu_pct":
+        if pct > 100.0 and delta >= 15.0:
+            return "REGR"
+        if pct > 30.0 and delta >= 5.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -5.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "io_rate":
+        if pct > 25.0:
+            return "WARN"
+        return "IMPROVED" if pct < -25.0 else "PASS"
+    if kind == "io_bytes":
+        if pct > 20.0:
+            return "REGR"
+        if pct < -20.0:
+            return "IMPROVED"
+        return "WARN" if pct > 12.0 else "PASS"
+    if kind == "hard_fault":
+        if pct > 150.0 and delta >= 16_777_216.0:
+            return "REGR"
+        if pct > 50.0 and delta >= 4_194_304.0:
+            return "WARN"
+        if pct < -50.0 and delta <= -4_194_304.0:
             return "IMPROVED"
         return "PASS"
     if kind == "heap":

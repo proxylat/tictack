@@ -72,9 +72,7 @@ public class PipelineTests : IDisposable
         // Bounded wait: without the re-entry guard the second Start blocks
         // forever in SrcLock (observed as a 600s runner hang).
         var second = Task.Run(() => _pipeline.Start());
-        var finished = await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(20)));
-        Assert.Same(second, finished);
-        await second;
+        await second.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(1, _log.Messages.Count(m => m.Contains("Started:")));
         Assert.DoesNotContain(_log.Messages, m => m.Contains("Could not acquire sync lock"));
     }

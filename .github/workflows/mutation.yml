@@ -48,7 +48,7 @@ jobs:
             --test-project tests/TicTack.Tests.csproj \
             --mutate "['src/Filter.cs','src/PathUtil.cs','src/ConfigGuard.cs','src/DestinationGuard.cs','src/DeletionGuard.cs','src/ProcessHardening.cs','src/RemoteSandbox.cs','src/RemoteProto.cs','src/Validator.cs']" \
             --test-case-filter "Category!=Windows&Category!=Perf" \
-            --threshold-break 80 \
+            --break-at 80 \
             $SINCE_ARG \
             --reporter markdown --reporter html
       - name: Upload Stryker report

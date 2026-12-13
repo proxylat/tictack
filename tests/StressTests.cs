@@ -60,7 +60,7 @@ public class StressTests
                 new RecordingLogger()
             );
             pipeline.Start();
-            await Task.Delay(500);
+            await WaitForAsync(() => File.Exists(Path.Combine(dst, "empty.txt")), "empty.txt synced", 15);
 
 
             Assert.True(File.Exists(Path.Combine(dst, "empty.txt")));
@@ -344,7 +344,7 @@ public class StressTests
 
             File.Delete(f);
             monitor.Fire(ChangeType.Deleted, f);
-            await Task.Delay(500);
+            await WaitForAsync(() => deletion.Calls.Any(call => call.dst == d), "delete event processed", 15);
             pipeline.Dispose();
 
             Assert.Contains(deletion.Calls, call => call.dst == d);

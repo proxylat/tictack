@@ -141,6 +141,7 @@ jobs:
       - name: Verify formatting (dotnet format)
         run: |
           for proj in src/TicTack.csproj corpus/Corpus.csproj tests/TicTack.Tests.csproj corpus/tests/Corpus.Tests.csproj fuzz/TicTack.Fuzz.csproj; do
+            dotnet restore "$proj" --nologo
             dotnet format "$proj" --verify-no-changes --no-restore
           done
       - name: Perf harness unit tests
@@ -193,8 +194,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Workflow lint (zizmor + pinact)
         run: |
-          pipx install zizmor
-          go install github.com/suzuki-shunsuke/pinact/v3/cmd/pinact@latest
+          pipx install 'zizmor==1.33.1'
+          go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
           export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
           zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
           pinact run --fix=false --no-api

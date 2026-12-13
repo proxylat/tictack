@@ -109,13 +109,14 @@ PY
 WORKLOADS_NDJSON="$BARE_DIR/workloads.ndjson"
 : >"$WORKLOADS_NDJSON"
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
+PAGE_SIZE=$(getconf PAGESIZE 2>/dev/null || echo 4096)
 CORES=$(nproc 2>/dev/null || echo 1)
 
 # Helper: run a background command with counters/gcstats/gcdump/stack & /proc telemetry
 measure_proc() {
     local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}"
     local logf="$BARE_DIR/${wid}.log"
-    local t0 t1 elapsed_ms pid c_pid g_pid peak_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0
+    local t0 t1 elapsed_ms pid c_pid g_pid peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
 
     printf "  -> Running %s (%s)..." "$target" "$name"
     t0=$(date +%s%N)
@@ -145,18 +146,22 @@ measure_proc() {
     local stack_taken=0 dump_taken=0
     while kill -0 "$pid" 2>/dev/null; do
         if [ -r "/proc/$pid/status" ]; then
-            local rss th fd
+            local rss anon th fd
             rss=$(awk '/^VmRSS:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
+            anon=$(awk '/^RssAnon:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
             th=$(awk '/^Threads:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
             fd=$(ls "/proc/$pid/fd" 2>/dev/null | wc -l | tr -dc '0-9')
-            rss=${rss:-0}; th=${th:-0}; fd=${fd:-0}
+            rss=${rss:-0}; anon=${anon:-0}; th=${th:-0}; fd=${fd:-0}
             [ "$rss" -gt "$peak_kb" ] && peak_kb=$rss
+            [ "$anon" -gt "$peak_anon_kb" ] && peak_anon_kb=$anon
             [ "$th" -gt "$threads" ] && threads=$th
             [ "$fd" -gt "$fds" ] && fds=$fd
-            local st
+            local st mf
             st=$(awk '{print $14+$15; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9')
-            st=${st:-0}
+            mf=$(awk '{print $12; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9')
+            st=${st:-0}; mf=${mf:-0}
             [ "$st" -gt "$cpu_ticks" ] && cpu_ticks=$st
+            [ "$mf" -gt "$majflt" ] && majflt=$mf
         fi
         if [ -r "/proc/$pid/io" ]; then
             local iob
@@ -210,10 +215,14 @@ measure_proc() {
     done
 
     elapsed_ms=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f", (b-a)/1e6}')
-    local cpu_1c cpu_all peak_mb mbps io_rate
+    local cpu_1c cpu_all peak_mb priv_mb mbps io_rate hf_bytes
     cpu_1c=$(awk -v t="$cpu_ticks" -v h="$HZ" -v ms="$elapsed_ms" 'BEGIN{printf "%.2f", (ms>0 ? (t/h)/(ms/1000.0)*100.0 : 0)}')
     cpu_all=$(awk -v c="$cpu_1c" -v n="$CORES" 'BEGIN{printf "%.2f", c/n}')
     peak_mb=$(awk -v k="$peak_kb" 'BEGIN{printf "%.1f", k/1024.0}')
+    local priv_kb=$peak_anon_kb
+    [ "$priv_kb" -eq 0 ] && priv_kb=$peak_kb
+    priv_mb=$(awk -v k="$priv_kb" 'BEGIN{printf "%.1f", k/1024.0}')
+    hf_bytes=$((majflt * PAGE_SIZE))
     printf " done (%.1fs, %s MB RSS, %s threads)\n" "$(awk -v ms="$elapsed_ms" 'BEGIN{print ms/1000.0}')" "$peak_mb" "$threads"
     io_rate=$(awk -v b="$io_bytes" -v ms="$elapsed_ms" 'BEGIN{printf "%.1f", (ms>0 && b>0 ? (b/1048576.0)/(ms/1000.0) : 0)}')
     if [ "$payload_bytes" -gt 0 ]; then
@@ -233,9 +242,11 @@ print(json.dumps({
     "samples_ms": [$elapsed_ms],
     "cpu_1c_pct": $cpu_1c,
     "cpu_all_pct": $cpu_all,
-    "private_mb": $peak_mb,
+    "private_mb": $priv_mb,
     "peak_ws_mb": $peak_mb,
+    "io_bytes": $io_bytes,
     "io_rate_mbps": $io_rate if $io_bytes > 0 else None,
+    "hard_fault_bytes": $hf_bytes,
     "handles": $fds,
     "threads": $threads,
     "mbps": None if "$mbps" == "null" else float("$mbps"),
