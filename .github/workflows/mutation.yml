@@ -44,9 +44,9 @@ jobs:
           fi
           # shellcheck disable=SC2086
           dotnet stryker \
-            --project src/TicTack.csproj \
+            --project TicTack.csproj \
             --test-project tests/TicTack.Tests.csproj \
-            --mutate "['src/Filter.cs','src/PathUtil.cs','src/ConfigGuard.cs','src/DestinationGuard.cs','src/DeletionGuard.cs','src/ProcessHardening.cs','src/RemoteSandbox.cs','src/RemoteProto.cs','src/Validator.cs']" \
+            --mutate "['Filter.cs','PathUtil.cs','ConfigGuard.cs','DestinationGuard.cs','DeletionGuard.cs','ProcessHardening.cs','RemoteSandbox.cs','RemoteProto.cs','Validator.cs']" \
             --test-case-filter "Category!=Windows&Category!=Perf" \
             --break-at 80 \
             $SINCE_ARG \

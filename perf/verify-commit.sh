@@ -81,7 +81,13 @@ pid_ag=$!
 
 (
   if require_tool semgrep; then
-    semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli --error src corpus
+    semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem \
+      --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli \
+      --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint-grpc.runtime-req-file-taint-grpc \
+      --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint.runtime-req-file-taint \
+      --exclude-rule csharp.httplistener.path-traversal.runtime-taint.runtime-taint \
+      --exclude-rule csharp.dotnet-core.xpath-injection.xpath-taint.xpath-taint \
+      --error src corpus
   fi
 ) >"$LOG_DIR/semgrep.log" 2>&1 &
 pid_sg=$!

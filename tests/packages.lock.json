@@ -165,6 +165,15 @@
         "dependencies": {
           "xunit.extensibility.core": "[2.9.2]"
         }
+      },
+      "TicTackSv": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.12, )",
+          "System.Diagnostics.EventLog": "[10.0.9, )",
+          "System.ServiceProcess.ServiceController": "[10.0.9, )",
+          "YamlDotNet": "[16.3.0, )"
+        }
       }
     }
   }

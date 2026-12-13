@@ -9,8 +9,6 @@
          COM marshalling only; no hand-written unsafe code in this repo). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
-    <!-- CS8892: tests reference the Exe (src/TicTack.cs) so its Main doubles as entry point; no test code triggers it. -->
-    <NoWarn>$(NoWarn);CS8892</NoWarn>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
@@ -19,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../src/TicTack.csproj" />
     <ProjectReference Include="CrashWorker/CrashWorker.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
@@ -35,63 +34,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="../src/Interfaces.cs" Link="src/Interfaces.cs" />
-    <Compile Include="../src/Config.cs" Link="src/Config.cs" />
-    <Compile Include="../src/Comparer.cs" Link="src/Comparer.cs" />
-    <Compile Include="../src/Validator.cs" Link="src/Validator.cs" />
-    <Compile Include="../src/FileIdentity.cs" Link="src/FileIdentity.cs" />
-    <Compile Include="../src/Filter.cs" Link="src/Filter.cs" />
-    <Compile Include="../src/StateDb.cs" Link="src/StateDb.cs" />
-    <Compile Include="../src/SrcLock.cs" Link="src/SrcLock.cs" />
-    <Compile Include="../src/PowerGuard.cs" Link="src/PowerGuard.cs" />
-    <Compile Include="../src/Executor.cs" Link="src/Executor.cs" />
-    <Compile Include="../src/Deletion.cs" Link="src/Deletion.cs" />
-    <Compile Include="../src/Versioning.cs" Link="src/Versioning.cs" />
-    <Compile Include="../src/Logging.cs" Link="src/Logging.cs" />
-    <Compile Include="../src/DesktopAlert.cs" Link="src/DesktopAlert.cs" />
-    <Compile Include="../src/Handler.cs" Link="src/Handler.cs" />
-
-    <Compile Include="../src/PathUtil.cs" Link="src/PathUtil.cs" />
-    <Compile Include="../src/VolumeResolver.cs" Link="src/VolumeResolver.cs" />
-    <Compile Include="../src/DriveDiscoverer.cs" Link="src/DriveDiscoverer.cs" />
-    <Compile Include="../src/Service.cs" Link="src/Service.cs" />
-    <Compile Include="../src/ServiceTuning.cs" Link="src/ServiceTuning.cs" />
-    <Compile Include="../src/TicTack.cs" Link="src/TicTack.cs" />
-    <Compile Include="../src/Monitor.cs" Link="src/Monitor.cs" />
-    <Compile Include="../src/PollingMonitor.cs" Link="src/PollingMonitor.cs" />
-    <Compile Include="../src/UsnMonitor.cs" Link="src/UsnMonitor.cs" />
-    <Compile Include="../src/Pipeline.cs" Link="src/Pipeline.cs" />
-    <Compile Include="../src/Pipeline.Events.cs" Link="src/Pipeline.Events.cs" />
-    <Compile Include="../src/Pipeline.Scan.cs" Link="src/Pipeline.Scan.cs" />
-    <Compile Include="../src/RemoteProto.cs" Link="src/RemoteProto.cs" />
-    <Compile Include="../src/RemoteSandbox.cs" Link="src/RemoteSandbox.cs" />
-    <Compile Include="../src/RemoteAgent.cs" Link="src/RemoteAgent.cs" />
-    <Compile Include="../src/RemoteSource.cs" Link="src/RemoteSource.cs" />
-    <Compile Include="../src/ProcessHardening.cs" Link="src/ProcessHardening.cs" />
-    <Compile Include="../src/ConfigGuard.cs" Link="src/ConfigGuard.cs" />
-    <Compile Include="../src/DiskSpaceGuard.cs" Link="src/DiskSpaceGuard.cs" />
-    <Compile Include="../src/DiskCacheGuard.cs" Link="src/DiskCacheGuard.cs" />
-    <Compile Include="../src/NetCheck.cs" Link="src/NetCheck.cs" />
-    <Compile Include="../src/ReadyDrain.cs" Link="src/ReadyDrain.cs" />
-    <Compile Include="../src/DeletionGuard.cs" Link="src/DeletionGuard.cs" />
-    <Compile Include="../src/Completer.cs" Link="src/Completer.cs" />
-    <Compile Include="../src/DeferredDeletion.cs" Link="src/DeferredDeletion.cs" />
-    <Compile Include="../src/Scheduler.cs" Link="src/Scheduler.cs" />
-    <Compile Include="../src/JobState.cs" Link="src/JobState.cs" />
-    <Compile Include="../src/Scrubber.cs" Link="src/Scrubber.cs" />
-    <Compile Include="../src/ChurnMonitor.cs" Link="src/ChurnMonitor.cs" />
-    <Compile Include="../src/DestinationGuard.cs" Link="src/DestinationGuard.cs" />
-    <Compile Include="../src/Metrics.cs" Link="src/Metrics.cs" />
-    <Compile Include="../src/DriveGuard.cs" Link="src/DriveGuard.cs" />
-    <Compile Include="../src/ParityScanner.cs" Link="src/ParityScanner.cs" />
-    <Compile Include="../src/TrackedDeleter.cs" Link="src/TrackedDeleter.cs" />
-    <Compile Include="../src/AppContainer.cs" Link="src/AppContainer.cs" />
-    <Compile Include="../src/ProcessRunner.cs" Link="src/ProcessRunner.cs" />
-    <Compile Include="../src/SqliteBootstrap.cs" Link="src/SqliteBootstrap.cs" />
-    <Compile Include="../src/OsCapture.cs" Link="src/OsCapture.cs" />
   </ItemGroup>
 
 </Project>

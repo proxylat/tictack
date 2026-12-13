@@ -163,7 +163,14 @@ jobs:
           command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
           export PATH="$HOME/.local/bin:$PATH"
           # r/csharp structured-logging (INFO) targets MEL; csharp-sqli flags const/parameterized CommandText.
-          semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli --error --json -o semgrep.json src corpus
+          # Exclude 4 N/A ASP.NET Core/gRPC/HttpListener/XPath taint rules whose timeouts abort remaining rules on large files.
+          semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem \
+            --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli \
+            --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint-grpc.runtime-req-file-taint-grpc \
+            --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint.runtime-req-file-taint \
+            --exclude-rule csharp.httplistener.path-traversal.runtime-taint.runtime-taint \
+            --exclude-rule csharp.dotnet-core.xpath-injection.xpath-taint.xpath-taint \
+            --error --json -o semgrep.json src corpus
       - name: Upload semgrep results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
