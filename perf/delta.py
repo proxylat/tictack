@@ -36,10 +36,11 @@ def extract_metrics(summary):
             out[(suite, "private_mb")] = (float(w["private_mb"]), "memory")
         if w.get("peak_ws_mb") is not None:
             out[(suite, "peak_ws_mb")] = (float(w["peak_ws_mb"]), "working_set")
+        cpu_kind = "cpu_pct" if w.get("phase", "load") == "idle" else "cpu_pct_load"
         if w.get("cpu_1c_pct") is not None:
-            out[(suite, "cpu_1c_pct")] = (float(w["cpu_1c_pct"]), "cpu_pct")
+            out[(suite, "cpu_1c_pct")] = (float(w["cpu_1c_pct"]), cpu_kind)
         if w.get("cpu_all_pct") is not None:
-            out[(suite, "cpu_all_pct")] = (float(w["cpu_all_pct"]), "cpu_pct")
+            out[(suite, "cpu_all_pct")] = (float(w["cpu_all_pct"]), cpu_kind)
         if w.get("io_rate_mbps") is not None:
             out[(suite, "io_rate_mbps")] = (float(w["io_rate_mbps"]), "io_rate")
         if w.get("io_bytes") is not None and w["io_bytes"] > 0:
@@ -87,7 +88,7 @@ def classify(kind, base_v, cur_v, mode):
         limits = {
             "latency": 10.0, "memory": 10.0, "working_set": 10.0, "cycles": 15.0,
             "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0,
-            "unit_latency": 15.0, "cpu_pct": 15.0, "io_rate": 20.0,
+            "unit_latency": 15.0, "cpu_pct": 15.0, "cpu_pct_load": 15.0, "io_rate": 20.0,
             "io_bytes": 10.0, "hard_fault": 25.0,
         }
         limit = limits[kind]
@@ -133,6 +134,12 @@ def classify(kind, base_v, cur_v, mode):
     if kind == "cpu_pct":
         if pct > 100.0 and delta >= 15.0:
             return "REGR"
+        if pct > 30.0 and delta >= 5.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -5.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cpu_pct_load":
         if pct > 30.0 and delta >= 5.0:
             return "WARN"
         if pct < -30.0 and delta <= -5.0:

@@ -92,6 +92,8 @@ class PerfPipelineTests(unittest.TestCase):
         self.assertEqual(delta.classify("cpu_pct", 10.0, 14.0, "ci"), "PASS")
         self.assertEqual(delta.classify("cpu_pct", 10.0, 16.0, "ci"), "WARN")
         self.assertEqual(delta.classify("cpu_pct", 10.0, 26.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "lab"), "REGR")
         self.assertEqual(delta.classify("working_set", 100.0, 120.0, "ci"), "PASS")
         self.assertEqual(delta.classify("working_set", 100.0, 130.0, "ci"), "WARN")
         self.assertEqual(delta.classify("working_set", 100.0, 180.0, "ci"), "REGR")
