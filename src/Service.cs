@@ -149,7 +149,7 @@ namespace TicTack
                     try
                     {
                         var info = new NativeServiceConfig.DelayedAutoStartInfo
-                            { Delayed = cfg.DelayedAutostart ? 1 : 0 };
+                        { Delayed = cfg.DelayedAutostart ? 1 : 0 };
                         if (!NativeServiceConfig.ChangeServiceConfig2(svc, 3, ref info))
                             log.Warn("DelayedAutostart apply failed (win32 " + Marshal.GetLastWin32Error() + ")");
                         else log.Debug("DelayedAutostart set to " + (cfg.DelayedAutostart ? "1 (delayed-auto)" : "0 (auto)"));

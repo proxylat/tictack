@@ -218,7 +218,7 @@ public sealed class ExtractTests : IDisposable
 
     // Volume layout (12 clusters): 0 boot, 1-3 zero, 4-8 $MFT (20 slots),
     // 9 big.bin run 1, 10 big.bin run 2 (100 bytes used), 11 compressed file.
-    private (byte[] VolBytes, byte[] FileBytes) BuildVolume()
+    private static (byte[] VolBytes, byte[] FileBytes) BuildVolume()
     {
         var big = new byte[BigSize];
         new Random(1234).NextBytes(big);

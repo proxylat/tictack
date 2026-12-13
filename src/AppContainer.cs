@@ -181,7 +181,7 @@ namespace TicTack
 
         [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool CreateProcessAsUserW(
-            IntPtr hToken, string? lpApplicationName, StringBuilder lpCommandLine,
+            IntPtr hToken, string? lpApplicationName, [In, Out] char[] lpCommandLine,
             IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles,
             uint dwCreationFlags, IntPtr lpEnvironment, string? lpCurrentDirectory,
             ref STARTUPINFOEXW lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
@@ -394,7 +394,7 @@ namespace TicTack
                     return null;
 
                 uint flags = EXTENDED_STARTUPINFO_PRESENT | (redirect ? CREATE_NO_WINDOW : 0);
-                if (!CreateProcessAsUserW(acTok, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, redirect, flags, IntPtr.Zero, workingDir, ref si, out var pi))
+                if (!CreateProcessAsUserW(acTok, null, (commandLine + '\0').ToCharArray(), IntPtr.Zero, IntPtr.Zero, redirect, flags, IntPtr.Zero, workingDir, ref si, out var pi))
                 {
                     log?.Debug("AppContainer CreateProcessAsUserW failed (win32 " + Marshal.GetLastWin32Error() + ")");
                     return null;

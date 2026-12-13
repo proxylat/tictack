@@ -98,7 +98,7 @@ public sealed class DiskCaptureTests : IDisposable
         }
     }
 
-    private sealed class FakeSetFactory
+    private sealed class FakeSetFactory : IDisposable
     {
         public readonly List<string> Ledger;
         public int Creates;
@@ -110,7 +110,7 @@ public sealed class DiskCaptureTests : IDisposable
             Ledger = ledger;
         }
 
-        public IDiskSnapshotSet Create(IReadOnlyList<string> volumes, IReadOnlySet<string> statics, ILogger log)
+        public FakeSnapshotSet Create(IReadOnlyList<string> volumes, IReadOnlySet<string> statics, ILogger log)
         {
             Creates++;
             LastVolumes = volumes.ToList();
@@ -119,6 +119,8 @@ public sealed class DiskCaptureTests : IDisposable
             Last = new FakeSnapshotSet(Ledger, volumes);
             return Last;
         }
+
+        public void Dispose() => Last?.Dispose();
     }
 
     // Same shape as BitLockerTests.FakeBitLocker, sharing the caller's ledger

@@ -97,7 +97,7 @@ namespace TicTack
                     if (name.StartsWith("tictack-deferred-", StringComparison.OrdinalIgnoreCase)
                         && (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
                             || name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
-                            || name.IndexOf(".db-", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                            || name.Contains(".db-", StringComparison.OrdinalIgnoreCase))) continue;
                     var rel = PathUtil.Relative(f, _config.Destination);
                     if (UnderDir(rel, ".archive") || UnderDir(rel, ".versions")) continue;
                     if (sourcePaths.Contains(rel)) continue;

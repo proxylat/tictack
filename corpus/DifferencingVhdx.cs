@@ -225,12 +225,12 @@ namespace Corpus
 
         // Index-list rendering for the plan line and the unstable refusal:
         // full list when small, first-N + count when huge.
-        private static string FormatIndexes(IReadOnlyList<long> indexes)
+        private static string FormatIndexes(List<long> indexes)
             => indexes.Count <= MaxPlanIndexesLogged
                 ? $"[{string.Join(", ", indexes)}]"
                 : $"[{string.Join(", ", indexes.Take(MaxPlanIndexesLogged))} (+{indexes.Count - MaxPlanIndexesLogged} more)]";
 
-        private static string UnstableSuffix(IReadOnlyList<long> unstableIndexes)
+        private static string UnstableSuffix(List<long> unstableIndexes)
             => unstableIndexes.Count == 0 ? "" : $"; unstable chunks: {FormatIndexes(unstableIndexes)}";
 
         // §12.6 dirty computation: chunk-wise compare of the live source
@@ -267,7 +267,7 @@ namespace Corpus
         {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentException.ThrowIfNullOrWhiteSpace(parentPath);
-            if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkBytes);
             ArgumentNullException.ThrowIfNull(log);
             GateParent(source, parentPath);
             SparseRuns? runs = TakeSparseRuns(source, parentPath);
@@ -348,7 +348,7 @@ namespace Corpus
             ArgumentException.ThrowIfNullOrWhiteSpace(parentPath);
             ArgumentNullException.ThrowIfNull(dirtyChunks);
             ArgumentNullException.ThrowIfNull(log);
-            if (chunkBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkBytes);
             var target = SingleFileTarget.Resolve(targetArg, "--to-vhdx", volume, "vhdx", now);
             var fullTarget = Path.GetFullPath(target);
             var fullParent = Path.GetFullPath(parentPath);

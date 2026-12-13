@@ -61,7 +61,7 @@ namespace TicTack
 
         void EnsureConnected()
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(StateDb));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             try
             {
                 using (var cmd = _conn.CreateCommand())
@@ -96,7 +96,7 @@ namespace TicTack
 
         async Task EnsureConnectedAsync()
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(StateDb));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             try
             {
                 using (var cmd = _conn.CreateCommand())
@@ -131,7 +131,7 @@ namespace TicTack
 
         void Enter()
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(StateDb));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             _gate.Wait();
             if (_disposed)
             {
@@ -142,7 +142,7 @@ namespace TicTack
 
         async Task EnterAsync()
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(StateDb));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             await _gate.WaitAsync().ConfigureAwait(false);
             if (_disposed)
             {
@@ -378,7 +378,7 @@ namespace TicTack
                 using (var cmd = _conn.CreateCommand())
                 {
                     cmd.CommandText = "INSERT OR REPLACE INTO usn_checkpoint (id, journal_id, last_usn) VALUES (1, @j, @u)";
-                    cmd.Parameters.AddWithValue("@j", journalId.ToString());
+                    cmd.Parameters.AddWithValue("@j", journalId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     cmd.Parameters.AddWithValue("@u", lastUsn);
                     cmd.ExecuteNonQuery();
                 }

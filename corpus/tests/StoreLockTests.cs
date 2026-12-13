@@ -24,7 +24,7 @@ public sealed class StoreLockTests : IDisposable
 
     private string LockPath => Path.Combine(_storeRoot, StoreLock.LockFileName);
 
-    private static int OwnPid => Process.GetCurrentProcess().Id;
+    private static int OwnPid => Environment.ProcessId;
 
     // Seed a lock file as another (or crashed) holder would leave it.
     private void SeedHolder(int pid, string host, DateTime mtimeUtc, string since = "2026-01-01T00:00:00.0000000Z")

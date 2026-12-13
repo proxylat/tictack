@@ -38,7 +38,7 @@ namespace Corpus
         public PackWriter(string packsDir, long maxPackBytes = DefaultMaxPackBytes, string? encryptHook = null, int eccOverheadPercent = 0, bool wormMode = false, Action<string>? onPackSealed = null)
         {
             ArgumentNullException.ThrowIfNull(packsDir);
-            if (maxPackBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxPackBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPackBytes);
             if (eccOverheadPercent < 0 || eccOverheadPercent > 50) throw new ArgumentOutOfRangeException(nameof(eccOverheadPercent));
             _packsDir = packsDir;
             _maxPackBytes = maxPackBytes;
@@ -57,7 +57,7 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(digest32);
             ArgumentNullException.ThrowIfNull(payload);
             if (digest32.Length != 32) throw new ArgumentException("digest must be 32 bytes", nameof(digest32));
-            if (plainSize < 0) throw new ArgumentOutOfRangeException(nameof(plainSize));
+            ArgumentOutOfRangeException.ThrowIfNegative(plainSize);
 
             var nextBlob = (long)BlobHeaderBytes + payload.Length;
             if (_stream != null && _currentSize > 0 && _currentSize + nextBlob > _maxPackBytes)
@@ -183,8 +183,8 @@ namespace Corpus
 
         private static PackBlob ReadBlobCore(string packPath, long offset, int storedBytes)
         {
-            if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
-            if (storedBytes < 0) throw new ArgumentOutOfRangeException(nameof(storedBytes));
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            ArgumentOutOfRangeException.ThrowIfNegative(storedBytes);
             using (var stream = new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 stream.Seek(offset, SeekOrigin.Begin);
@@ -219,7 +219,7 @@ namespace Corpus
         // without paying a decode on the hot path.
         public static byte PeekCodec(string packPath, long offset)
         {
-            if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
             using (var stream = new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 stream.Seek(offset, SeekOrigin.Begin);

@@ -57,10 +57,10 @@ namespace Corpus
     // Fake for Linux-green tests: canned reagentc output + file set.
     public sealed class FakeWinReProbe : IWinReProbe
     {
-        public string? ReagentcOutput;
-        public string SystemRootValue = "";
-        public string[] DriveRootsValue = [];
-        public readonly ISet<string> ExistingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public string? ReagentcOutput { get; set; }
+        public string SystemRootValue { get; set; } = "";
+        public string[] DriveRootsValue { get; set; } = [];
+        public ISet<string> ExistingFiles { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public string? ReadReagentcOutput() => ReagentcOutput;
         public string SystemRoot => SystemRootValue;

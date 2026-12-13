@@ -87,7 +87,7 @@ namespace Corpus
         }
 
         private (int Holes, int Landed, int NewChunks, List<string> LandedThisRun) StreamFastLandingChunks(
-            IBlockSource source, int chunkBytes, IExclusionResolver? excl, IReadOnlySet<string> resumedHexes,
+            IBlockSource source, int chunkBytes, IExclusionResolver? excl, HashSet<string> resumedHexes,
             bool hasSkipParent, List<ManifestEntry> entries)
         {
             var exclBpc = excl?.BytesPerCluster ?? 0;
@@ -346,7 +346,7 @@ namespace Corpus
         // (fail-safe). One log line, same format as before.
         internal const int SkipRecordRetryAttempts = 12;
 
-        private static bool RetryOutsideSys(IReadOnlyList<string> parentRecords, IMftVolume? liveVol, IReadOnlyList<long> outside, ILogger log)
+        private static bool RetryOutsideSys(IReadOnlyList<string> parentRecords, IMftVolume? liveVol, List<long> outside, ILogger log)
         {
             if (liveVol == null || outside.Count == 0 || outside.Count > SkipRecordRetryMaxOutside)
                 return false;

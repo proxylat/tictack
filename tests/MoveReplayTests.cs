@@ -27,6 +27,7 @@ public class MoveReplayTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_root, true); } catch { }
     }
 
@@ -39,7 +40,7 @@ public class MoveReplayTests : IDisposable
             new ExponentialBackoffRetry(1, 0, 1), _validator, new NoVersioning(),
             _deletion, _log, db);
         p.Start();
-        WaitFor(() => _log.Messages.Count(m => m.Contains("Sync complete")) >= 1, "initial sync");
+        WaitFor(() => _log.Messages.Any(m => m.Contains("Sync complete")), "initial sync");
         return p;
     }
 

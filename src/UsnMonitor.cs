@@ -68,13 +68,13 @@ namespace TicTack
             uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern uint GetFinalPathNameByHandle(IntPtr hFile, StringBuilder lpszFilePath,
+        private static extern uint GetFinalPathNameByHandle(IntPtr hFile, [Out] char[] lpszFilePath,
             uint cchFilePath, uint dwFlags);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool GetVolumeInformation(string rootPathName, StringBuilder? volumeNameBuffer,
+        private static extern bool GetVolumeInformation(string rootPathName, [Out] char[]? volumeNameBuffer,
             uint volumeNameSize, out uint volumeSerialNumber, out uint maximumComponentLength,
-            out uint fileSystemFlags, StringBuilder fileSystemNameBuffer, uint fileSystemNameSize);
+            out uint fileSystemFlags, [Out] char[] fileSystemNameBuffer, uint fileSystemNameSize);
 
         // Skip volumes whose filesystem cannot yield NTFS V2 USN records.
         internal static bool RequiresNtfsSkip(string? fileSystemName) =>
@@ -84,9 +84,12 @@ namespace TicTack
         {
             try
             {
-                var fs = new StringBuilder(32);
-                if (GetVolumeInformation(rootPath, null, 0, out _, out _, out _, fs, (uint)fs.Capacity))
-                    return fs.ToString();
+                var fs = new char[32];
+                if (GetVolumeInformation(rootPath, null, 0, out _, out _, out _, fs, (uint)fs.Length))
+                {
+                    var nul = Array.IndexOf(fs, '\0');
+                    return nul >= 0 ? new string(fs, 0, nul) : new string(fs);
+                }
             }
             catch { }
             return null;
@@ -227,7 +230,7 @@ namespace TicTack
         private DateTime _lastCheckpointWriteUtc = DateTime.MinValue;
         private bool _caughtUpOnce;
         // Reused 32 KiB resolve buffer (worker thread only): NTFS paths reach 32K, and a small buffer silently drops deep.
-        private readonly StringBuilder _resolvePathBuf = new StringBuilder(32768);
+        private readonly char[] _resolvePathBuf = new char[32768];
         private long _eventsEmitted;
         // Swappable for tests: production resolves FRNs via the OS, tests inject a fake mapping (native calls need Windows).
         internal Func<string, ulong?> FrnOfPath = NativeFrnOfPath;
@@ -334,14 +337,14 @@ namespace TicTack
                 try
                 {
                     // Same documented sample shape as ProbeVolume (see note there): minimal-access opens fail FSCTL delivery on some.
-            if (!TryOpenVolume()) continue;
+                    if (!TryOpenVolume()) continue;
                     if (_stopping) break;
 
                     // Seed before the head is captured: dirs created in between still deliver CREATE records at/after it.
                     var buf = new byte[64 * 1024];
-            if (!TrySeedJournal(priv, buf, out var journalId, out var lastUsn)) continue;
+                    if (!TrySeedJournal(priv, buf, out var journalId, out var lastUsn)) continue;
                     _armed.Set();
-            PollJournal(journalId, ref lastUsn, buf);
+                    PollJournal(journalId, ref lastUsn, buf);
                 }
                 finally
                 {
@@ -356,109 +359,109 @@ namespace TicTack
 
         private bool TryOpenVolume()
         {
-                _volumeHandle = CreateFile(_volumeDevice, GenericRead | GenericWrite, FileShareAll,
-                    IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-                if (_volumeHandle == InvalidHandle)
-                {
-                    _armed.Set();
-                    FireError(new IOException("Failed to open volume: " + _volumeDevice));
-                    SleepOrStop(_restartDelaySec * 1000);
-                    return false;
-                }
+            _volumeHandle = CreateFile(_volumeDevice, GenericRead | GenericWrite, FileShareAll,
+                IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+            if (_volumeHandle == InvalidHandle)
+            {
+                _armed.Set();
+                FireError(new IOException("Failed to open volume: " + _volumeDevice));
+                SleepOrStop(_restartDelaySec * 1000);
+                return false;
+            }
             return true;
         }
 
         private bool TrySeedJournal(string priv, byte[] buf, out ulong journalId, out long lastUsn)
         {
-                SeedWatchDirs();
-                journalId = 0;
-                lastUsn = 0;
-                ulong journalMaxSize;
-                try { (journalId, lastUsn, journalMaxSize, _) = QueryJournal(_volumeHandle, _volumeDevice, priv); }
-                catch (Exception ex)
-                {
-                    _armed.Set();
-                    FireError(ex);
-                    SleepOrStop(_restartDelaySec * 1000);
-            return false;
-                }
-                // First run only: replay the offline window from the persisted checkpoint.
-                if (!_caughtUpOnce)
-                {
-                    _caughtUpOnce = true;
-                    lastUsn = TryCatchUpOffline(_volumeHandle, journalId, lastUsn, buf);
-                }
+            SeedWatchDirs();
+            journalId = 0;
+            lastUsn = 0;
+            ulong journalMaxSize;
+            try { (journalId, lastUsn, journalMaxSize, _) = QueryJournal(_volumeHandle, _volumeDevice, priv); }
+            catch (Exception ex)
+            {
+                _armed.Set();
+                FireError(ex);
+                SleepOrStop(_restartDelaySec * 1000);
+                return false;
+            }
+            // First run only: replay the offline window from the persisted checkpoint.
+            if (!_caughtUpOnce)
+            {
+                _caughtUpOnce = true;
+                lastUsn = TryCatchUpOffline(_volumeHandle, journalId, lastUsn, buf);
+            }
 
-                // Seed receipt: dir count proves the tree was covered, journal+head are the baseline the re-baseline line.
-                var leaf = Path.GetFileName(_path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (string.IsNullOrEmpty(leaf)) leaf = _path;
-                if (_prefilterActive)
-                    _log?.Debug("USN seeded: " + leaf + ": " + _watchDirFrns.Count + " dirs, journal=" + journalId + ", from=" + lastUsn);
-                else
-                    _log?.Debug("USN seeded: " + leaf + ": journal=" + journalId + ", from=" + lastUsn + " (prefilter off)");
-                // A small journal wraps in minutes on a busy volume, turning every poll into a re-baseline loop.
-                if (journalMaxSize > 0 && journalMaxSize < 128UL * 1024 * 1024)
-                {
-                    var drive = _volumeDevice.Length >= 2 ? _volumeDevice.Substring(_volumeDevice.Length - 2) : _volumeDevice;
-                    _log?.Warn("USN journal is " + (journalMaxSize / 1024 / 1024) + "MB on " + _volumeDevice
-                        + "; consider: fsutil usn createjournal m=134217728 a=8388608 " + drive);
-                }
+            // Seed receipt: dir count proves the tree was covered, journal+head are the baseline the re-baseline line.
+            var leaf = Path.GetFileName(_path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrEmpty(leaf)) leaf = _path;
+            if (_prefilterActive)
+                _log?.Debug("USN seeded: " + leaf + ": " + _watchDirFrns.Count + " dirs, journal=" + journalId + ", from=" + lastUsn);
+            else
+                _log?.Debug("USN seeded: " + leaf + ": journal=" + journalId + ", from=" + lastUsn + " (prefilter off)");
+            // A small journal wraps in minutes on a busy volume, turning every poll into a re-baseline loop.
+            if (journalMaxSize > 0 && journalMaxSize < 128UL * 1024 * 1024)
+            {
+                var drive = _volumeDevice.Length >= 2 ? _volumeDevice.Substring(_volumeDevice.Length - 2) : _volumeDevice;
+                _log?.Warn("USN journal is " + (journalMaxSize / 1024 / 1024) + "MB on " + _volumeDevice
+                    + "; consider: fsutil usn createjournal m=134217728 a=8388608 " + drive);
+            }
             return true;
         }
 
         private void PollJournal(ulong journalId, ref long lastUsn, byte[] buf)
         {
-                while (!_stopping)
+            while (!_stopping)
+            {
+                List<UsnRecord>? records = null;
+                try
                 {
-                    List<UsnRecord>? records = null;
-                    try
-                    {
-                        records = ReadJournal(_volumeHandle, journalId, ref lastUsn, buf, out var headJumped);
-                        // A head jump skipped events the cursor can never revisit: same covering scan as a recreation.
-                        if (headJumped) SignalGap();
-                    }
-                    catch (UsnJournalReadException jex)
-                    {
-                        // Same recovery for every read failure; the Win32 code in the error line is the diagnosis (wrap vs deletion vs.
-                        FireError(jex);
-                        _log?.Info("USN journal unreadable (Win32 " + jex.Win32Code + ") on " + _volumeDevice
-                            + ", re-baselining at new head (gap covered by on-demand rescan).");
-                        SignalGap();
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        FireError(ex);
-                        _log?.Info("USN journal read failed on " + _volumeDevice
-                            + ", re-baselining at new head (gap covered by on-demand rescan).");
-                        SignalGap();
-                        break;
-                    }
-                    if (records != null)
-                    {
-                        if (records.Count == 0)
-                        {
-                            // The read should block up to Timeout seconds, but some stacks return instantly when caught up — without this the.
-                            SleepOrStop(_pollIntervalMs);
-                        }
-                        else
-                        {
-                            foreach (var rec in records)
-                            {
-                                if (_stopping) break;
-                                Dispatch(rec);
-                            }
-                        }
-                        WriteCheckpointIfDue(journalId, lastUsn);
-                    }
+                    records = ReadJournal(_volumeHandle, journalId, ref lastUsn, buf, out var headJumped);
+                    // A head jump skipped events the cursor can never revisit: same covering scan as a recreation.
+                    if (headJumped) SignalGap();
                 }
+                catch (UsnJournalReadException jex)
+                {
+                    // Same recovery for every read failure; the Win32 code in the error line is the diagnosis (wrap vs deletion vs.
+                    FireError(jex);
+                    _log?.Info("USN journal unreadable (Win32 " + jex.Win32Code + ") on " + _volumeDevice
+                        + ", re-baselining at new head (gap covered by on-demand rescan).");
+                    SignalGap();
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    FireError(ex);
+                    _log?.Info("USN journal read failed on " + _volumeDevice
+                        + ", re-baselining at new head (gap covered by on-demand rescan).");
+                    SignalGap();
+                    break;
+                }
+                if (records != null)
+                {
+                    if (records.Count == 0)
+                    {
+                        // The read should block up to Timeout seconds, but some stacks return instantly when caught up — without this the.
+                        SleepOrStop(_pollIntervalMs);
+                    }
+                    else
+                    {
+                        foreach (var rec in records)
+                        {
+                            if (_stopping) break;
+                            Dispatch(rec);
+                        }
+                    }
+                    WriteCheckpointIfDue(journalId, lastUsn);
+                }
+            }
         }
 
         internal void Dispatch(UsnRecord rec)
         {
             _recordsSeen++;
             if (_log != null)
-                _log.Debug("USN usn=" + rec.Usn + " reason=0x" + rec.Reason.ToString("X8")
+                _log.Debug("USN usn=" + rec.Usn + " reason=0x" + rec.Reason.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)
                     + " name=" + rec.FileName + " parent=" + rec.ParentRef);
             // Volume-wide journal: most records belong to other apps.
             if (!IsWatchedParent(rec.ParentRef)) { PrefilteredSkips++; return; }
@@ -555,42 +558,42 @@ namespace TicTack
 
         private ChangeType? ClassifyCreateOrModify(UsnRecord rec, bool isDir)
         {
-        if ((rec.Reason & ReasonFileCreate) != 0)
-        {
-            // Create record for an already-paired rename target (same FRN): duplicate delivery of the new link, stay silent.
-            if (_renameTargets.Contains(rec.FileRef)) return null;
-            if (isDir && _parentPrefilter && _watchDirFrns.Contains(rec.ParentRef))
-                _watchDirFrns.Add(rec.FileRef);
-            return ChangeType.Created;
-        }
-        else if ((rec.Reason & ReasonModifyMask) != 0)
-        {
-            // Directory mtime churns on every child change; the watcher has the same noise, but USN parity only needs dir.
-            if (isDir) return null;
-            return ChangeType.Modified;
-        }
-        else
-        {
-            return null;
-        }
+            if ((rec.Reason & ReasonFileCreate) != 0)
+            {
+                // Create record for an already-paired rename target (same FRN): duplicate delivery of the new link, stay silent.
+                if (_renameTargets.Contains(rec.FileRef)) return null;
+                if (isDir && _parentPrefilter && _watchDirFrns.Contains(rec.ParentRef))
+                    _watchDirFrns.Add(rec.FileRef);
+                return ChangeType.Created;
+            }
+            else if ((rec.Reason & ReasonModifyMask) != 0)
+            {
+                // Directory mtime churns on every child change; the watcher has the same noise, but USN parity only needs dir.
+                if (isDir) return null;
+                return ChangeType.Modified;
+            }
+            else
+            {
+                return null;
+            }
         }
 
         private string? ResolveEventPath(UsnRecord rec, Func<ulong, string?> resolvePath, ChangeType type)
         {
-        string? full;
-        if (type == ChangeType.Deleted)
-        {
-            // Deleted files cannot be opened by id; resolve through the (usually surviving) parent directory instead.
-            var combined = CombineParent(rec, resolvePath);
-            if (combined == null)
-                NoteUnresolvedDelete(rec.ParentRef);
-            full = UnderWatch(combined);
-        }
-        else
-        {
-            // Event-time path first: by the time the journal is read the file may have moved (by-id then reports the NEW.
-            full = UnderWatch(CombineParent(rec, resolvePath) ?? resolvePath(rec.FileRef));
-        }
+            string? full;
+            if (type == ChangeType.Deleted)
+            {
+                // Deleted files cannot be opened by id; resolve through the (usually surviving) parent directory instead.
+                var combined = CombineParent(rec, resolvePath);
+                if (combined == null)
+                    NoteUnresolvedDelete(rec.ParentRef);
+                full = UnderWatch(combined);
+            }
+            else
+            {
+                // Event-time path first: by the time the journal is read the file may have moved (by-id then reports the NEW.
+                full = UnderWatch(CombineParent(rec, resolvePath) ?? resolvePath(rec.FileRef));
+            }
             return full;
         }
 
@@ -621,7 +624,7 @@ namespace TicTack
             return null;
         }
 
-        private string? CombineParent(UsnRecord rec, Func<ulong, string?> resolvePath)
+        private static string? CombineParent(UsnRecord rec, Func<ulong, string?> resolvePath)
         {
             var parent = resolvePath(rec.ParentRef);
             if (parent == null) return null;
@@ -646,11 +649,10 @@ namespace TicTack
             if (fh == InvalidHandle || fh == IntPtr.Zero) { Interlocked.Increment(ref ResolveFailures); return null; }
             try
             {
-                var sb = _resolvePathBuf;
-                sb.Length = 0;
-                var len = GetFinalPathNameByHandle(fh, sb, (uint)sb.Capacity, 0);
-                if (len == 0 || len >= (uint)sb.Capacity) { Interlocked.Increment(ref ResolveFailures); return null; }
-                var p = sb.ToString();
+                var buf = _resolvePathBuf;
+                var len = GetFinalPathNameByHandle(fh, buf, (uint)buf.Length, 0);
+                if (len == 0 || len >= (uint)buf.Length) { Interlocked.Increment(ref ResolveFailures); return null; }
+                var p = new string(buf, 0, (int)len);
                 // GetFinalPathNameByHandle returns \\?\C:\...; strip to the plain DOS path so downstream long-path handling.
                 const string prefix = @"\\?\";
                 if (p.StartsWith(prefix, StringComparison.Ordinal))
@@ -988,6 +990,7 @@ namespace TicTack
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             Stop();
             _armed.Dispose();
             _wake.Dispose();

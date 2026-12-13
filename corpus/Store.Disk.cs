@@ -92,11 +92,20 @@ namespace Corpus
             var key = DiskImager.PartitionKey(diskNumber, part.PartitionNumber, part.UniqueGuid);
             var record = new PartitionRecord
             {
-                PartitionNumber = part.PartitionNumber, Name = part.Name, TypeGuid = part.TypeGuid,
-                UniqueGuid = part.UniqueGuid, FirstLba = part.FirstLba, LastLba = part.LastLba,
+                PartitionNumber = part.PartitionNumber,
+                Name = part.Name,
+                TypeGuid = part.TypeGuid,
+                UniqueGuid = part.UniqueGuid,
+                FirstLba = part.FirstLba,
+                LastLba = part.LastLba,
                 AttributeFlags = part.AttributeFlags,
-                OffsetBytes = part.OffsetBytes, LengthBytes = part.LengthBytes, Filesystem = part.Filesystem,
-                Skipped = part.Skipped, SkipReason = part.SkipReason, SnapshotGeneration = 0, PartitionKey = key,
+                OffsetBytes = part.OffsetBytes,
+                LengthBytes = part.LengthBytes,
+                Filesystem = part.Filesystem,
+                Skipped = part.Skipped,
+                SkipReason = part.SkipReason,
+                SnapshotGeneration = 0,
+                PartitionKey = key,
             };
             layout.Partitions.Add(record);
             if (part.Skipped || part.Source == null)
@@ -127,7 +136,7 @@ namespace Corpus
             public string? LayoutFingerprint() => mft.MftRuns.Count > 0 ? CapturePolicy.ComputeLayoutFingerprint(mft.MftRuns) : null;
         }
 
-        private static IExclusionResolver? SafeBuildMftExclusions(IMftVolume mft, IReadOnlyList<string> exclusions, ILogger log)
+        private static MftExclusionResolver? SafeBuildMftExclusions(IMftVolume mft, IReadOnlyList<string> exclusions, ILogger log)
         {
             try
             {

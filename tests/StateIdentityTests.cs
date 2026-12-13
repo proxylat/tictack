@@ -19,6 +19,7 @@ public class StateIdentityTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         foreach (var db in _open) try { db.Dispose(); } catch { }
         foreach (var p in _dbPaths) try { File.Delete(p); } catch { }
         try { Directory.Delete(_dir, true); } catch { }

@@ -13,7 +13,7 @@ namespace TicTack
             if (!isWindows || path.Length <= 240 || path.StartsWith(@"\\?\", StringComparison.Ordinal))
                 return path;
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
-                return @"\\?\UNC\" + path.Substring(2);
+                return string.Concat(@"\\?\UNC\", path.AsSpan(2));
             // Manual check so the Windows branch stays unit-testable on Linux:
             // drive-letter root (C:...) gets the plain prefix; a relative path
             // must not be prefixed into an invalid extended path.

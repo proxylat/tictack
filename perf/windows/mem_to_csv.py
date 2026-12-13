@@ -24,6 +24,42 @@ import re
 import struct
 import sys
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
+
+
+def _parse_xml_safe(path):
+    """Parse XML via expat (rejects DTDs/external entities)."""
+    parser = xml.parsers.expat.ParserCreate()
+    stack = []
+    root = None
+
+    def start(name, attrs):
+        nonlocal root
+        el = ET.Element(name, attrs)
+        if stack:
+            stack[-1].append(el)
+        else:
+            root = el
+        stack.append(el)
+
+    def end(_name):
+        stack.pop()
+
+    def data(txt):
+        if stack:
+            cur = stack[-1]
+            cur.text = (cur.text or "") + txt
+
+    def forbid_dtd(*_args, **_kwargs):
+        raise ValueError("DTD declarations are forbidden")
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = data
+    parser.StartDoctypeDeclHandler = forbid_dtd
+    with open(path, "rb") as f:
+        parser.ParseFile(f)
+    return root
 
 # RAMMap/MMPFN list order (also the ListCounts slot order and the PFN
 # nibble enum). Do NOT reorder: etwview's rmp_parser assumes GUI order
@@ -37,7 +73,7 @@ USES = ["Process Private", "Mapped File", "Shareable", "Page Table",
 
 
 def hexblob(txt, tag):
-    m = re.search(r"<%s>([0-9a-fA-F\s]*)</%s>" % (tag, tag), txt)
+    m = re.search(rf"<{tag}>([0-9a-fA-F\s]*)</{tag}>", txt)
     return bytes.fromhex(m.group(1)) if m and m.group(1).strip() else b""
 
 
@@ -55,10 +91,12 @@ def parse_rmp(src):
     for m in re.finditer(r"<Process\b([^>]*)>.*?<PFNs>([0-9a-fA-F\s]*)"
                          r"</PFNs>", txt, flags=re.DOTALL):
         attrs, hx = m.group(1), m.group(2)
-        get = lambda n: (re.search(r"\b%s=\"([^\"]*)\"" % n, attrs) or
-                         [None, ""])[1]
+
+        def get(n, a=attrs):
+            return (re.search(rf'\b{n}="([^"]*)"', a) or [None, ""])[1]
+
         pb = bytes.fromhex(hx) if hx.strip() else b""
-        pfns = set(struct.unpack("<%dI" % (len(pb) // 4), pb)) if pb else set()
+        pfns = set(struct.unpack(f"<{len(pb) // 4}I", pb)) if pb else set()
         e = {"name": get("Name"), "pid": get("ProcessId"),
              "session": get("SessionId"),
              "pages": len(pfns), "kb": len(pfns) * 4}
@@ -87,7 +125,7 @@ def parse_rmp(src):
                 for i in range(14) for c in range(8)]
 
     pr = hexblob(txt, "PhysRanges")
-    u64s = struct.unpack("<%dQ" % (len(pr) // 8), pr) if len(pr) >= 16 \
+    u64s = struct.unpack(f"<{len(pr) // 8}Q", pr) if len(pr) >= 16 \
         else ()
     # pairs of (base_page, page_count); union covers the classic regions
     # (pages 1-159 = low 640K, 1MB+, 4GB+), sum ~= PFN entries.
@@ -106,7 +144,7 @@ def parse_rmp(src):
             # 24B records: kernel addr, size-ish, 4-char tag, unknown u32.
             addr, size, tag, extra = struct.unpack(
                 "<Q Q 4s I", recs[i * 24:(i + 1) * 24])
-            blocks.append({"address_hex": "0x%X" % addr,
+            blocks.append({"address_hex": f"0x{addr:X}",
                            "size_bytes": size,
                            "tag": tag.decode("ascii", errors="replace"),
                            "extra_u32": extra})
@@ -189,7 +227,7 @@ def rmp_to_csvs(src, base):
 
 
 def mmp_to_csvs(src, base):
-    root = ET.parse(src).getroot()
+    root = _parse_xml_safe(src)
     regions = list(root.iter("Region"))
     if not regions:
         print(f"  skip {src}: no <Region> elements")
@@ -205,7 +243,7 @@ def mmp_to_csvs(src, base):
         ts = int(sa.get("Timestamp", "0"))
         iso = datetime.datetime.fromtimestamp(
             (ts - 116444736000000000) // 10000000,
-            tz=datetime.timezone.utc).isoformat()
+            tz=datetime.UTC).isoformat()
     except (ValueError, OSError, OverflowError):
         iso = ""
     allocs = list(root.iter("Allocation"))

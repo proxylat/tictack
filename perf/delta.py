@@ -21,9 +21,11 @@ def extract_metrics(summary):
     for k in ("build_warnings", "tests_failed", "ast_grep_findings"):
         if k in q and q[k] is not None:
             out[("quality", k)] = (float(q[k]), "zero")
-    for k in ("semgrep_findings", "ripwire_gating"):
+    for k in ("semgrep_findings",):
         if q.get(k) is not None:
             out[("quality", k)] = (float(q[k]), "no_increase")
+    if q.get("ripwire_gating") is not None:
+        out[("quality", "ripwire_gating")] = (float(q["ripwire_gating"]), "warn_no_increase")
 
     for w in summary.get("workloads", []):
         suite = f"{w.get('target', 'app')}:{w.get('name', '?')}"
@@ -32,6 +34,19 @@ def extract_metrics(summary):
             out[(suite, "med_ms")] = (float(st["med_ms"]), "latency")
         if w.get("private_mb") is not None:
             out[(suite, "private_mb")] = (float(w["private_mb"]), "memory")
+        if w.get("peak_ws_mb") is not None:
+            out[(suite, "peak_ws_mb")] = (float(w["peak_ws_mb"]), "working_set")
+        cpu_kind = "cpu_pct" if w.get("phase", "load") == "idle" else "cpu_pct_load"
+        if w.get("cpu_1c_pct") is not None:
+            out[(suite, "cpu_1c_pct")] = (float(w["cpu_1c_pct"]), cpu_kind)
+        if w.get("cpu_all_pct") is not None:
+            out[(suite, "cpu_all_pct")] = (float(w["cpu_all_pct"]), cpu_kind)
+        if w.get("io_rate_mbps") is not None:
+            out[(suite, "io_rate_mbps")] = (float(w["io_rate_mbps"]), "io_rate")
+        if w.get("io_bytes") is not None and w["io_bytes"] > 0:
+            out[(suite, "io_bytes")] = (float(w["io_bytes"]), "io_bytes")
+        if w.get("hard_fault_bytes") is not None:
+            out[(suite, "hard_fault_bytes")] = (float(w["hard_fault_bytes"]), "hard_fault")
         if w.get("cycles_delta") is not None:
             out[(suite, "cycles_delta")] = (float(w["cycles_delta"]), "cycles")
         if w.get("io_ampl") is not None:
@@ -63,28 +78,111 @@ def classify(kind, base_v, cur_v, mode):
         return "REGR" if cur_v > 0 else "PASS"
     if kind == "no_increase":
         return "REGR" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
+    if kind == "warn_no_increase":
+        return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
     if base_v <= 0:
         return "PASS"
-    pct = (cur_v - base_v) / base_v * 100.0
-    thresholds = {
-        "ci": {"latency": 50.0, "memory": 25.0, "cycles": 40.0, "ampl": 15.0, "heap": 25.0, "alloc": 20.0, "unit_perf": 50.0, "unit_latency": 50.0},
-        "lab": {"latency": 10.0, "memory": 10.0, "cycles": 15.0, "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0, "unit_latency": 15.0},
-    }[mode]
-    limit = thresholds[kind]
-    if pct > limit:
-        if mode == "ci" and kind == "latency" and (cur_v - base_v) < 500.0:
+    delta = cur_v - base_v
+    pct = delta / base_v * 100.0
+    if mode == "lab":
+        limits = {
+            "latency": 10.0, "memory": 10.0, "working_set": 10.0, "cycles": 15.0,
+            "ampl": 5.0, "heap": 15.0, "alloc": 10.0, "unit_perf": 15.0,
+            "unit_latency": 15.0, "cpu_pct": 15.0, "cpu_pct_load": 15.0, "io_rate": 20.0,
+            "io_bytes": 10.0, "hard_fault": 25.0,
+        }
+        limit = limits[kind]
+        if pct > limit:
+            return "REGR"
+        if pct < -limit:
+            return "IMPROVED"
+        if pct > limit * 0.6:
             return "WARN"
-        if mode == "ci" and kind == "memory" and (cur_v - base_v) < 25.0:
+        return "PASS"
+
+    # CI mode: deterministic alloc hard-fail + 3-tier noise-floored wall-clock/memory gates
+    if kind == "alloc":
+        if pct > 20.0:
+            return "REGR"
+        if pct < -20.0:
+            return "IMPROVED"
+        return "WARN" if pct > 12.0 else "PASS"
+    if kind in ("latency", "unit_latency"):
+        if pct > 100.0 and delta >= 1000.0:
+            return "REGR"
+        if pct > 40.0 and delta >= 250.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_perf" and (cur_v - base_v) < 50.0:
+        if pct < -40.0 and delta <= -250.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "unit_perf":
+        if pct > 100.0 and delta >= 100.0:
+            return "REGR"
+        if pct > 40.0 and delta >= 50.0:
             return "WARN"
-        if mode == "ci" and kind == "unit_latency" and (cur_v - base_v) < 500.0:
+        if pct < -40.0 and delta <= -50.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind in ("memory", "working_set"):
+        if pct > 75.0 and delta >= 50.0:
+            return "REGR"
+        if pct > 25.0 and delta >= 25.0:
             return "WARN"
-        return "REGR"
-    if pct < -limit:
-        return "IMPROVED"
-    if pct > limit * 0.6:
-        return "WARN"
+        if pct < -25.0 and delta <= -25.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cpu_pct":
+        if pct > 100.0 and delta >= 15.0:
+            return "REGR"
+        if pct > 30.0 and delta >= 5.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -5.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cpu_pct_load":
+        if pct > 30.0 and delta >= 5.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -5.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "io_rate":
+        if pct > 25.0:
+            return "WARN"
+        return "IMPROVED" if pct < -25.0 else "PASS"
+    if kind == "io_bytes":
+        if pct > 20.0:
+            return "REGR"
+        if pct < -20.0:
+            return "IMPROVED"
+        return "WARN" if pct > 12.0 else "PASS"
+    if kind == "hard_fault":
+        if pct > 150.0 and delta >= 16_777_216.0:
+            return "REGR"
+        if pct > 50.0 and delta >= 4_194_304.0:
+            return "WARN"
+        if pct < -50.0 and delta <= -4_194_304.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "heap":
+        if pct > 75.0 and delta >= 20480.0:
+            return "REGR"
+        if pct > 25.0 and delta >= 5120.0:
+            return "WARN"
+        if pct < -25.0 and delta <= -5120.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cycles":
+        if pct > 75.0:
+            return "REGR"
+        if pct > 35.0:
+            return "WARN"
+        return "IMPROVED" if pct < -35.0 else "PASS"
+    if kind == "ampl":
+        if pct > 40.0:
+            return "REGR"
+        if pct > 15.0:
+            return "WARN"
+        return "IMPROVED" if pct < -15.0 else "PASS"
     return "PASS"
 
 

@@ -227,7 +227,7 @@ namespace Corpus
         }
 
         internal static string TruncateLeft(string path, int cap)
-            => path.Length > cap ? "..." + path.Substring(path.Length - (cap - 3)) : path;
+            => path.Length > cap ? string.Concat("...", path.AsSpan(path.Length - (cap - 3))) : path;
 
         private void WriteLine(string line)
         {

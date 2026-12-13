@@ -17,6 +17,7 @@ public class StateDbTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         _db.Dispose();
         try { File.Delete(_dbPath); } catch { }
     }
@@ -220,9 +221,9 @@ public class StateDbTests : IDisposable
         _db.Dispose();
 
         var clearEx = Assert.Throws<ObjectDisposedException>(() => _db.Clear());
-        Assert.Equal(nameof(StateDb), clearEx.ObjectName);
+        Assert.Equal(typeof(StateDb).FullName, clearEx.ObjectName);
         var batchEx = await Assert.ThrowsAsync<ObjectDisposedException>(() => _db.UpsertBatchAsync(new[] { ("a.txt", 1L, 10L) }));
-        Assert.Equal(nameof(StateDb), batchEx.ObjectName);
+        Assert.Equal(typeof(StateDb).FullName, batchEx.ObjectName);
     }
 
     [Fact]
@@ -231,6 +232,6 @@ public class StateDbTests : IDisposable
         _db.Dispose();
 
         var ex = await Assert.ThrowsAsync<ObjectDisposedException>(() => _db.GetStatesAsync(new[] { "a.txt" }));
-        Assert.Equal(nameof(StateDb), ex.ObjectName);
+        Assert.Equal(typeof(StateDb).FullName, ex.ObjectName);
     }
 }

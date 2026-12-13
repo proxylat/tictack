@@ -377,7 +377,7 @@ namespace Corpus
             return CheckParent(ManifestStore.Load(Path.Combine(_manifestsDir, $"{wantGen.Value:D6}-{parentName}.json"), _key), source);
         }
 
-        private static IChangeSource DefaultChangeSource() => new MftDigestChangeSource();
+        private static MftDigestChangeSource DefaultChangeSource() => new MftDigestChangeSource();
 
         // Item 1-minimal guard: fingerprint mismatch proves defrag/optimize
         // relocated data without USN entries → reused digests would point at

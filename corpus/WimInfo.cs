@@ -81,7 +81,7 @@ namespace Corpus
             if (!trimmed.StartsWith(field, StringComparison.OrdinalIgnoreCase))
                 return false;
             var rest = trimmed[field.Length..].TrimStart();
-            if (!rest.StartsWith(":", StringComparison.Ordinal))
+            if (!rest.StartsWith(':'))
                 return false;
             value = rest[1..].Trim();
             return true;

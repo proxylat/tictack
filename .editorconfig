@@ -34,3 +34,15 @@ dotnet_diagnostic.MA0158.severity = suggestion # Use System.Threading.Lock
 # CompositeMonitor re-raises child events with the ORIGINAL sender on
 # purpose, so subscribers keep the true origin.
 dotnet_diagnostic.MA0091.severity = suggestion # Sender should be 'this'
+
+# C#-only codebase; VB.NET reserved-keyword collisions (Error/Stop) do not apply.
+dotnet_diagnostic.CA1716.severity = suggestion
+
+# Test method names conventionally use underscores (Method_Condition_Outcome).
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = suggestion
+dotnet_diagnostic.CA1861.severity = suggestion
+
+[corpus/tests/**.cs]
+dotnet_diagnostic.CA1707.severity = suggestion
+dotnet_diagnostic.CA1861.severity = suggestion

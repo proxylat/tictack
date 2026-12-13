@@ -595,7 +595,7 @@ public class SchedulerTests
             Assert.True(File.Exists(Path.Combine(dir, "failed.txt")));
             Assert.False(File.Exists(Path.Combine(dir, "main.txt")));
             Assert.False(File.Exists(Path.Combine(dir, "post.txt")));
-            Assert.Contains(log.Messages, m => m.Contains("pre-command") && m.Contains("1"));
+            Assert.Contains(log.Messages, m => m.Contains("pre-command") && m.Contains('1'));
         }
         finally
         {

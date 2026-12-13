@@ -132,7 +132,8 @@ namespace TicTack
         private void EmitLocked(string level, string msg)
         {
             try
-            {                EnsureOpenLocked();
+            {
+                EnsureOpenLocked();
                 // Rotation trigger identical to before (on-disk length > max), tracked in memory so no stat/flush syscall per line.
                 if (_baseLength + _unflushedBytes > _maxSizeBytes)
                 {
@@ -221,6 +222,7 @@ namespace TicTack
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             lock (_lock)
             {
                 FlushStreakLocked();
@@ -427,6 +429,7 @@ namespace TicTack
         public void Error(string msg, Exception? ex = null) { var c = LogLevelParser.Clean(msg); foreach (var l in _loggers) l.Error(c, ex); }
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             foreach (var logger in _loggers)
                 if (logger is IDisposable disposable) disposable.Dispose();
         }

@@ -38,7 +38,7 @@ namespace Corpus.Tests
             try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
         }
 
-        private byte[] MakePattern(int size, byte seed)
+        private static byte[] MakePattern(int size, byte seed)
         {
             var buf = new byte[size];
             var rng = new Random(seed);

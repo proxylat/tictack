@@ -22,7 +22,7 @@ namespace Corpus
         // only whole-chunk entries need no codec; delta entries need the
         // same codec the snapshot was written with (loud failure otherwise).
         public static DeepVerifySummary Run(string storeRoot, string dbPath, SnapshotManifest manifest,
-            int percent, ILogger log, CancellationToken ct = default, IDeltaCodec? deltaCodec = null)
+            int percent, ILogger log, IDeltaCodec? deltaCodec = null, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(storeRoot);
             ArgumentNullException.ThrowIfNull(dbPath);
@@ -45,26 +45,26 @@ namespace Corpus
 
                 var packsDir = Path.Combine(storeRoot, "packs");
                 var landingDir = Path.Combine(storeRoot, "landing");
-                var keyPath = Path.Combine(storeRoot, "id.key");
+                var keyPath = Path.Join(storeRoot, "id.key");
                 if (!File.Exists(keyPath))
                     throw new InvalidDataException($"store {storeRoot} has no id.key");
                 var key = File.ReadAllBytes(keyPath);
 
                 var failed = 0;
-            using var index = new ChunkIndex(dbPath);
-            DeltaChunkReader? deltaReader = deltaCodec != null ? new DeltaChunkReader(index, packsDir, landingDir, key, deltaCodec) : null;
-            foreach (var ci in selected)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!VerifyOne(index, packsDir, landingDir, key, deltaCodec, deltaReader, manifest, ci, log))
-                    failed++;
-            }
+                using var index = new ChunkIndex(dbPath);
+                DeltaChunkReader? deltaReader = deltaCodec != null ? new DeltaChunkReader(index, packsDir, landingDir, key, deltaCodec) : null;
+                foreach (var ci in selected)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!VerifyOne(index, packsDir, landingDir, key, deltaCodec, deltaReader, manifest, ci, log))
+                        failed++;
+                }
 
-            if (failed > 0)
-                log.Error($"deep-verify snapshot {manifest.Generation}: {failed}/{selected.Count} sampled chunks FAILED");
-            else
-                log.Info($"deep-verify snapshot {manifest.Generation}: {selected.Count}/{manifest.Chunks.Count} chunks OK");
-            return new DeepVerifySummary(selected.Count, failed, manifest.Chunks.Count);
+                if (failed > 0)
+                    log.Error($"deep-verify snapshot {manifest.Generation}: {failed}/{selected.Count} sampled chunks FAILED");
+                else
+                    log.Info($"deep-verify snapshot {manifest.Generation}: {selected.Count}/{manifest.Chunks.Count} chunks OK");
+                return new DeepVerifySummary(selected.Count, failed, manifest.Chunks.Count);
             }
             finally
             {

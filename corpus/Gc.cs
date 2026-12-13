@@ -393,8 +393,8 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(dbPath);
             ArgumentNullException.ThrowIfNull(retention);
             ArgumentNullException.ThrowIfNull(log);
-            if (chunkMib < 1) throw new ArgumentOutOfRangeException(nameof(chunkMib));
-            if (zstdLevel < 1) throw new ArgumentOutOfRangeException(nameof(zstdLevel));
+            ArgumentOutOfRangeException.ThrowIfLessThan(chunkMib, 1);
+            ArgumentOutOfRangeException.ThrowIfLessThan(zstdLevel, 1);
             _storeRoot = storeRoot;
             _dbPath = dbPath;
             _retention = retention;

@@ -283,7 +283,7 @@ public sealed class WimApplyTests : IDisposable
         var wim = Path.Combine(_dir, "base.wim");
         var (code, _, stderr, _) = await ProcessRunner.RunAsync(
             WimlibRunner.DefaultBinaryPath + $" capture {ProcessRunner.QuoteArg(src)} {ProcessRunner.QuoteArg(wim)} \"e2e\" --compress=none",
-            _dir, true, CancellationToken.None, Timeout.Infinite);
+            _dir, true, Timeout.Infinite, ct: CancellationToken.None);
         Assert.True(code == 0, "capture failed: " + stderr);
         var log = new TestLogger();
         var target = Path.Combine(_dir, "applied"); // absent: Apply creates it

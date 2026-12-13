@@ -23,7 +23,7 @@ public class DriveDiscovererTests
             var results = DriveDiscoverer.GetEligibleDrives(cfg,
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(root, "excluded") }, log, drives);
 
-             Assert.Equal(new[] { root + Path.DirectorySeparatorChar }, results);
+            Assert.Equal(new[] { root + Path.DirectorySeparatorChar }, results);
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }

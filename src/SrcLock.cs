@@ -42,7 +42,7 @@ namespace TicTack
             _path = path;
             _log = log;
             _quietFailure = quietFailure;
-            _ownPid = Process.GetCurrentProcess().Id;
+            _ownPid = Environment.ProcessId;
             _identity = Environment.MachineName + ":" + _ownPid;
             var deadline = retryTimeout.HasValue ? DateTime.UtcNow + retryTimeout.Value : DateTime.MinValue;
             var refresh = refreshInterval ?? TimeSpan.FromSeconds(30);

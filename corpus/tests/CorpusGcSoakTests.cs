@@ -5,7 +5,7 @@ using System.Text;
 namespace Corpus.Tests;
 
 [CollectionDefinition("CorpusSerialPerf", DisableParallelization = true)]
-public sealed class CorpusSerialPerfCollection { }
+public sealed class CorpusSerialPerfGroup { }
 
 // Mirrors TicTack's GcSoakTests: forces a full compacting GC before/after
 // repeated Full -> Incremental -> Export -> GC cycles to catch managed leaks

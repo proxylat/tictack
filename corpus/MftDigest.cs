@@ -301,7 +301,7 @@ namespace Corpus
         {
             ArgumentNullException.ThrowIfNull(groupsVol);
             ArgumentNullException.ThrowIfNull(recordsVol);
-            if (groupBytes <= 0) throw new ArgumentOutOfRangeException(nameof(groupBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(groupBytes);
             var per = Math.Max(1, groupBytes / groupsVol.BytesPerRecord);
             var bitmap = TryReadMftBitmap(recordsVol, log);
             var groups = ComputeGroupDigests(groupsVol, per);
@@ -792,7 +792,7 @@ namespace Corpus
             }
         }
 
-        private static IMftVolume? TryOpenVolume(IBlockSource source, ILogger log)
+        private static MftVolumeReader? TryOpenVolume(IBlockSource source, ILogger log)
         {
             if (!OperatingSystem.IsWindows() || source is FileBlockSource || source is not IVolumeHandleProvider vol)
                 return null; // USN delegate below logs the reason, same as today

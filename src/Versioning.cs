@@ -215,7 +215,7 @@ namespace TicTack
             if (!DateTime.TryParseExact(m.Groups["date"].Value + "_" + m.Groups["time"].Value + "_" + m.Groups["ms"].Value,
                 "yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out stamp))
                 return false;
-            originalName = fileName.Substring(0, m.Index) + m.Groups["ext"].Value;
+            originalName = string.Concat(fileName.AsSpan(0, m.Index), m.Groups["ext"].Value);
             return true;
         }
 

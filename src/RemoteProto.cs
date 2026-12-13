@@ -278,7 +278,7 @@ namespace TicTack
         public static Stream WrapClientTls(NetworkStream net, string targetHost)
         {
             // Ephemeral cert is verified via PSK HMAC mutual auth immediately after TLS handshake.
-            var ssl = new SslStream(net, leaveInnerStreamOpen: false, (_, _, _, _) => true);
+            var ssl = new SslStream(net, leaveInnerStreamOpen: false, (_, cert, _, _) => cert is not null);
             ssl.AuthenticateAsClient(targetHost, null, SslProtocols.Tls12 | SslProtocols.Tls13, checkCertificateRevocation: false);
             return ssl;
         }

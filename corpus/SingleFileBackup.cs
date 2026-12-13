@@ -362,7 +362,7 @@ namespace Corpus
             }
             if (_handle != IntPtr.Zero)
             {
-                DetachVirtualDisk(_handle, 0, 0);
+                _ = DetachVirtualDisk(_handle, 0, 0);
                 CloseHandle(_handle);
                 _handle = IntPtr.Zero;
             }
@@ -522,7 +522,7 @@ namespace Corpus
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(mountedDir);
             ArgumentException.ThrowIfNullOrWhiteSpace(sourceDir);
-            if (maxFiles <= 0) throw new ArgumentOutOfRangeException(nameof(maxFiles));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFiles);
             var enumOpts = new EnumerationOptions
             {
                 RecurseSubdirectories = true,
@@ -574,7 +574,7 @@ namespace Corpus
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("DISM capture needs Windows (inbox dism.exe)");
             var (code, stdout, stderr, _) = ProcessRunner.RunAsync(
-                "dism.exe " + arguments, System.IO.Path.GetTempPath(), true, CancellationToken.None, Timeout.Infinite)
+                "dism.exe " + arguments, System.IO.Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }
@@ -669,7 +669,7 @@ namespace Corpus
         // retries. A persistent mismatch means genuine corruption and still
         // throws. Never rewrites on a single flaky read: batch-b10 proved a
         // same-offset repeat can be the reads, not the bytes.
-        private static void VerifyWithRepair(string target, IBlockSource source, IReadOnlyList<(long Start, long Length)> written, IReadOnlyList<(long Start, long Length)> skipped, ILogger log, IReadOnlyList<(long StartLcn, long ClusterCount)>? exclRuns, long exclBpc)
+        private static void VerifyWithRepair(string target, IBlockSource source, IReadOnlyList<(long Start, long Length)> written, List<(long Start, long Length)> skipped, ILogger log, IReadOnlyList<(long StartLcn, long ClusterCount)>? exclRuns, long exclBpc)
         {
             // Sparseness is layout, checked once: repairs only ever rewrite
             // inside written ranges, never into holes.
@@ -963,7 +963,7 @@ namespace Corpus
         // name — one shape, no ambiguity across indexes).
         public static string BuildAppendImageName(int gen, DateTime now)
         {
-            if (gen < 0) throw new ArgumentOutOfRangeException(nameof(gen));
+            ArgumentOutOfRangeException.ThrowIfNegative(gen);
             return "gen-" + gen + "-" + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         }
 
@@ -1014,7 +1014,7 @@ namespace Corpus
             ArgumentException.ThrowIfNullOrWhiteSpace(baseWim);
             ArgumentNullException.ThrowIfNull(dism);
             ArgumentNullException.ThrowIfNull(log);
-            if (gen < 0) throw new ArgumentOutOfRangeException(nameof(gen));
+            ArgumentOutOfRangeException.ThrowIfNegative(gen);
             if (!SnapshotDirLive(snapshotPath))
                 throw new SingleFileSourceNotFoundException(snapshotPath);
             if (!File.Exists(baseWim))
@@ -1047,7 +1047,7 @@ namespace Corpus
             ArgumentException.ThrowIfNullOrWhiteSpace(sourceDir);
             ArgumentNullException.ThrowIfNull(dism);
             ArgumentNullException.ThrowIfNull(log);
-            if (expectedIndex <= 0) throw new ArgumentOutOfRangeException(nameof(expectedIndex));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(expectedIndex);
             var count = RunGetIndexCount(dism, imagePath);
             if (count != expectedIndex)
                 throw new SingleFileVerifyException(imagePath, $"image index count {count}, want {expectedIndex} — append did not land a new index");
@@ -1305,7 +1305,7 @@ namespace Corpus
             return merged;
         }
 
-        private static void CompareRange(Stream src, Stream content, long start, long length, byte[] bufA, byte[] bufB, string vhdxPath, IReadOnlyList<(long Start, long Length)>? excl = null)
+        private static void CompareRange(Stream src, Stream content, long start, long length, byte[] bufA, byte[] bufB, string vhdxPath, List<(long Start, long Length)>? excl = null)
         {
             src.Seek(start, SeekOrigin.Begin);
             content.Seek(start, SeekOrigin.Begin);

@@ -138,8 +138,7 @@ namespace Corpus
             int n;
             while (filled < buf.Length && (n = fs.Read(buf, filled, buf.Length - filled)) > 0)
                 filled += n;
-            using var sha = SHA256.Create();
-            log.Info($"read {filled} bytes: sha256={Convert.ToHexString(sha.ComputeHash(buf, 0, filled))} head={Convert.ToHexString(buf, 0, Math.Min(8, filled))}");
+            log.Info($"read {filled} bytes: sha256={Convert.ToHexString(SHA256.HashData(buf.AsSpan(0, filled)))} head={Convert.ToHexString(buf, 0, Math.Min(8, filled))}");
             return 0;
         }
 

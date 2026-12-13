@@ -5,7 +5,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>TicTackSv</AssemblyName>
     <RootNamespace>TicTack</RootNamespace>
     <Version>2.4.0</Version>

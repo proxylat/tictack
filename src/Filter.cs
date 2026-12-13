@@ -51,7 +51,7 @@ namespace TicTack
             for (int i = 0; i < patterns.Length; i++)
             {
                 var pat = patterns[i].Replace('\\', '/');
-                var hasSlash = pat.IndexOf('/') >= 0;
+                var hasSlash = pat.Contains('/', StringComparison.Ordinal);
                 _patterns[i] = new Pattern(pat, hasSlash);
                 if (hasSlash) _anyPathPattern = true;
             }

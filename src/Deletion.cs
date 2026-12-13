@@ -39,7 +39,7 @@ namespace TicTack
             _destBase = destBase;
         }
 
-        void ArchiveFile(string src, string archivePath)
+        static void ArchiveFile(string src, string archivePath)
         {
             var dir = Path.GetDirectoryName(archivePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);

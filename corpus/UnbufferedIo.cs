@@ -102,7 +102,7 @@ namespace Corpus
             }
         }
 
-        private static Stream OpenBuffered(string path)
+        private static FileStream OpenBuffered(string path)
             => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         // Regular files report via FileInfo; Windows device paths

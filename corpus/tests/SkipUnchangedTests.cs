@@ -249,7 +249,7 @@ public sealed class SkipUnchangedTests : IDisposable
 
     private static string NewGuid() => Guid.NewGuid().ToString("D").ToLowerInvariant();
 
-    private DiskCapturePlan BuildPlan(IBlockSource sys, IBlockSource data, string sysGuid, string dataGuid, IChangeSource? change)
+    private static DiskCapturePlan BuildPlan(FileBlockSource sys, FileBlockSource data, string sysGuid, string dataGuid, IChangeSource? change)
     {
         var sysLen = sys.Length;
         var dataLen = data.Length;

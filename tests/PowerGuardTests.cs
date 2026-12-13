@@ -19,6 +19,7 @@ public class PowerGuardTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(Path.GetDirectoryName(_srcDir)!, true); } catch { }
     }
 

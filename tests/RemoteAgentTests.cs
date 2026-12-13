@@ -26,6 +26,7 @@ namespace TicTack.Tests
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true); } catch { }
         }
 

@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "perf"))
 sys.path.insert(0, str(ROOT / "perf" / "windows"))
 
-import delta  # noqa: E402
-import scrub  # noqa: E402
-import summarize  # noqa: E402
+import delta
+import scrub
+import summarize
 
 
 class PerfPipelineTests(unittest.TestCase):
@@ -74,14 +74,36 @@ class PerfPipelineTests(unittest.TestCase):
             self.assertEqual(len(regr_bad), 1)
 
     def test_unit_perf_ci_noise_floor(self):
-        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "ci"), "PASS")
         self.assertEqual(delta.classify("unit_perf", 8.80, 15.09, "lab"), "REGR")
-        self.assertEqual(delta.classify("unit_perf", 450.0, 750.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("unit_perf", 100.0, 160.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("unit_perf", 100.0, 220.0, "ci"), "REGR")
 
     def test_unit_latency_ci_noise_floor(self):
+        self.assertEqual(delta.classify("unit_latency", 311.21, 500.0, "ci"), "PASS")
         self.assertEqual(delta.classify("unit_latency", 311.21, 600.0, "ci"), "WARN")
         self.assertEqual(delta.classify("unit_latency", 311.21, 600.0, "lab"), "REGR")
-        self.assertEqual(delta.classify("unit_latency", 311.21, 900.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("unit_latency", 311.21, 1400.0, "ci"), "REGR")
+
+    def test_ripwire_warn_only(self):
+        self.assertEqual(delta.classify("warn_no_increase", 0.0, 3.0, "ci"), "WARN")
+
+    def test_new_metrics_ci_tiers(self):
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 14.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 16.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct", 10.0, 26.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "lab"), "REGR")
+        self.assertEqual(delta.classify("working_set", 100.0, 120.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("working_set", 100.0, 130.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("working_set", 100.0, 180.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("io_rate", 50.0, 80.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("io_bytes", 1000.0, 1150.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("io_bytes", 1000.0, 1250.0, "ci"), "REGR")
+        mb = 1024 * 1024
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 7 * mb, "ci"), "PASS")
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 9 * mb, "ci"), "WARN")
+        self.assertEqual(delta.classify("hard_fault", 4 * mb, 21 * mb, "ci"), "REGR")
 
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:

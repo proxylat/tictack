@@ -1,0 +1,2 @@
+**\*.tmp
+\\server\share\dir\file.tmp

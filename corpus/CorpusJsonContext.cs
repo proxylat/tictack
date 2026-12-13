@@ -13,7 +13,7 @@ namespace Corpus
     [JsonSerializable(typeof(WimMount.Marker))]
     [JsonSerializable(typeof(RotationState))]
     [JsonSerializable(typeof(MediaInfo))]
-    internal partial class CorpusJsonContext : JsonSerializerContext
+    internal sealed partial class CorpusJsonContext : JsonSerializerContext
     {
     }
 }

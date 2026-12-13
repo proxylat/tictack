@@ -111,39 +111,39 @@ namespace TicTack
             string? donorRel = await FindMoveDonorAsync(rel, snap, fileId);
             if (donorRel is null || donorRel == rel)
                 return false;
-        var oldDst = Path.Combine(_config.Destination, donorRel);
-        var newDst = Path.Combine(_config.Destination, rel);
-        bool oldDstExists;
-        try
-        {
-            oldDstExists = File.Exists(PathUtil.EnsureExtended(oldDst));
-            if (File.Exists(PathUtil.EnsureExtended(newDst))) return false;
-        }
-        catch { return false; }
-        if (!oldDstExists)
-        {
-            // Stale donor row (dest manually deleted): drop it so it cannot skew the delete-guard denominator, copy fresh.
-            try { await _stateDb!.DeleteAsync(donorRel); } catch { }
-            return false;
-        }
-        // No versioning/archive of oldDst: the bytes move with it, and the new name's history starts here.
-        try
-        {
-            var newDir = Path.GetDirectoryName(newDst);
-            if (!string.IsNullOrEmpty(newDir) && !Directory.Exists(newDir))
-                Directory.CreateDirectory(PathUtil.EnsureExtended(newDir));
-            File.Move(PathUtil.EnsureExtended(oldDst), PathUtil.EnsureExtended(newDst));
-        }
-        catch (Exception ex) { _log.Debug("Move replay failed, copying: " + rel + " (" + ex.Message + ")"); return false; }
-        try
-        {
-            await _stateDb!.DeleteAsync(donorRel);
-            await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fileId, ctime);
-        }
-        catch (Exception ex) { _log.Debug("Move replay state update failed: " + rel + " (" + ex.Message + ")"); }
-        _churn.ReportRename();
-        _log.Info("Replayed move: " + donorRel + " -> " + rel + " [" + _config.Path + "]");
-        return true;
+            var oldDst = Path.Combine(_config.Destination, donorRel);
+            var newDst = Path.Combine(_config.Destination, rel);
+            bool oldDstExists;
+            try
+            {
+                oldDstExists = File.Exists(PathUtil.EnsureExtended(oldDst));
+                if (File.Exists(PathUtil.EnsureExtended(newDst))) return false;
+            }
+            catch { return false; }
+            if (!oldDstExists)
+            {
+                // Stale donor row (dest manually deleted): drop it so it cannot skew the delete-guard denominator, copy fresh.
+                try { await _stateDb!.DeleteAsync(donorRel); } catch { }
+                return false;
+            }
+            // No versioning/archive of oldDst: the bytes move with it, and the new name's history starts here.
+            try
+            {
+                var newDir = Path.GetDirectoryName(newDst);
+                if (!string.IsNullOrEmpty(newDir) && !Directory.Exists(newDir))
+                    Directory.CreateDirectory(PathUtil.EnsureExtended(newDir));
+                File.Move(PathUtil.EnsureExtended(oldDst), PathUtil.EnsureExtended(newDst));
+            }
+            catch (Exception ex) { _log.Debug("Move replay failed, copying: " + rel + " (" + ex.Message + ")"); return false; }
+            try
+            {
+                await _stateDb!.DeleteAsync(donorRel);
+                await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fileId, ctime);
+            }
+            catch (Exception ex) { _log.Debug("Move replay state update failed: " + rel + " (" + ex.Message + ")"); }
+            _churn.ReportRename();
+            _log.Info("Replayed move: " + donorRel + " -> " + rel + " [" + _config.Path + "]");
+            return true;
         }
 
         private async Task<string?> FindMoveDonorAsync(string rel, FileSnapshot snap, string fileId)
@@ -164,7 +164,7 @@ namespace TicTack
                 if (File.Exists(oldSrc) || _directoryExists(oldSrc)) return null;
             }
             catch { return null; }
-                return donorRel;
+            return donorRel;
         }
 
         // Shared copy flow for InitialSyncAsync and ProcessEvent: version the previous destination, copy, re-read the.
@@ -219,22 +219,22 @@ namespace TicTack
         // Archive the previous destination version before overwriting.
         private async Task<bool> ArchiveForCopyAsync(string dst, CancellationToken ct)
         {
-        try
-        {
-            var archiveResult = await _versioning.ArchivePreviousVersionAsync(dst, ct);
-            if (!archiveResult.Success)
+            try
             {
-                _log.Error("Versioning failed: " + dst + ": " + archiveResult.ErrorMessage);
+                var archiveResult = await _versioning.ArchivePreviousVersionAsync(dst, ct);
+                if (!archiveResult.Success)
+                {
+                    _log.Error("Versioning failed: " + dst + ": " + archiveResult.ErrorMessage);
+                    TicTackEventSource.Log.CopyFailed();
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error("Versioning failed: " + dst, ex);
                 TicTackEventSource.Log.CopyFailed();
                 return false;
             }
-        }
-        catch (Exception ex)
-        {
-            _log.Error("Versioning failed: " + dst, ex);
-            TicTackEventSource.Log.CopyFailed();
-            return false;
-        }
             return true;
         }
 
@@ -245,38 +245,38 @@ namespace TicTack
         private async Task<(FileSnapshot? snap, bool valid)> ValidateFreshCopyAsync(
             string src, string dst, ActionResult result, FileSnapshot? sourceSnapshot, string validationLabel)
         {
-        if (!TryStatSource(src, out var freshSnapshot))
-        {
-            _log.Error(validationLabel + ": source disappeared: " + src);
-            TicTackEventSource.Log.CopyFailed();
-            return (null, false);
-        }
-        // Fast path: the copy loop already hashed the source bytes.
-        bool valid;
-        if (result.SourceHash != null && sourceSnapshot.HasValue
-            && freshSnapshot.Equals(sourceSnapshot.Value)
-            && _validator is HashValidator hashValidator)
-        {
-            valid = await hashValidator.ValidateWithSourceHashAsync(dst, result.SourceHash, freshSnapshot);
-        }
-        else
-        {
-            valid = await _validator.ValidateAsync(src, dst, freshSnapshot);
-        }
-        if (!valid)
-        {
-            // Mid-copy source race, not corruption: truncation/append converges on the next cycle, so no Error and no alert.
-            var benign = ValidationAppendProof.Classify(src, dst, result.BytesCopied, freshSnapshot.Length);
-            if (benign != null)
+            if (!TryStatSource(src, out var freshSnapshot))
             {
-                _log.Debug(validationLabel + " skipped (" + benign + ", will converge next cycle): " + src + " -> " + dst);
+                _log.Error(validationLabel + ": source disappeared: " + src);
+                TicTackEventSource.Log.CopyFailed();
                 return (null, false);
             }
-            _log.Error(validationLabel + ": " + src + " -> " + dst);
-            TicTackEventSource.Log.CopyFailed();
-            return (null, false);
-        }
-        return (freshSnapshot, true);
+            // Fast path: the copy loop already hashed the source bytes.
+            bool valid;
+            if (result.SourceHash != null && sourceSnapshot.HasValue
+                && freshSnapshot.Equals(sourceSnapshot.Value)
+                && _validator is HashValidator hashValidator)
+            {
+                valid = await hashValidator.ValidateWithSourceHashAsync(dst, result.SourceHash, freshSnapshot);
+            }
+            else
+            {
+                valid = await _validator.ValidateAsync(src, dst, freshSnapshot);
+            }
+            if (!valid)
+            {
+                // Mid-copy source race, not corruption: truncation/append converges on the next cycle, so no Error and no alert.
+                var benign = ValidationAppendProof.Classify(src, dst, result.BytesCopied, freshSnapshot.Length);
+                if (benign != null)
+                {
+                    _log.Debug(validationLabel + " skipped (" + benign + ", will converge next cycle): " + src + " -> " + dst);
+                    return (null, false);
+                }
+                _log.Error(validationLabel + ": " + src + " -> " + dst);
+                TicTackEventSource.Log.CopyFailed();
+                return (null, false);
+            }
+            return (freshSnapshot, true);
         }
 
         private Task<ActionResult> CopyWithRetryAsync(FileActionArgs args, CancellationToken ct) =>
@@ -384,148 +384,148 @@ namespace TicTack
 
         private async Task HandleDeletedAsync(FileChangedEventArgs e, string destPath, CancellationToken ct)
         {
-                    if (!_directoryExists(_config.Path))
-                    {
-                        _log.Warn("Source folder missing, deletion blocked: " + e.FullPath);
-                        return;
-                    }
-                    var delRel = PathUtil.Relative(e.FullPath, _config.Path);
-                    long size = 0;
-                    if (_stateDb != null)
-                    {
-                        try { size = await _stateDb.GetSizeAsync(delRel) ?? 0; }
-                        catch (Exception ex) { _log.Warn("StateDb size lookup failed, using destination size: " + ex.Message); }
-                    }
-                    _deletions.Add(new DeletionGuard.PendingDeletion { Path = e.FullPath, DestPath = destPath, SizeBytes = size });
+            if (!_directoryExists(_config.Path))
+            {
+                _log.Warn("Source folder missing, deletion blocked: " + e.FullPath);
+                return;
+            }
+            var delRel = PathUtil.Relative(e.FullPath, _config.Path);
+            long size = 0;
+            if (_stateDb != null)
+            {
+                try { size = await _stateDb.GetSizeAsync(delRel) ?? 0; }
+                catch (Exception ex) { _log.Warn("StateDb size lookup failed, using destination size: " + ex.Message); }
+            }
+            _deletions.Add(new DeletionGuard.PendingDeletion { Path = e.FullPath, DestPath = destPath, SizeBytes = size });
             return;
         }
 
         private async Task HandleRenamedAsync(FileChangedEventArgs e, FileActionArgs args, CancellationToken ct)
         {
-                    await _deletions.FlushAsync(ct);
-                    if (args.OldDestPath != null && (File.Exists(args.OldDestPath) || _directoryExists(args.OldDestPath)))
+            await _deletions.FlushAsync(ct);
+            if (args.OldDestPath != null && (File.Exists(args.OldDestPath) || _directoryExists(args.OldDestPath)))
+            {
+                await _retry.ExecuteAsync(async () =>
+                {
+                    var renameResult = await _renameAction.ExecuteAsync(args, ct);
+                    if (!renameResult.Success && renameResult.Retryable)
+                        throw new IOException(renameResult.ErrorMessage);
+                    return renameResult;
+                }, ct);
+            }
+            if (_stateDb != null)
+            {
+                var oldRel = PathUtil.Relative(e.OldFullPath!, _config.Path);
+                var newRel = PathUtil.Relative(e.FullPath, _config.Path);
+                if (_directoryExists(e.FullPath))
+                {
+                    await _stateDb.DeleteAsync(oldRel);
+                    await _stateDb.UpdatePrefixAsync(oldRel, newRel);
+                }
+                else
+                {
+                    await _stateDb.DeleteAsync(oldRel);
+                    try
                     {
-                        await _retry.ExecuteAsync(async () =>
+                        if (TryStatSource(e.FullPath, out var rSnap))
                         {
-                            var renameResult = await _renameAction.ExecuteAsync(args, ct);
-                            if (!renameResult.Success && renameResult.Retryable)
-                                throw new IOException(renameResult.ErrorMessage);
-                            return renameResult;
-                        }, ct);
-                    }
-                    if (_stateDb != null)
-                    {
-                        var oldRel = PathUtil.Relative(e.OldFullPath!, _config.Path);
-                        var newRel = PathUtil.Relative(e.FullPath, _config.Path);
-                        if (_directoryExists(e.FullPath))
-                        {
-                            await _stateDb.DeleteAsync(oldRel);
-                            await _stateDb.UpdatePrefixAsync(oldRel, newRel);
-                        }
-                        else
-                        {
-                            await _stateDb.DeleteAsync(oldRel);
+                            await _stateDb.UpsertAsync(newRel, rSnap.Length, rSnap.LastWriteTimeUtcTicks);
+                            // Identity follows the rename: capture lazily, never fail the rename for it.
                             try
                             {
-                                if (TryStatSource(e.FullPath, out var rSnap))
-                                {
-                                    await _stateDb.UpsertAsync(newRel, rSnap.Length, rSnap.LastWriteTimeUtcTicks);
-                                    // Identity follows the rename: capture lazily, never fail the rename for it.
-                                    try
-                                    {
-                                        if (_sourceStat == null && FileIdentity.TryGet(e.FullPath, out var rid, out var rctime) && rid != null)
-                                            await _stateDb.UpdateIdentityAsync(newRel, rid, rctime);
-                                    }
-                                    catch (Exception ex) { _log.Debug("Rename identity capture skipped: " + ex.Message); }
-                                }
+                                if (_sourceStat == null && FileIdentity.TryGet(e.FullPath, out var rid, out var rctime) && rid != null)
+                                    await _stateDb.UpdateIdentityAsync(newRel, rid, rctime);
                             }
-                            catch (FileNotFoundException) { }
-                            catch (DirectoryNotFoundException) { }
+                            catch (Exception ex) { _log.Debug("Rename identity capture skipped: " + ex.Message); }
                         }
                     }
-                    _log.Debug("Renamed: " + e.OldFullPath + " -> " + e.FullPath);
+                    catch (FileNotFoundException) { }
+                    catch (DirectoryNotFoundException) { }
+                }
+            }
+            _log.Debug("Renamed: " + e.OldFullPath + " -> " + e.FullPath);
         }
 
         private Func<FileSnapshot, CancellationToken, Task> BuildSingleUpsert(FileChangedEventArgs e)
         {
             return async (snap, _) =>
             {
-                    if (_stateDb != null)
+                if (_stateDb != null)
+                {
+                    try
                     {
+                        var rel = PathUtil.Relative(e.FullPath, _config.Path);
+                        string? fid = null;
+                        long fctime = 0;
                         try
-                            {
-                                var rel = PathUtil.Relative(e.FullPath, _config.Path);
-                                string? fid = null;
-                                long fctime = 0;
-                                try
-                                {
-                                    if (FileIdentity.TryGet(e.FullPath, out var sid, out var sct)) { fid = sid; fctime = sct; }
-                                }
-                                catch { }
-                                await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fid, fctime);
-                            }
-                            catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
+                        {
+                            if (FileIdentity.TryGet(e.FullPath, out var sid, out var sct)) { fid = sid; fctime = sct; }
                         }
+                        catch { }
+                        await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fid, fctime);
+                    }
+                    catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
+                }
             };
         }
 
-        private async Task UpsertFreshStateAsync(FileChangedEventArgs e, FileSnapshot freshSnapshot, CancellationToken ct,
-            Func<FileSnapshot, CancellationToken, Task> singleUpsert)
+        private async Task UpsertFreshStateAsync(FileChangedEventArgs e, FileSnapshot freshSnapshot,
+            Func<FileSnapshot, CancellationToken, Task> singleUpsert, CancellationToken ct)
         {
-                    if (!UsePipelined(singleUpsert) && _stateDb != null)
+            if (!UsePipelined(singleUpsert) && _stateDb != null)
+            {
+                try
+                {
+                    var rel = PathUtil.Relative(e.FullPath, _config.Path);
+                    string? fid = null;
+                    long fctime = 0;
+                    try
                     {
-                        try
-                        {
-                            var rel = PathUtil.Relative(e.FullPath, _config.Path);
-                            string? fid = null;
-                            long fctime = 0;
-                            try
-                            {
-                                if (FileIdentity.TryGet(e.FullPath, out var eid, out var ect)) { fid = eid; fctime = ect; }
-                            }
-                            catch { }
-                            await _stateDb.UpsertAsync(rel, freshSnapshot.Length, freshSnapshot.LastWriteTimeUtcTicks, fid, fctime);
-                        }
-                        catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
+                        if (FileIdentity.TryGet(e.FullPath, out var eid, out var ect)) { fid = eid; fctime = ect; }
                     }
+                    catch { }
+                    await _stateDb.UpsertAsync(rel, freshSnapshot.Length, freshSnapshot.LastWriteTimeUtcTicks, fid, fctime);
+                }
+                catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
+            }
         }
 
         private async Task HandleCreatedOrModifiedAsync(FileChangedEventArgs e, FileActionArgs args, CancellationToken ct)
         {
-                    await _deletions.FlushAsync(ct);
-                    if (_sourceStat == null && !File.Exists(e.FullPath))
-                    {
-                        if (_directoryExists(e.FullPath))
-                            return;
-                        if (File.Exists(args.DestPath))
-                        {
-                            // Route through TrackedDeleter so the state row is removed too; a stale row inflates CountAsync and skews the.
-                            await _deleter.DeleteAsync(e.FullPath, args.DestPath, PathUtil.Relative(e.FullPath, _config.Path), "Deletion failed", ct);
-                        }
-                        return;
-                    }
-                    if (!TryStatSource(e.FullPath, out var sourceSnapshot))
-                    {
-                        _log.Warn("Source unreadable, copy skipped: " + e.FullPath);
-                        return;
-                    }
-                    args = new FileActionArgs(e, _config.Path, _config.Destination, sourceSnapshot);
-                    // Event-time move replay: same create-time rule as the scan path, before the comparer burns two full reads.
-                    if (_sourceStat == null && _stateDb != null && !File.Exists(args.DestPath)
-                        && FileIdentity.TryGet(e.FullPath, out var emoveId, out var emoveCtime) && emoveId != null
-                        && await TryReplayMoveAsync(e.FullPath, PathUtil.Relative(e.FullPath, _config.Path), sourceSnapshot, emoveId, emoveCtime))
-                        return;
-                    if (_comparer.AreEqual(e.FullPath, args.DestPath, sourceSnapshot)) return;
+            await _deletions.FlushAsync(ct);
+            if (_sourceStat == null && !File.Exists(e.FullPath))
+            {
+                if (_directoryExists(e.FullPath))
+                    return;
+                if (File.Exists(args.DestPath))
+                {
+                    // Route through TrackedDeleter so the state row is removed too; a stale row inflates CountAsync and skews the.
+                    await _deleter.DeleteAsync(e.FullPath, args.DestPath, PathUtil.Relative(e.FullPath, _config.Path), "Deletion failed", ct);
+                }
+                return;
+            }
+            if (!TryStatSource(e.FullPath, out var sourceSnapshot))
+            {
+                _log.Warn("Source unreadable, copy skipped: " + e.FullPath);
+                return;
+            }
+            args = new FileActionArgs(e, _config.Path, _config.Destination, sourceSnapshot);
+            // Event-time move replay: same create-time rule as the scan path, before the comparer burns two full reads.
+            if (_sourceStat == null && _stateDb != null && !File.Exists(args.DestPath)
+                && FileIdentity.TryGet(e.FullPath, out var emoveId, out var emoveCtime) && emoveId != null
+                && await TryReplayMoveAsync(e.FullPath, PathUtil.Relative(e.FullPath, _config.Path), sourceSnapshot, emoveId, emoveCtime))
+                return;
+            if (_comparer.AreEqual(e.FullPath, args.DestPath, sourceSnapshot)) return;
 
-                    // Pipelined upsert: mirrors the single-row update below; the completer runs it after durable rename.
+            // Pipelined upsert: mirrors the single-row update below; the completer runs it after durable rename.
             var singleUpsert = BuildSingleUpsert(e);
-                    var fresh = await ExecuteCopyAsync(args,
-                        CopyWithRetryAsync,
-                        "Copy failed", "Validation FAILED", ct, singleUpsert);
-                    if (fresh == null) return;
-                    _churn.ReportCopy(fresh.Value.Length);
-                    var freshSnapshot = fresh.Value;
-            await UpsertFreshStateAsync(e, freshSnapshot, ct, singleUpsert);
+            var fresh = await ExecuteCopyAsync(args,
+                CopyWithRetryAsync,
+                "Copy failed", "Validation FAILED", ct, singleUpsert);
+            if (fresh == null) return;
+            _churn.ReportCopy(fresh.Value.Length);
+            var freshSnapshot = fresh.Value;
+            await UpsertFreshStateAsync(e, freshSnapshot, singleUpsert, ct);
         }
 
     }

@@ -515,8 +515,8 @@ namespace Corpus
         {
             ArgumentNullException.ThrowIfNull(mftRecord);
             ArgumentNullException.ThrowIfNull(readCluster);
-            if (bytesPerCluster <= 0) throw new ArgumentOutOfRangeException(nameof(bytesPerCluster));
-            if (maxBytes < 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytesPerCluster);
+            ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
             foreach (var (off, len) in AttributeSpans(mftRecord))
             {
                 if (BitConverter.ToUInt32(mftRecord, off) != 0xB0)

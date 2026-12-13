@@ -13,6 +13,7 @@ public class DestinationGuardTests : IDisposable
 
     public void Dispose()
     {
+        GC.SuppressFinalize(this);
         try
         {
             if (OperatingSystem.IsWindows())

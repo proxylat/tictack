@@ -240,11 +240,11 @@ namespace Corpus
     // Fake for Linux-green tests: records calls, never shells out.
     public sealed class FakeBootRepairRunner : IBootRepairRunner
     {
-        public readonly IList<string> Calls = new List<string>();
-        public string Firmware = "UEFI";
-        public string WindowsDir = "D:\\Windows";
-        public string EspDir = "S:";
-        public bool ThrowOnApply;
+        public IList<string> Calls { get; } = new List<string>();
+        public string Firmware { get; set; } = "UEFI";
+        public string WindowsDir { get; set; } = "D:\\Windows";
+        public string EspDir { get; set; } = "S:";
+        public bool ThrowOnApply { get; set; }
 
         public void ApplyLayout(string diskpartScript)
         {

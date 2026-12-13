@@ -120,6 +120,7 @@ namespace TicTack
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             Stop();
         }
 
@@ -287,6 +288,7 @@ namespace TicTack
 
         public void Dispose()
         {
+            GC.SuppressFinalize(this);
             Stop();
         }
     }

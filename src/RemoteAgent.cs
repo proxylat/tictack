@@ -387,7 +387,7 @@ namespace TicTack
             try
             {
                 int totalRead = 0;
-                using (var fs = _accessor.OpenReadWithinRoot(full, _rootFull))
+                using (var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull))
                 {
                     if (offset > 0) fs.Seek(offset, SeekOrigin.Begin);
                     while (totalRead < count)
@@ -430,7 +430,7 @@ namespace TicTack
             var rented = ArrayPool<byte>.Shared.Rent(RemoteProto.MaxChunkBytes);
             try
             {
-                using var fs = _accessor.OpenReadWithinRoot(full, _rootFull);
+                using var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull);
                 if (offset > 0) fs.Seek(offset, SeekOrigin.Begin);
                 while (true)
                 {
@@ -481,7 +481,7 @@ namespace TicTack
             var buf = ArrayPool<byte>.Shared.Rent(81920);
             try
             {
-                using var fs = _accessor.OpenReadWithinRoot(full, _rootFull);
+                using var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull);
                 long remaining = prefixLen;
                 while (remaining > 0)
                 {
@@ -563,7 +563,7 @@ namespace TicTack
 
         public string ResolveJailedPath(string relPath)
         {
-            if (string.IsNullOrWhiteSpace(relPath) || relPath.IndexOf('\0') >= 0)
+            if (string.IsNullOrWhiteSpace(relPath) || relPath.Contains('\0', StringComparison.Ordinal))
                 throw new UnauthorizedAccessException("Empty or null remote path.");
             if (relPath.StartsWith("\\\\", StringComparison.Ordinal) || relPath.Contains(':', StringComparison.Ordinal))
                 throw new UnauthorizedAccessException("Device/UNC/ADS paths are forbidden.");
@@ -579,7 +579,8 @@ namespace TicTack
                     throw new UnauthorizedAccessException("Parent traversal forbidden.");
             }
 
-            var candidate = Path.GetFullPath(Path.Combine(_rootFull, Path.Combine(segments)));
+            var candidate = Path.GetFullPath(
+                segments.Length == 0 ? _rootFull : Path.Combine([_rootFull, .. segments]));
             if (!IsInsideRoot(candidate))
                 throw new UnauthorizedAccessException("Path escapes remote root.");
 
