@@ -234,4 +234,19 @@ public class StateDbTests : IDisposable
         var ex = await Assert.ThrowsAsync<ObjectDisposedException>(() => _db.GetStatesAsync(new[] { "a.txt" }));
         Assert.Equal(typeof(StateDb).FullName, ex.ObjectName);
     }
+
+    [Fact]
+    public async Task CheckpointTruncateAsync_TruncatesWalFile()
+    {
+        for (int i = 0; i < 100; i++)
+            await _db.UpsertAsync($"f{i}.txt", i * 10L, 1000L + i);
+
+        var walPath = _dbPath + "-wal";
+        Assert.True(File.Exists(walPath));
+        Assert.True(new FileInfo(walPath).Length > 0);
+
+        await _db.CheckpointTruncateAsync();
+
+        Assert.True(!File.Exists(walPath) || new FileInfo(walPath).Length == 0);
+    }
 }

@@ -183,6 +183,11 @@ namespace TicTack
             }
             using (var cmd = conn.CreateCommand())
             {
+                cmd.CommandText = "PRAGMA journal_size_limit = 4194304";
+                cmd.ExecuteNonQuery();
+            }
+            using (var cmd = conn.CreateCommand())
+            {
                 cmd.CommandText = SchemaSql(schema);
                 cmd.ExecuteNonQuery();
             }
@@ -309,6 +314,11 @@ namespace TicTack
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = "PRAGMA busy_timeout = 5000";
+                await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+            }
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA journal_size_limit = 4194304";
                 await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
             }
             using (var cmd = conn.CreateCommand())

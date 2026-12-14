@@ -41,12 +41,14 @@ namespace TicTack
                 try { await _initialSync; }
                 catch (OperationCanceledException) { }
             }
+            var needsCheckpoint = false;
             while (!token.IsCancellationRequested)
             {
                 FileChangedEventArgs e;
                 if (_drain.TryTake(DateTime.UtcNow, _pendingEvents, _debounce, out e, out var wait))
                 {
                     await ProcessEvent(e, token);
+                    needsCheckpoint = true;
                     // Progress = the loop is alive and working.
                     _lastProgressUtc = DateTime.UtcNow;
                     Interlocked.Increment(ref _completedItems);
@@ -70,6 +72,13 @@ namespace TicTack
                     }
                     SweepDebounced();
                     await _deletions.FlushAsync(token);
+                    if (needsCheckpoint && _stateDb != null)
+                    {
+                        needsCheckpoint = false;
+                        try { await _stateDb.CheckpointTruncateAsync(token); }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex) { _log.Debug("StateDb idle checkpoint skipped: " + ex.Message); }
+                    }
                     await WaitForSignal(token);
                 }
             }

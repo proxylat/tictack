@@ -512,6 +512,19 @@ namespace TicTack
         private static string EscapeLike(string value) =>
             value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
+        public async Task CheckpointTruncateAsync(CancellationToken token = default)
+        {
+            await EnterAsync().ConfigureAwait(false);
+            try
+            {
+                await EnsureConnectedAsync().ConfigureAwait(false);
+                using var cmd = _conn.CreateCommand();
+                cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+            finally { _gate.Release(); }
+        }
+
         public void Clear()
         {
             Enter();
