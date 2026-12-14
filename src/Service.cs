@@ -45,22 +45,25 @@ namespace TicTack
                 if (cfg == null)
                     throw new InvalidOperationException("Config not found: " + _configPath);
 
-                // Pre-logger pass so the log/alert files themselves land on
-                // resolved volumes; the post-logger EnsureResolved below
-                // adds the wait-for-volume gate once logging exists.
-                VolumeResolver.ResolveConfig(cfg);
+                // Buffer pre-mount startup/wait logs in RAM + EventLog so unresolved [Volume] paths
+                // never write into System32 while waiting for external/backup drives to mount.
+                var bootLog = new BootstrapLogger(console: cfg.Logging.Console, eventLog: true, eventLogSource: ServiceName);
+                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, bootLog))
+                    throw new InvalidOperationException("Volume(s) not available; see EventLog for labels.");
 
-                var logDir = Path.GetDirectoryName(_configPath) ?? AppDomain.CurrentDomain.BaseDirectory;
-                var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
-                    ? Path.Combine(logDir, "tictack.log")
-                    : cfg.Logging.Path;
+                var logDir = Path.GetDirectoryName(Path.GetFullPath(_configPath)) ?? AppDomain.CurrentDomain.BaseDirectory;
+                var logPath = LoggingPaths.AnchorPath(
+                    string.IsNullOrEmpty(cfg.Logging.Path) ? "tictack.log" : cfg.Logging.Path, logDir);
+                var alertPath = string.IsNullOrEmpty(cfg.Logging.AlertPath)
+                    ? null
+                    : LoggingPaths.AnchorPath(cfg.Logging.AlertPath, logDir);
+                var backupPath = Path.Combine(LoggingPaths.AnchorPath(Program.StateDbRoot(cfg), logDir), "tictack.log.bak");
                 _log = LoggerFactory.Create(cfg.Logging.Level, logPath, cfg.Logging.MaxSizeMb,
-                    cfg.Logging.MaxFiles, cfg.Logging.AlertPath, console: cfg.Logging.Console, eventLog: true,
-                    backupPath: Path.Combine(Program.StateDbRoot(cfg), "tictack.log.bak"),
-                    alertEnabled: cfg.Logging.AlertEnabled);
-
-                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, _log))
-                    throw new InvalidOperationException("Volume(s) not available; see log for labels.");
+                    cfg.Logging.MaxFiles, alertPath, console: cfg.Logging.Console, eventLog: true,
+                    backupPath: backupPath, alertEnabled: cfg.Logging.AlertEnabled, eventLogSource: ServiceName,
+                    osNotifications: cfg.Logging.OsNotifications, cmdPrompts: cfg.Logging.CmdPrompts ?? false,
+                    osPrompts: cfg.Logging.OsPrompts, alertTimeoutSeconds: cfg.Logging.AlertTimeoutSeconds ?? 15,
+                    bootstrap: bootLog);
 
                 PowerGuard.Cleanup(cfg, _log);
                 DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, _log);

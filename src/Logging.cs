@@ -70,6 +70,7 @@ namespace TicTack
             _minLevel = minLevel;
             _maxSizeBytes = maxSizeMb * 1024 * 1024;
             _maxFiles = Math.Max(1, maxFiles);
+            if (LoggingPaths.HasUnresolvedLabels(path)) return;
             var dir = Path.GetDirectoryName(path);
             try
             {
@@ -93,6 +94,7 @@ namespace TicTack
 
         private void Write(string level, string msg)
         {
+            if (LoggingPaths.HasUnresolvedLabels(_logPath)) return;
             msg = LogLevelParser.Clean(msg);
             var now = DateTime.Now;
             lock (_lock)
@@ -146,7 +148,8 @@ namespace TicTack
                 _writer!.Write(line);
                 _unflushedBytes += Encoding.UTF8.GetByteCount(line);
                 if (_unflushedBytes >= FlushThresholdBytes
-                    || (DateTime.UtcNow - _lastFlush).TotalSeconds >= FlushIntervalSeconds)
+                    || (DateTime.UtcNow - _lastFlush).TotalSeconds >= FlushIntervalSeconds
+                    || level is "WRN" or "ERR")
                     FlushStreamLocked();
                 _emitFails = 0;
             }
@@ -165,6 +168,7 @@ namespace TicTack
         // Caller holds the lock.
         private void EnsureOpenLocked()
         {
+            if (LoggingPaths.HasUnresolvedLabels(_logPath)) return;
             if (_writer != null)
             {
                 bool missing;
@@ -180,6 +184,15 @@ namespace TicTack
             _baseLength = len;
             _unflushedBytes = 0;
             _lastFlush = DateTime.UtcNow;
+        }
+
+        public void Flush()
+        {
+            lock (_lock)
+            {
+                FlushStreakLocked();
+                FlushStreamLocked();
+            }
         }
 
         // Caller holds the lock.
@@ -246,6 +259,7 @@ namespace TicTack
             _path = path;
             _minLevel = minLevel;
             _day = LastWriteDay(path);
+            if (LoggingPaths.HasUnresolvedLabels(path)) return;
             var dir = Path.GetDirectoryName(path);
             try
             {
@@ -267,6 +281,7 @@ namespace TicTack
 
         private void Write(string level, string msg)
         {
+            if (LoggingPaths.HasUnresolvedLabels(_path)) return;
             msg = LogLevelParser.Clean(msg);
             var now = DateTime.Now;
             lock (_lock)
@@ -327,7 +342,11 @@ namespace TicTack
         private async Task WriteLoopAsync()
         {
             await foreach (var entry in _queue.Reader.ReadAllAsync())
+            {
                 Write(entry);
+                if (!_queue.Reader.TryPeek(out _) && _inner is FileLogger fl)
+                    fl.Flush();
+            }
         }
 
         private void Write(Entry entry)
@@ -459,22 +478,93 @@ namespace TicTack
         }
     }
 
+    internal static class LoggingPaths
+    {
+        public static bool HasUnresolvedLabels(string? path) =>
+            !string.IsNullOrEmpty(path) && VolumeResolver.MatchLabels(path).Any();
+
+        public static string AnchorPath(string path, string baseDir)
+        {
+            if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || HasUnresolvedLabels(path))
+                return path;
+            return Path.Combine(baseDir, path);
+        }
+    }
+
+    // Buffers pre-mount startup/volume-wait logs in RAM while forwarding live to Console/EventLog,
+    // so unresolved [Volume] paths never write into CWD (e.g. System32) before volumes mount.
+    internal sealed class BootstrapLogger : ILogger
+    {
+        private readonly ConsoleLogger? _console;
+        private readonly EventLogLogger? _eventLog;
+        private readonly int _capacity;
+        private readonly object _lock = new object();
+        private readonly List<(LogLevel Level, string Message, Exception? Exception)> _buffer = new();
+
+        public BootstrapLogger(bool console, bool eventLog, string eventLogSource = "TicTackSv", int capacity = 512)
+        {
+            _console = console ? new ConsoleLogger(LogLevel.Info) : null;
+            _eventLog = eventLog ? new EventLogLogger(eventLogSource) : null;
+            _capacity = Math.Max(1, capacity);
+        }
+
+        public void Debug(string msg) => Record(LogLevel.Debug, msg, null);
+        public void Info(string msg) => Record(LogLevel.Info, msg, null);
+        public void Warn(string msg) => Record(LogLevel.Warn, msg, null);
+        public void Error(string msg, Exception? ex = null) => Record(LogLevel.Error, msg, ex);
+
+        private void Record(LogLevel level, string msg, Exception? ex)
+        {
+            var clean = LogLevelParser.Clean(msg);
+            Forward(_console, level, clean, ex);
+            Forward(_eventLog, level, clean, ex);
+            lock (_lock)
+            {
+                if (_buffer.Count < _capacity)
+                    _buffer.Add((level, clean, ex));
+            }
+        }
+
+        public void ReplayTo(ILogger target)
+        {
+            (LogLevel Level, string Message, Exception? Exception)[] snapshot;
+            lock (_lock)
+                snapshot = _buffer.ToArray();
+            foreach (var e in snapshot)
+                Forward(target, e.Level, e.Message, e.Exception);
+        }
+
+        private static void Forward(ILogger? target, LogLevel level, string msg, Exception? ex)
+        {
+            if (target == null) return;
+            switch (level)
+            {
+                case LogLevel.Debug: target.Debug(msg); break;
+                case LogLevel.Info: target.Info(msg); break;
+                case LogLevel.Warn: target.Warn(msg); break;
+                default: target.Error(msg, ex); break;
+            }
+        }
+    }
+
     // Single owner for the logger stack: Program.Main and TicTackService had drifted (desktop-alert level, default.
     internal static class LoggerFactory
     {
         public static ILogger Create(string? levelName, string logPath, int maxSizeMb, int maxFiles,
             string? alertPath, bool console, bool eventLog, string? backupPath = null, bool? alertEnabled = null,
             string eventLogSource = "TicTackSv", bool osNotifications = true, bool cmdPrompts = false,
-            bool osPrompts = true, int alertTimeoutSeconds = 15)
+            bool osPrompts = true, int alertTimeoutSeconds = 15, BootstrapLogger? bootstrap = null)
         {
             var level = LogLevelParser.Parse(levelName);
-            var loggers = new List<ILogger>
-            {
-                new BufferedLogger(new FileLogger(logPath, level, maxSizeMb, maxFiles))
-            };
+            var primary = new BufferedLogger(new FileLogger(logPath, level, maxSizeMb, maxFiles));
+            var loggers = new List<ILogger> { primary };
+            DailyBackupLogger? backup = null;
             // Second, time-bounded copy next to the state DBs so a size storm (which cycles the size-rotated primary in.
             if (!string.IsNullOrEmpty(backupPath))
-                loggers.Add(new DailyBackupLogger(backupPath, level));
+            {
+                backup = new DailyBackupLogger(backupPath, level);
+                loggers.Add(backup);
+            }
             if (console) loggers.Add(new ConsoleLogger(level));
             // Alerts are a Warn/Error channel per the documented contract.
             var effectiveAlertPath = alertEnabled == false ? null : alertPath;
@@ -482,6 +572,11 @@ namespace TicTack
             loggers.Add(new DesktopAlertLogger(LogLevel.Warn, effectiveAlertPath));
             if (eventLog) loggers.Add(new EventLogLogger(eventLogSource));
             var log = new MultiLogger(loggers);
+            if (bootstrap != null)
+            {
+                bootstrap.ReplayTo(primary);
+                if (backup != null) bootstrap.ReplayTo(backup);
+            }
             if (!string.IsNullOrEmpty(levelName) && !LogLevelParser.IsValid(levelName))
                 log.Warn("Unknown logging.level '" + levelName + "', using " + level);
             return log;

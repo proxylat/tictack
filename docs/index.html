@@ -577,7 +577,7 @@
     <div class="table-scroll">
       <table>
         <tr><th>Flag</th><th>Description</th></tr>
-        <tr><td><code>--deferred-list</code></td><td>Show pending mass-deletion holds (source stem, path, batches, files, oldest, next due)</td></tr>
+        <tr><td><code>--deferred-list [source] [--limit N | --all]</code></td><td>Show pending mass-deletion holds per source, or list the held file paths for <code>&lt;source&gt;</code> (default limit <code>200</code>)</td></tr>
         <tr><td><code>--deferred-approve &lt;stem&gt;</code></td><td>Drain expired deletion holds now through the normal delete path (unexpired batches wait; stop the service first)</td></tr>
         <tr><td><code>--deferred-check &lt;stem&gt;</code></td><td>Run daily warnings and hold expiry evaluation once without draining (stamps the daily-warning clock)</td></tr>
         <tr><td><code>--reprove &lt;stem&gt;</code> / <code>--deferred-cancel &lt;stem&gt;</code></td><td>Cancel a deletion hold, delete the hold <code>.db</code>, and keep all destination files (stop the service first)</td></tr>

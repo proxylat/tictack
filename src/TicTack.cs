@@ -51,32 +51,22 @@ namespace TicTack
                 int? parsed = ParseMainArgs(o, args);
                 if (parsed.HasValue)
                     return parsed.Value;
+                if (OperatingSystem.IsWindows() && IsServiceInvocation(o))
+                {
+                    RunService(o.CfgPath);
+                    return 0;
+                }
                 TicTackConfig? cfg = LoadConfigOrDie(o.CfgPath);
                 if (cfg == null)
                     return 1;
-                // Pre-logger pass so the log/alert files themselves land on resolved volumes; the post-logger EnsureResolved.
-                VolumeResolver.ResolveConfig(cfg);
-                var (log, _) = OpenRootLogger(o, cfg);
+                var bootLog = new BootstrapLogger(console: IsConsoleMode(o, cfg), eventLog: IsEventLogMode(o));
+                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, bootLog))
+                    return 1;
+                var (log, _) = OpenRootLogger(o, cfg, bootLog);
                 if (log == null)
                     return 1;
                 rootLogger = log;
-                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, log))
-                    return 1;
-                if (!Config.Validate(cfg, log))
-                    return 1;
-                if (!ConfigGuard.CheckConfigFile(o.CfgPath, log, cfg.StrictConfigPerms))
-                    return 1;
-                if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, log, cfg.StrictConfigPerms))
-                    return 1;
-                ProcessHardening.Apply(log);
-                if (cfg.EcoQos)
-                    ProcessHardening.ApplyEcoQos(log);
-                PowerGuard.Cleanup(cfg, log);
-                DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, log);
-                int? maint = await RunMaintenanceModesAsync(o, args, cfg, log);
-                if (maint.HasValue)
-                    return maint.Value;
-                return await RunSelectedModeAsync(o, cfg, log);
+                return await RunAfterBootAsync(o, args, cfg, log);
             }
             catch (Exception ex)
             {
@@ -89,6 +79,25 @@ namespace TicTack
             {
                 (rootLogger as IDisposable)?.Dispose();
             }
+        }
+
+        private static async Task<int> RunAfterBootAsync(MainOptions o, string[] args, TicTackConfig cfg, ILogger log)
+        {
+            if (!Config.Validate(cfg, log))
+                return 1;
+            if (!ConfigGuard.CheckConfigFile(o.CfgPath, log, cfg.StrictConfigPerms))
+                return 1;
+            if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, log, cfg.StrictConfigPerms))
+                return 1;
+            ProcessHardening.Apply(log);
+            if (cfg.EcoQos)
+                ProcessHardening.ApplyEcoQos(log);
+            PowerGuard.Cleanup(cfg, log);
+            DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, log);
+            int? maint = await RunMaintenanceModesAsync(o, args, cfg, log);
+            if (maint.HasValue)
+                return maint.Value;
+            return await RunSelectedModeAsync(o, cfg, log);
         }
 
 
@@ -124,16 +133,20 @@ namespace TicTack
                 return 0;
             }
 
-            log.Info("Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --forget [--dry-run] | --versions-list [glob] | --versions-pin <file@ts> | --versions-unpin <file@ts> | --deferred-list | --deferred-approve <source> | --deferred-check <source> | --reprove <source> | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>");
+            Console.WriteLine(UsageLine);
             return 0;
         }
 
+        private const string UsageLine =
+            "Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --forget [--dry-run] | --versions-list [glob] | --versions-pin <file@ts> | --versions-unpin <file@ts> | --deferred-list [source] [--limit N | --all] | --deferred-approve <source> | --deferred-check <source> | --reprove <source> | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>";
+
         private static readonly string[] RepoFlagSeparators = new[] { "-r " };
 
-        private sealed class MainOptions
+        internal sealed class MainOptions
         {
             public bool isService, isCli, isOnce, isValidate, isExternalDrives, isRebuild, isRemoteAgent;
-            public bool isDeferredList;
+            public bool isDeferredList, deferredAll;
+            public int? deferredLimit;
             public string? deferredVerb, deferredTarget;
             public bool isForget, isArchiveForget, forgetDryRun, forgetCleanAll, versionsJson;
             public string? forgetKeepLast, forgetKeepWithin, forgetKeepDaily, forgetKeepWeekly, forgetKeepMonthly, forgetKeepYearly;
@@ -161,7 +174,7 @@ namespace TicTack
                 case "--clean-all": o.forgetCleanAll = true; return true;
                 case "--dry-run": o.forgetDryRun = true; return true;
                 case "--json": o.versionsJson = true; return true;
-                case "--deferred-list": o.isDeferredList = true; return true;
+                case "--all": o.deferredAll = true; return true;
                 case "--os-capture": o.isOsCapture = true; return true;
                 case "--os-restore": o.isOsRestore = true; return true;
                 default: return false;
@@ -214,6 +227,17 @@ namespace TicTack
                 case "--os-dest":
                     if (i + 1 < args.Length) o.osDest = args[++i];
                     return true;
+                case "--deferred-list":
+                    o.isDeferredList = true;
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                        o.deferredTarget = args[++i];
+                    return true;
+                case "--limit":
+                    if (i + 1 >= args.Length || !int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var lim) || lim <= 0)
+                        return false;
+                    o.deferredLimit = lim;
+                    i++;
+                    return true;
                 case "--deferred-approve":
                 case "--deferred-check":
                 case "--reprove":
@@ -225,7 +249,7 @@ namespace TicTack
             }
         }
 
-        private static int? ParseMainArgs(MainOptions o, string[] args)
+        internal static int? ParseMainArgs(MainOptions o, string[] args)
         {
             for (int i = 0; i < args.Length; i++)
             {
@@ -243,10 +267,30 @@ namespace TicTack
                     case "-v":
                         PrintVersion();
                         return 0;
+                    default:
+                        Console.Error.WriteLine("Unknown or invalid option: " + args[i]);
+                        Console.Error.WriteLine(UsageLine);
+                        return 1;
                 }
             }
             return null;
         }
+
+        private static bool HasExplicitMode(MainOptions o) =>
+            o.isCli || o.isOnce || o.isValidate || o.isExternalDrives || o.isRebuild || o.isRemoteAgent
+            || o.isDeferredList || o.deferredVerb != null || o.isForget || o.isArchiveForget
+            || o.isVersionsList || o.pinVerb != null || o.isOsCapture || o.isOsRestore;
+
+        private static bool IsServiceInvocation(MainOptions o) =>
+            o.isService || (!Environment.UserInteractive && !HasExplicitMode(o));
+
+        private static bool IsConsoleMode(MainOptions o, TicTackConfig cfg) =>
+            o.isCli || o.isOnce || o.isValidate || o.isRebuild || o.isDeferredList || o.deferredVerb != null
+            || o.isForget || o.isArchiveForget || o.isVersionsList || o.pinVerb != null
+            || o.isOsCapture || o.isOsRestore || cfg.Logging.Console;
+
+        private static bool IsEventLogMode(MainOptions o) =>
+            (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && (o.isService || !Environment.UserInteractive);
 
 
         private static bool ParsePinArg(MainOptions o, string[] args, ref int i)
@@ -281,26 +325,30 @@ namespace TicTack
             return cfg;
         }
 
-        private static (ILogger? log, string? logPath) OpenRootLogger(MainOptions o, TicTackConfig cfg)
+        private static (ILogger? log, string? logPath) OpenRootLogger(MainOptions o, TicTackConfig cfg, BootstrapLogger? bootstrap = null)
         {
-            string? logPath = null;
-            logPath = string.IsNullOrEmpty(cfg.Logging.Path)
-                ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tictack.log")
-                : cfg.Logging.Path;
+            var cfgDir = Path.GetDirectoryName(Path.GetFullPath(o.CfgPath)) ?? AppDomain.CurrentDomain.BaseDirectory;
+            var logPath = LoggingPaths.AnchorPath(
+                string.IsNullOrEmpty(cfg.Logging.Path) ? "tictack.log" : cfg.Logging.Path, cfgDir);
+            var alertPath = string.IsNullOrEmpty(cfg.Logging.AlertPath)
+                ? null
+                : LoggingPaths.AnchorPath(cfg.Logging.AlertPath, cfgDir);
+            var backupPath = Path.Combine(LoggingPaths.AnchorPath(StateDbRoot(cfg), cfgDir), "tictack.log.bak");
             var log = LoggerFactory.Create(
                 cfg.Logging.Level,
                 logPath,
                 cfg.Logging.MaxSizeMb,
                 cfg.Logging.MaxFiles,
-                cfg.Logging.AlertPath,
-                console: o.isCli || o.isOnce || o.isValidate || o.isRebuild || o.isDeferredList || o.deferredVerb != null || o.isForget || o.isArchiveForget || o.isVersionsList || o.pinVerb != null || o.isOsCapture || o.isOsRestore || cfg.Logging.Console,
-                eventLog: (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && (o.isService || !Environment.UserInteractive),
-                backupPath: Path.Combine(StateDbRoot(cfg), "tictack.log.bak"),
+                alertPath,
+                console: IsConsoleMode(o, cfg),
+                eventLog: IsEventLogMode(o),
+                backupPath: backupPath,
                 alertEnabled: cfg.Logging.AlertEnabled,
                 osNotifications: cfg.Logging.OsNotifications,
                 cmdPrompts: cfg.Logging.CmdPrompts ?? false,
                 osPrompts: cfg.Logging.OsPrompts,
-                alertTimeoutSeconds: cfg.Logging.AlertTimeoutSeconds ?? 15);
+                alertTimeoutSeconds: cfg.Logging.AlertTimeoutSeconds ?? 15,
+                bootstrap: bootstrap);
             return (log, logPath);
         }
 
@@ -320,7 +368,8 @@ namespace TicTack
 
             if (o.isDeferredList || o.deferredVerb != null)
             {
-                return await RunDeferredAsync(cfg, log, o.isDeferredList, o.deferredVerb, o.deferredTarget);
+                int? limit = o.deferredAll ? null : (o.deferredLimit ?? 200);
+                return await RunDeferredAsync(cfg, log, o.isDeferredList, o.deferredVerb, o.deferredTarget, limit);
             }
 
             if (o.isForget)
@@ -685,7 +734,7 @@ namespace TicTack
         }
 
         // Stop the service first for approve/cancel: the service owns the store connection, so a second writer either.
-        internal static async Task<int> RunDeferredAsync(TicTackConfig cfg, ILogger log, bool list, string? verb, string? target)
+        internal static async Task<int> RunDeferredAsync(TicTackConfig cfg, ILogger log, bool list, string? verb, string? target, int? limit = 200)
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
@@ -693,8 +742,12 @@ namespace TicTack
                 : cfg.Logging.Path;
             var deferredDir = Path.GetDirectoryName(logPath) ?? baseDir;
 
-
-            if (list) return ListDeferredHolds(cfg, log, deferredDir);
+            if (list)
+            {
+                return string.IsNullOrEmpty(target)
+                    ? ListDeferredHolds(cfg, log, deferredDir)
+                    : ListDeferredFiles(cfg, log, deferredDir, target, limit);
+            }
 
             if (string.IsNullOrEmpty(target))
             {
@@ -730,6 +783,27 @@ namespace TicTack
                     + " next=" + FormatNextDue(batches, DeferredHoldDays(src), now));
             }
             if (!any) log.Info("No deferred holds.");
+            else log.Info("Use --deferred-list <source> [--limit N | --all] to inspect held files.");
+            return 0;
+        }
+
+        static int ListDeferredFiles(TicTackConfig cfg, ILogger log, string deferredDir, string target, int? limit)
+        {
+            var match = ResolveDeferredSource(cfg, target, log);
+            if (match == null) return 1;
+            var stem = DeferredFilePrefix(match);
+            using var dd = new DeferredDeletion(deferredDir, stem, DeferredHoldDays(match), log);
+            var (rows, total) = dd.GetPendingFiles(limit);
+            if (total == 0)
+            {
+                log.Info("No deferred holds for " + stem);
+                return 0;
+            }
+            log.Info(stem + "  " + match.Path + "  held=" + total + " showing=" + rows.Count);
+            foreach (var (batchId, path) in rows)
+                log.Info("  [" + batchId + "]  " + path);
+            if (rows.Count < total)
+                log.Info("... showing " + rows.Count + " of " + total + " held files (pass --all or --limit <N> to see more)");
             return 0;
         }
 
@@ -821,8 +895,9 @@ namespace TicTack
             Console.WriteLine("  --versions-unpin <spec>");
             Console.WriteLine("                           Remove the pin again (--unpin is an alias)");
             Console.WriteLine();
-            Console.WriteLine("Deferred deletions:");
-            Console.WriteLine("  --deferred-list        Show held deletion batches per source");
+            Console.WriteLine("Deferred deletions:" + Environment.NewLine
+                + "  --deferred-list [source] [--limit N | --all]" + Environment.NewLine
+                + "                         Show held batches per source, or held file paths for <source>");
             Console.WriteLine("  --deferred-approve <source>");
             Console.WriteLine("  --deferred-check <source>");
             Console.WriteLine("  --reprove <source>     Cancel the hold, keep destination files (--deferred-cancel)");

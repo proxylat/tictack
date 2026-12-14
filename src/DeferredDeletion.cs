@@ -213,7 +213,8 @@ namespace TicTack
             var total = CountInternal();
             var fresh = added.Count + reblocked.Count;
             _log.Warn("Deferred deletion: batch " + BatchTimestamp(now) + ": " + fresh
-                + " new files (" + total + " total held), hold for " + _holdDays + " days");
+                + " new files (" + total + " total held), hold for " + _holdDays
+                + " days — run 'TicTackSv --deferred-list " + Path.GetFileNameWithoutExtension(_dbPath) + "' to inspect held files");
             var sample = added.Select(kv => kv.Value).ToList();
             if (reblocked.Count > 0)
             {
@@ -486,6 +487,38 @@ namespace TicTack
                 catch (Exception ex) { _log.Warn("Deferred deletion summary failed: " + ex.Message); }
             }
             return rows;
+        }
+
+        // Ordered snapshot of unclaimed held files for --deferred-list <source>.
+        public (IReadOnlyList<(string BatchId, string Path)> Rows, int TotalCount) GetPendingFiles(int? limit = null)
+        {
+            var rows = new List<(string BatchId, string Path)>();
+            lock (_lock)
+            {
+                if (_disposed || !_hasPending || _conn == null) return (rows, 0);
+                try
+                {
+                    if (!File.Exists(_dbPath)) return (rows, 0);
+                    int total;
+                    using (var countCmd = _conn.CreateCommand())
+                    {
+                        countCmd.CommandText = "SELECT COUNT(*) FROM pending WHERE claimed = 0";
+                        total = Convert.ToInt32(countCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+                    }
+                    using var cmd = _conn.CreateCommand();
+                    cmd.CommandText = limit.HasValue && limit.Value > 0
+                        ? "SELECT batch_id, path FROM pending WHERE claimed = 0 ORDER BY batch_id, path LIMIT @n"
+                        : "SELECT batch_id, path FROM pending WHERE claimed = 0 ORDER BY batch_id, path";
+                    if (limit.HasValue && limit.Value > 0)
+                        cmd.Parameters.AddWithValue("@n", limit.Value);
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                        rows.Add((reader.GetString(0), reader.GetString(1)));
+                    return (rows, total);
+                }
+                catch (Exception ex) { _log.Warn("Deferred deletion file listing failed: " + ex.Message); }
+            }
+            return (rows, 0);
         }
 
         internal int PendingCount
