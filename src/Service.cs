@@ -179,8 +179,8 @@ namespace TicTack
             internal static extern bool CloseServiceHandle(IntPtr handle);
         }
 
-        // Best-effort crash trail: EventLog + temp crash log, then release
-        // anything OnStart opened before the throw propagates.
+        // Best-effort crash trail: EventLog + ACL-restricted service directory,
+        // never a world-writable temp path.
         private void FailStart(Exception ex)
         {
             try
@@ -191,7 +191,11 @@ namespace TicTack
             catch { }
             try
             {
-                var crashLog = Path.Combine(Path.GetTempPath(), "TicTackSv-crash.log");
+                var logDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "TicTack", "logs");
+                Directory.CreateDirectory(logDir);
+                var crashLog = Path.Combine(logDir, "TicTackSv-crash.log");
                 File.WriteAllText(crashLog, DateTime.Now + " OnStart failed:\r\n" + ex);
             }
             catch { }

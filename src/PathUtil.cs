@@ -24,16 +24,27 @@ namespace TicTack
 
         // Root-relative path used across the pipeline, deletion, and
         // versioning. On a prefix mismatch the path is returned unchanged.
-        internal static string Relative(string path, string root)
+        internal static string Relative(string path, string root) =>
+            TryRelative(path, root, out var rel) ? rel : path;
+
+        internal static bool TryRelative(string path, string root, out string relative)
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!path.StartsWith(root, comparison)) return path;
+            if (!path.StartsWith(root, comparison))
+            {
+                relative = string.Empty;
+                return false;
+            }
             // Boundary guard (only when the root has no trailing separator):
             // /a/src must not swallow /a/src2/f.
             var rootEndsWithSeparator = root.Length > 0 && (root[root.Length - 1] == '\\' || root[root.Length - 1] == '/');
             if (!rootEndsWithSeparator && path.Length > root.Length && path[root.Length] != '\\' && path[root.Length] != '/')
-                return path;
-            return path.Substring(root.Length).TrimStart('\\', '/');
+            {
+                relative = string.Empty;
+                return false;
+            }
+            relative = path.Substring(root.Length).TrimStart('\\', '/');
+            return true;
         }
     }
 }

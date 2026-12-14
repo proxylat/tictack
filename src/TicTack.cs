@@ -13,6 +13,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+
 namespace TicTack
 {
     static class Program
@@ -1435,9 +1437,9 @@ namespace TicTack
                     log.Warn("AppContainer unavailable for --remote-agent; falling back to Low Integrity.");
                 }
             }
-            using var agent = StartRemoteAgentIfConfigured(cfg, log);
             if (rs.Sandbox)
                 RemoteSandbox.Apply(log, rs.Root, rs.SandboxLevel);
+            using var agent = StartRemoteAgentIfConfigured(cfg, log);
             log.Info("Remote agent running. Press Ctrl+C or Enter to stop.");
             using (var wait = new ManualResetEvent(false))
             {

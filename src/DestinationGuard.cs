@@ -22,6 +22,12 @@ namespace TicTack
             {
                 if (!Directory.Exists(destination))
                     Directory.CreateDirectory(destination);
+                var attrs = File.GetAttributes(destination);
+                if ((attrs & FileAttributes.ReparsePoint) != FileAttributes.None || new DirectoryInfo(destination).LinkTarget != null)
+                {
+                    log.Warn("Destination protection skipped: target is a symlink or junction: " + destination);
+                    return;
+                }
                 if (OperatingSystem.IsWindows())
                     EnforceWindows(destination, log);
                 else if (OperatingSystem.IsLinux())

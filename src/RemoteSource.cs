@@ -200,6 +200,8 @@ namespace TicTack
                     snapshot = default;
                     return false;
                 }
+                if (payload.Length < 21)
+                    throw new InvalidDataException("Truncated OP_STAT payload.");
                 long len = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(1, 8));
                 long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(9, 8));
                 var attr = (FileAttributes)BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(17, 4));
@@ -315,9 +317,15 @@ namespace TicTack
                     int off = 5;
                     for (uint i = 0; i < count; i++)
                     {
+                        if (off + 2 > payload.Length)
+                            throw new InvalidDataException("Truncated OP_LIST entry header.");
                         ushort relLen = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(off, 2));
                         off += 2;
+                        if (off + relLen + 20 > payload.Length)
+                            throw new InvalidDataException("Truncated OP_LIST entry payload.");
                         var rel = Encoding.UTF8.GetString(payload, off, relLen);
+                        if (!RemoteFileMonitor.IsSafeRelativePath(rel))
+                            throw new InvalidDataException("Unsafe relative path in OP_LIST.");
                         off += relLen;
                         long len = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off, 8));
                         long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off + 8, 8));
@@ -655,16 +663,42 @@ namespace TicTack
             }
         }
 
+        internal static bool IsSafeRelativePath(string rel)
+        {
+            if (string.IsNullOrEmpty(rel) || rel[0] == '/' || rel[0] == '\\')
+                return false;
+            if (rel.Length >= 2 && rel[1] == ':')
+                return false;
+            foreach (var seg in rel.Split('/', '\\'))
+            {
+                if (seg == "..") return false;
+            }
+            return true;
+        }
+
         private void DispatchEvent(byte[] payload)
         {
+            if (payload.Length < 3)
+                throw new InvalidDataException("Truncated remote change event.");
             var changeType = (ChangeType)payload[0];
             ushort relLen = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(1, 2));
+            if (3 + relLen + 2 > payload.Length)
+                throw new InvalidDataException("Truncated remote change event path.");
             var rel = Encoding.UTF8.GetString(payload, 3, relLen);
+            if (!IsSafeRelativePath(rel))
+                throw new InvalidDataException("Unsafe relative path in remote change event.");
             int off = 3 + relLen;
             ushort oldLen = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(off, 2));
-            string? oldPath = oldLen > 0
-                ? $"{_baseUri}/{Encoding.UTF8.GetString(payload, off + 2, oldLen)}"
-                : null;
+            if (off + 2 + oldLen > payload.Length)
+                throw new InvalidDataException("Truncated remote change event old path.");
+            string? oldPath = null;
+            if (oldLen > 0)
+            {
+                var oldRel = Encoding.UTF8.GetString(payload, off + 2, oldLen);
+                if (!IsSafeRelativePath(oldRel))
+                    throw new InvalidDataException("Unsafe old relative path in remote change event.");
+                oldPath = $"{_baseUri}/{oldRel}";
+            }
             Changed?.Invoke(this, new FileChangedEventArgs(changeType, $"{_baseUri}/{rel}", oldPath));
         }
     }

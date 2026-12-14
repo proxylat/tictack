@@ -802,7 +802,12 @@ namespace Corpus
                 throw new InvalidDataException("VMDK footer has unset gdOffset");
 
             var totalGrains = (long)(capacitySectors / OvfExporter.GrainSectors);
-            var numGts = (int)((totalGrains + OvfExporter.GtesPerGt - 1) / OvfExporter.GtesPerGt);
+            var numGtsLong = (totalGrains + OvfExporter.GtesPerGt - 1) / OvfExporter.GtesPerGt;
+            if (numGtsLong <= 0 || numGtsLong > 1_048_576)
+                throw new InvalidDataException($"VMDK grain table count {numGtsLong} out of bounds");
+            var numGts = (int)numGtsLong;
+            if (gdOffset > (ulong)(fs.Length / OvfExporter.SectorSize))
+                throw new InvalidDataException($"VMDK gdOffset {gdOffset} exceeds file length");
             var gdRaw = new byte[numGts * 4];
             fs.Seek((long)(gdOffset * OvfExporter.SectorSize), SeekOrigin.Begin);
             fs.ReadExactly(gdRaw);
@@ -830,7 +835,10 @@ namespace Corpus
                 fs.Seek((long)grainSec * OvfExporter.SectorSize, SeekOrigin.Begin);
                 fs.ReadExactly(grainHdr);
                 var lba = BinaryPrimitives.ReadUInt64LittleEndian(grainHdr.Slice(0, 8));
-                var compSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(grainHdr.Slice(8, 4));
+                var compSizeRaw = BinaryPrimitives.ReadUInt32LittleEndian(grainHdr.Slice(8, 4));
+                if (compSizeRaw == 0 || compSizeRaw > OvfExporter.GrainBytes * 2)
+                    throw new InvalidDataException($"VMDK grain compressed size {compSizeRaw} out of bounds");
+                var compSize = (int)compSizeRaw;
                 var expectedLba = (ulong)((long)gi * OvfExporter.GtesPerGt + e) * OvfExporter.GrainSectors;
                 if (lba != expectedLba)
                     throw new InvalidDataException($"VMDK grain LBA mismatch: got {lba}, expected {expectedLba}");

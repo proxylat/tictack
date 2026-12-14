@@ -58,6 +58,9 @@ namespace TicTack
             lock (_lock)
             {
                 _events.Clear();
+                _sumBytes = 0;
+                _sumFiles = 0;
+                _sumRenames = 0;
                 _holdLogged = false;
             }
         }
@@ -74,31 +77,34 @@ namespace TicTack
             catch { return false; }
         }
 
+        private long _sumBytes;
+        private long _sumFiles;
+        private long _sumRenames;
+
         private void Add(long bytes, int files, int renames)
         {
             if (IsExempt()) return;
             var now = _clock();
             _events.Enqueue((now, bytes, files, renames));
+            _sumBytes += bytes;
+            _sumFiles += files;
+            _sumRenames += renames;
             Prune(now);
-            long b = 0;
-            long f = 0;
-            long r = 0;
-            foreach (var e in _events)
-            {
-                b += e.Bytes;
-                f += e.Files;
-                r += e.Renames;
-            }
-            if ((_bytesTrip > 0 && b >= _bytesTrip)
-                || (_filesTrip > 0 && f >= _filesTrip)
-                || (_renamesTrip > 0 && r >= _renamesTrip))
-                Trip(now, b, f, r);
+            if ((_bytesTrip > 0 && _sumBytes >= _bytesTrip)
+                || (_filesTrip > 0 && _sumFiles >= _filesTrip)
+                || (_renamesTrip > 0 && _sumRenames >= _renamesTrip))
+                Trip(now, _sumBytes, _sumFiles, _sumRenames);
         }
 
         private void Prune(DateTime now)
         {
             while (_events.Count > 0 && (now - _events.Peek().At) > _window)
-                _events.Dequeue();
+            {
+                var dropped = _events.Dequeue();
+                _sumBytes -= dropped.Bytes;
+                _sumFiles -= dropped.Files;
+                _sumRenames -= dropped.Renames;
+            }
         }
 
         private void Trip(DateTime now, long bytes, long files, long renames)

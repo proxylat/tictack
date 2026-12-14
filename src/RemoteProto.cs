@@ -90,14 +90,14 @@ namespace TicTack
         {
             int len1 = part1?.Length ?? 0;
             int len2 = part2 == null ? 0 : (part2Count >= 0 ? part2Count : part2.Length - part2Offset);
-            int total = len1 + len2;
-            if (total > MaxFrameBytes)
+            long total = (long)len1 + len2;
+            if (len1 < 0 || len2 < 0 || total > MaxFrameBytes)
                 throw new InvalidDataException($"Frame payload {total} exceeds limit {MaxFrameBytes}.");
 
             var hdr = ArrayPool<byte>.Shared.Rent(HeaderBytes);
             try
             {
-                EncodeHeader(hdr.AsSpan(0, HeaderBytes), op, total);
+                EncodeHeader(hdr.AsSpan(0, HeaderBytes), op, (int)total);
 
                 if (rawSock != null)
                 {
@@ -110,7 +110,7 @@ namespace TicTack
 
                 // Coalesce [hdr | part1 | part2] into one rented buffer so SslStream
                 // emits a single TLS record + single syscall instead of 3 writes.
-                int frameLen = HeaderBytes + total;
+                int frameLen = HeaderBytes + (int)total;
                 var coalesced = ArrayPool<byte>.Shared.Rent(frameLen);
                 try
                 {

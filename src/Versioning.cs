@@ -239,10 +239,10 @@ namespace TicTack
                 var dir = Path.GetDirectoryName(destPath);
                 var syncRoot = Path.GetDirectoryName(_versionBase.TrimEnd('\\', '/'));
                 string relDir;
-                if (dir != null && syncRoot != null && dir.StartsWith(syncRoot, StringComparison.OrdinalIgnoreCase))
-                    relDir = PathUtil.Relative(dir, syncRoot);
-                else if (dir != null && dir.StartsWith(_destBase, StringComparison.OrdinalIgnoreCase))
-                    relDir = PathUtil.Relative(dir, _destBase);
+                if (dir != null && syncRoot != null && PathUtil.TryRelative(dir, syncRoot, out var fromSync))
+                    relDir = fromSync;
+                else if (dir != null && PathUtil.TryRelative(dir, _destBase, out var fromDest))
+                    relDir = fromDest;
                 else
                     relDir = "";
                 var verDir = string.IsNullOrEmpty(relDir) ? _versionBase : Path.Combine(_versionBase, relDir);

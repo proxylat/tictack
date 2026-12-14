@@ -67,11 +67,11 @@ namespace Corpus
                 byte[] listBytes;
                 if (record[off + 8] == 0)
                 {
-                    var valLen = (int)BitConverter.ToUInt32(record, off + 16);
+                    var valLen = BitConverter.ToUInt32(record, off + 16);
                     var valOff = BitConverter.ToUInt16(record, off + 20);
-                    if (valOff + valLen > len)
+                    if (valOff > len || valLen > (uint)(len - valOff))
                         throw new InvalidDataException("resident $ATTRIBUTE_LIST out of bounds");
-                    listBytes = record.AsSpan(off + valOff, valLen).ToArray();
+                    listBytes = record.AsSpan(off + valOff, (int)valLen).ToArray();
                 }
                 else
                 {

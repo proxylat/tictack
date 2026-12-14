@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,22 +50,40 @@ namespace TicTack
             return psi;
         }
 
+        internal static string[]? AppContainerWritePaths(string workingDir, string baseDir)
+        {
+            if (string.IsNullOrWhiteSpace(workingDir)) return null;
+            try
+            {
+                var fullWork = Path.GetFullPath(workingDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var fullBase = Path.GetFullPath(baseDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                // Never grant an AppContainer write/delete ACLs on the service binary directory or an ancestor of it.
+                if (string.Equals(fullWork, fullBase, cmp)
+                    || fullBase.StartsWith(fullWork + Path.DirectorySeparatorChar, cmp))
+                    return null;
+                return new[] { workingDir };
+            }
+            catch { return null; }
+        }
+
         private static (Process? Proc, AppContainer.AppContainerProcess? Ac) StartChild(
             string command, string workingDir, bool redirect, bool useAppContainer, string? sandboxName)
         {
             if (useAppContainer)
             {
-                var paths = string.IsNullOrWhiteSpace(workingDir) ? null : new[] { workingDir };
+                var readPaths = string.IsNullOrWhiteSpace(workingDir) ? null : new[] { workingDir };
+                var writePaths = AppContainerWritePaths(workingDir, AppDomain.CurrentDomain.BaseDirectory);
                 var ac = AppContainer.TryStart(
                     sandboxName ?? "job",
                     "cmd.exe /c " + command,
                     workingDir,
-                    paths,
-                    paths,
+                    readPaths,
+                    writePaths,
                     allowNetwork: true,
                     redirect: redirect);
-                if (ac != null)
-                    return (ac.Process, ac);
+                // Fail closed when AppContainer isolation was explicitly requested.
+                return ac != null ? (ac.Process, ac) : (null, null);
             }
             return (Process.Start(CreateStartInfo(command, workingDir, redirect)), null);
         }

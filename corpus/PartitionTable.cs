@@ -93,10 +93,14 @@ namespace Corpus
             var entrySize = BitConverter.ToInt32(header, 84);
             if (entrySize != EntrySize)
                 throw new InvalidDataException($"GPT entry size {entrySize}, want {EntrySize} (disk {diskNumber})");
-            if (entryCount <= 0 || entriesLba <= 0)
+            const int maxGptEntries = 16384;
+            if (entryCount <= 0 || entryCount > maxGptEntries || entriesLba <= 0)
                 throw new InvalidDataException($"GPT header names {entryCount} entries at LBA {entriesLba} (disk {diskNumber})");
+            var tableBytes = (long)entryCount * EntrySize;
+            if (entriesLba > (diskSizeBytes - tableBytes) / sectorSize)
+                throw new InvalidDataException($"GPT entries LBA {entriesLba} + {tableBytes}B exceeds disk size {diskSizeBytes}B (disk {diskNumber})");
 
-            var entriesBytes = new byte[(long)entryCount * EntrySize];
+            var entriesBytes = new byte[tableBytes];
             fs.Seek(entriesLba * sectorSize, SeekOrigin.Begin);
             fs.ReadExactly(entriesBytes, 0, entriesBytes.Length);
             var storedEntriesCrc = BitConverter.ToUInt32(header, 88);
