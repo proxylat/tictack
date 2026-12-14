@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -11,8 +12,6 @@ using System.Threading;
 using DiscUtils.Streams;
 using DiscUtils.Vhdx;
 using TicTack;
-using ZstdSharp;
-using ZstdSharp.Unsafe;
 
 namespace Corpus
 {
@@ -1138,15 +1137,18 @@ namespace Corpus
         {
             var frames = new List<(long ZLen, long PLen)>();
             var workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
-            var ctxs = new Compressor[workers];
+            var ctxs = new ZstandardEncoder[workers];
             try
             {
                 for (var w = 0; w < workers; w++)
                 {
-                    ctxs[w] = new Compressor(level);
-                    ctxs[w].SetParameter(ZSTD_cParameter.ZSTD_c_windowLog, ZstdWindowLog);
-                    ctxs[w].SetParameter(ZSTD_cParameter.ZSTD_c_enableLongDistanceMatching, 1);
-                    ctxs[w].SetParameter(ZSTD_cParameter.ZSTD_c_checksumFlag, 0);
+                    ctxs[w] = new ZstandardEncoder(new ZstandardCompressionOptions
+                    {
+                        Quality = level,
+                        WindowLog2 = ZstdWindowLog,
+                        EnableLongDistanceMatching = true,
+                        AppendChecksum = false,
+                    });
                 }
                 using var input = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4 * 1024 * 1024, FileOptions.SequentialScan);
                 using var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.Read, 4 * 1024 * 1024, FileOptions.SequentialScan);
@@ -1189,7 +1191,7 @@ namespace Corpus
         }
 
         private static void CompressAndWriteBatch(
-            List<(byte[] Buf, int Len)> batch, Compressor[] ctxs, string imagePath,
+            List<(byte[] Buf, int Len)> batch, ZstandardEncoder[] ctxs, string imagePath,
             SHA256 sha, Stream output, List<(long ZLen, long PLen)> frames)
         {
             var compBufs = new byte[batch.Count][];
@@ -1199,10 +1201,13 @@ namespace Corpus
                 System.Threading.Tasks.Parallel.For(0, batch.Count, i =>
                 {
                     var (buf, len) = batch[i];
-                    var bound = Compressor.GetCompressBound(len);
+                    var bound = checked((int)ZstandardEncoder.GetMaxCompressedLength(len));
                     var tmp = ArrayPool<byte>.Shared.Rent(bound);
                     compBufs[i] = tmp;
-                    if (!ctxs[i].TryWrap(buf, 0, len, tmp, 0, tmp.Length, out var w))
+                    ctxs[i].Reset();
+                    ctxs[i].SetSourceLength(len);
+                    var status = ctxs[i].Compress(buf.AsSpan(0, len), tmp, out var consumed, out var w, isFinalBlock: true);
+                    if (status != OperationStatus.Done || consumed != len)
                         throw new SingleFileBackupException($"zstd refused a {len}-byte frame of {imagePath} (bound {bound}) — original kept");
                     compLens[i] = w;
                 });
@@ -1226,10 +1231,10 @@ namespace Corpus
         private static void VerifySidecarFrames(string partial, List<(long ZLen, long PLen)> frames, byte[] expectHash)
         {
             var workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
-            var dctxs = new Decompressor[workers];
+            var dctxs = new ZstandardDecoder[workers];
             try
             {
-                for (var w = 0; w < workers; w++) dctxs[w] = new Decompressor();
+                for (var w = 0; w < workers; w++) dctxs[w] = new ZstandardDecoder(new ZstandardDecompressionOptions { MaxWindowLog2 = ZstdWindowLog });
                 using var input = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.Read, 4 * 1024 * 1024, FileOptions.SequentialScan);
                 using var sha = SHA256.Create();
                 for (var start = 0; start < frames.Count; start += workers)
@@ -1252,7 +1257,9 @@ namespace Corpus
                             var (zlen, plen) = frames[start + i];
                             var pbuf = ArrayPool<byte>.Shared.Rent((int)plen);
                             plains[i] = pbuf;
-                            if (!dctxs[i].TryUnwrap(zbufs[i].AsSpan(0, (int)zlen), pbuf.AsSpan(0, (int)plen), out var decoded) || decoded != plen)
+                            dctxs[i].Reset();
+                            var status = dctxs[i].Decompress(zbufs[i].AsSpan(0, (int)zlen), pbuf.AsSpan(0, (int)plen), out var consumed, out var decoded);
+                            if (status != OperationStatus.Done || consumed != zlen || decoded != plen)
                                 throw new SingleFileVerifyException(partial, $"sidecar frame decoded to {decoded}, want {plen} — original kept");
                         });
                         for (var i = 0; i < count; i++)

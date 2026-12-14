@@ -2,10 +2,9 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Threading;
 using System.Threading.Tasks;
-using ZstdSharp;
-using ZstdSharp.Unsafe;
 
 namespace Corpus
 {
@@ -17,31 +16,52 @@ namespace Corpus
     {
         public const byte CodecRaw = 0;
         public const byte CodecZstd = 1;
+        public const int DefaultMaxDecompressedBytes = 16 * 1024 * 1024;
+
+        // Toggleable decompression-bomb cap (0 = unlimited). Defaults to 16 MiB
+        // (twice the max 8 MiB chunk size) to bound untrusted frame inflation.
+        public static int MaxDecompressedBytes { get; set; } = DefaultMaxDecompressedBytes;
 
         // Native contexts are NOT thread-safe — one per worker thread,
-        // reused across chunks (no disposal point for a static pool; the
-        // finalizer frees, and pool threads are sticky so reuse is high).
-        // Level is set per call (the store level varies by config/tests).
-        private static readonly ThreadLocal<Compressor> _encoders = new(() =>
+        // reused across chunks. Recreated only if the requested level changes.
+        private sealed class EncoderSlot
         {
-            var ctx = new Compressor(3);
-            ctx.SetParameter(ZSTD_cParameter.ZSTD_c_checksumFlag, 0);
-            return ctx;
-        });
+            public int Level;
+            public ZstandardEncoder Encoder = null!;
+        }
+
+        private static readonly ThreadLocal<EncoderSlot> _encoders = new(() => new EncoderSlot(), trackAllValues: false);
+
+        private static ZstandardEncoder GetEncoder(int level)
+        {
+            var slot = _encoders.Value!;
+            if (slot.Encoder != null && slot.Level == level)
+            {
+                slot.Encoder.Reset();
+                return slot.Encoder;
+            }
+            slot.Encoder?.Dispose();
+            slot.Encoder = new ZstandardEncoder(new ZstandardCompressionOptions
+            {
+                Quality = level,
+                AppendChecksum = false,
+            });
+            slot.Level = level;
+            return slot.Encoder;
+        }
 
         public static (byte[] Payload, byte Codec) Encode(byte[] plain, int level)
         {
             var timed = CorpusEventSource.Log.IsEnabled();
             var sw = timed ? System.Diagnostics.Stopwatch.StartNew() : null;
-            var enc = _encoders.Value!;
-            enc.Level = level;
-            var bound = Compressor.GetCompressBound(plain.Length);
+            var enc = GetEncoder(level);
+            var bound = checked((int)ZstandardEncoder.GetMaxCompressedLength(plain.Length));
             var buf = ArrayPool<byte>.Shared.Rent(bound);
             try
             {
-                // Bound-sized: TryWrap cannot fail; a false is treated as
-                // incompressible (raw passthrough, same as before).
-                if (!enc.TryWrap(plain, buf, 0, out var written) || written >= plain.Length)
+                enc.SetSourceLength(plain.Length);
+                var status = enc.Compress(plain, buf, out var consumed, out var written, isFinalBlock: true);
+                if (status != OperationStatus.Done || consumed != plain.Length || written >= plain.Length)
                     return (plain, CodecRaw);
                 var outBuf = new byte[written];
                 Buffer.BlockCopy(buf, 0, outBuf, 0, written);
@@ -70,22 +90,63 @@ namespace Corpus
             return results;
         }
 
-        public static byte[] Decode(byte[] payload, byte codec)
+        public static byte[] Decode(byte[] payload, byte codec, int? maxDecompressedBytes = null)
         {
             if (codec == CodecRaw)
                 return payload;
-            if (codec == CodecZstd)
+            if (codec != CodecZstd)
+                throw new InvalidDataException($"Unknown codec: {codec}");
+
+            var cap = maxDecompressedBytes ?? MaxDecompressedBytes;
+            if (ZstandardDecoder.TryGetMaxDecompressedLength(payload, out var maxLen) && maxLen >= 0)
             {
-                // Zstd.Decompress needs the uncompressed size up front, which
-                // Decode isn't given — stream it so the payload stays a pure
-                // zstd frame any tool can read.
-                using var input = new MemoryStream(payload, writable: false);
-                using var zstd = new DecompressionStream(input, 128 * 1024, checkEndOfStream: true, leaveOpen: false);
-                using var output = new MemoryStream(payload.Length);
-                zstd.CopyTo(output);
+                if (cap > 0 && maxLen > cap)
+                    throw new InvalidDataException($"Zstd frame claims {maxLen} bytes, exceeding cap {cap}.");
+                if (maxLen <= int.MaxValue)
+                {
+                    var rented = ArrayPool<byte>.Shared.Rent((int)Math.Max(1, maxLen));
+                    try
+                    {
+                        if (ZstandardDecoder.TryDecompress(payload, rented, out var written))
+                        {
+                            var exact = new byte[written];
+                            Buffer.BlockCopy(rented, 0, exact, 0, written);
+                            return exact;
+                        }
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(rented);
+                    }
+                }
+            }
+
+            using var input = new MemoryStream(payload, writable: false);
+            using var zstd = new ZstandardStream(input, CompressionMode.Decompress, leaveOpen: false);
+            return ReadBounded(zstd, cap, payload.Length);
+        }
+
+        internal static byte[] ReadBounded(Stream stream, int maxBytes, int initialCapacity = 4096)
+        {
+            using var output = new MemoryStream(Math.Max(initialCapacity, 64));
+            var buf = ArrayPool<byte>.Shared.Rent(64 * 1024);
+            try
+            {
+                long total = 0;
+                int read;
+                while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                {
+                    total += read;
+                    if (maxBytes > 0 && total > maxBytes)
+                        throw new InvalidDataException($"Zstd decoded output exceeded cap ({maxBytes} bytes).");
+                    output.Write(buf, 0, read);
+                }
                 return output.ToArray();
             }
-            throw new InvalidDataException($"Unknown codec: {codec}");
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buf);
+            }
         }
     }
 }

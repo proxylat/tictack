@@ -17,7 +17,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="System.Diagnostics.EventLog" />
-    <PackageReference Include="ZstdSharp.Port" />
     <PackageReference Include="LTRData.DiscUtils.Vhdx" />
   </ItemGroup>
   <ItemGroup>
