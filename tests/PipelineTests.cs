@@ -779,4 +779,32 @@ public class PipelineTests : IDisposable
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
 
+    [Fact]
+    public async Task LiveBurst_BatchesUpsertsAndPreservesDeleteOrdering()
+    {
+        const int count = 80;
+        for (int i = 0; i < count; i++)
+        {
+            var p = Path.Combine(_srcDir, $"burst-{i:D3}.txt");
+            File.WriteAllText(p, $"payload-{i}");
+            _monitor.Fire(ChangeType.Created, p);
+        }
+
+        WaitFor(() => _copy.Calls.Count >= count, "burst copies");
+
+        // Immediately delete one file before idle flush might have happened to prove delete ordering flushes pending upserts first.
+        var victim = Path.Combine(_srcDir, "burst-010.txt");
+        File.Delete(victim);
+        _monitor.Fire(ChangeType.Deleted, victim);
+
+        WaitFor(() => !File.Exists(Path.Combine(_dstDir, "burst-010.txt")), "victim deleted");
+
+        // Give ProcessLoop a moment to flush idle batch.
+        await Task.Delay(150);
+
+        Assert.Equal(count - 1, await _db.CountAsync());
+        var victimState = await _db.GetStatesAsync(new[] { "burst-010.txt" });
+        Assert.Empty(victimState);
+    }
+
 }
