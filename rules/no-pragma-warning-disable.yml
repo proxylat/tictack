@@ -1,5 +1,5 @@
 # Do not add new #pragma warning disable suppressions; fix the underlying warning.
-# Only the two single-TFM (net10.0-windows) Unix platform guards are exempt.
+# Only the two single-TFM (net11.0-windows) Unix platform guards are exempt.
 
 id: no-pragma-warning-disable
 language: csharp

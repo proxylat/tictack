@@ -22,7 +22,7 @@ namespace TicTack
             Justification = "Hook body never executes under AOT (early return above); in JIT deployments the targets ship untrimmed beside the exe.")]
         static Program()
         {
-            // .NET 10 SDK marks these as "type: platform" in deps.json but the shared framework doesn't ship them yet.
+            // .NET 11 SDK marks these as "type: platform" in deps.json but the shared framework doesn't ship them yet.
             if (!RuntimeFeature.IsDynamicCodeSupported)
                 return;
             AssemblyLoadContext.Default.Resolving += (context, name) =>

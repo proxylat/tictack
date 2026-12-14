@@ -25,7 +25,7 @@ namespace TicTack
                 if (OperatingSystem.IsWindows())
                     EnforceWindows(destination, log);
                 else if (OperatingSystem.IsLinux())
-#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): analyzer cannot narrow Linux guard
+#pragma warning disable CA1416 // Single-platform TFM (net11.0-windows): analyzer cannot narrow Linux guard
                     EnforceLinux(destination, log);
 #pragma warning restore CA1416
             }

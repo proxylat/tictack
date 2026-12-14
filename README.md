@@ -13,7 +13,7 @@
 Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Performance Toolkit (WPT), `perf`, `valgrind`, eBPF (`bpftrace`), and `.NET` diagnostics.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512bd4.svg)](https://dotnet.microsoft.com)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512bd4.svg)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Windows%20%7C%20Linux-5c2d91.svg)](https://github.com/proxylat/tictack/releases)
 [![TicTack Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=v*&label=TicTack&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Corpus Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=corpus-v*&label=Corpus&color=brightgreen)](https://github.com/proxylat/tictack/releases)
@@ -46,7 +46,7 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 
 ### Core requirements (always required)
 - **Operating system:** **Windows 10/11** (`TicTackSv` service or CLI) or **Linux** (`systemd` for service mode, `inotify` for default folder watching, or CLI).
-- **Build and runtime:** .NET 10 SDK (or published self-contained / NativeAOT binary). Four bundled NuGet packages: `YamlDotNet 16.3.0`, `Microsoft.Data.Sqlite 10.0.12`, `System.ServiceProcess.ServiceController`, and `System.Diagnostics.EventLog`.
+- **Build and runtime:** .NET 11 SDK (or published self-contained / NativeAOT binary). Four bundled NuGet packages: `YamlDotNet 16.3.0`, `Microsoft.Data.Sqlite 11.0.1`, `System.ServiceProcess.ServiceController`, and `System.Diagnostics.EventLog`.
 
 ### Feature-specific OS services, drivers, and tools (only required when using the feature)
 

@@ -140,7 +140,7 @@ public class CrashRecoveryTests
     {
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         var worker = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "../../../CrashWorker/bin/" + configuration + "/net10.0/CrashWorker.dll"));
+            "../../../CrashWorker/bin/" + configuration + "/net11.0-windows/CrashWorker.dll"));
         Assert.True(File.Exists(worker), "CrashWorker was not built: " + worker);
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
         var startInfo = new ProcessStartInfo

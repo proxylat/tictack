@@ -27,7 +27,7 @@ dotnet run -c Release --project "$REPO_ROOT/perf/benchmarks/TicTack.Benchmarks.c
 if [ "$(id -u)" -eq 0 ] && command -v dotnet-trace >/dev/null 2>&1; then
     echo "Capturing unified Linux kernel+CLR trace (dotnet-trace collect-linux)..."
     dotnet-trace collect-linux --duration 00:00:10 -o "$OUT_DIR/bare/kuni.nettrace" \
-        -- dotnet "$REPO_ROOT/src/bin/Release/net10.0-windows/TicTackSv.dll" --help >/dev/null 2>&1 || true
+        -- dotnet "$REPO_ROOT/src/bin/Release/net11.0-windows/TicTackSv.dll" --help >/dev/null 2>&1 || true
 fi
 
 if command -v fio >/dev/null 2>&1; then

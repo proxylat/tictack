@@ -58,7 +58,7 @@ jobs:
           git merge-base --is-ancestor "refs/tags/${REF_NAME}^{commit}" origin/main
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Build and test (parallel TicTack & Corpus)
         shell: bash
         run: |
@@ -94,7 +94,7 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Publish NativeAOT
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
@@ -139,7 +139,7 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Install NativeAOT and packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev rpm zstd
       - name: Publish Linux x64 NativeAOT and build packages
@@ -322,7 +322,7 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Publish NativeAOT and package portable zip
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
