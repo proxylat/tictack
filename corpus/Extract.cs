@@ -342,6 +342,7 @@ namespace Corpus
                 var dirTimes = new List<(string Out, ParsedFile Parsed, string Src, int Depth)>(dirs.Count);
                 foreach (var d in dirs)
                 {
+                    RejectReparseTarget(d.Out, _outRoot);
                     try
                     {
                         Directory.CreateDirectory(d.Out);
@@ -402,9 +403,33 @@ namespace Corpus
                 SetTimes(outPath, parsed, src);
             }
 
+            private static void RejectReparseTarget(string path, string rootOut)
+            {
+                var cur = path;
+                while (!string.IsNullOrEmpty(cur))
+                {
+                    try
+                    {
+                        var attrs = File.GetAttributes(cur);
+                        if ((attrs & FileAttributes.ReparsePoint) != FileAttributes.None)
+                            throw new ExtractRefusedException($"extract: refusing to write through reparse point '{cur}'", cur);
+                    }
+                    catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+                    {
+                    }
+                    if (string.Equals(cur, rootOut, StringComparison.OrdinalIgnoreCase))
+                        break;
+                    var parent = Path.GetDirectoryName(cur);
+                    if (string.IsNullOrEmpty(parent) || string.Equals(parent, cur, StringComparison.Ordinal))
+                        break;
+                    cur = parent;
+                }
+            }
+
             private bool WriteFilePayload(ParsedFile parsed, string outPath, string src)
             {
                 var skipCompressed = false;
+                RejectReparseTarget(outPath, _outRoot);
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);

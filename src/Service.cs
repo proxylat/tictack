@@ -13,7 +13,7 @@ namespace TicTack
         private readonly string _configPath;
         private ILogger? _log;
         private List<SyncPipeline>? _pipelines;
-        private RemoteAgentServer? _remoteAgent;
+        private IDisposable? _remoteAgent;
         private TimerScheduler? _scheduler;
         private Timer? _heartbeat;
 
@@ -93,7 +93,7 @@ namespace TicTack
         // TimerScheduler owns job timing; pipelines own their own deferreds.
         private void StartSyncEngine(TicTackConfig cfg, ILogger log)
         {
-            _remoteAgent = Program.StartRemoteAgentIfConfigured(cfg, log);
+            _remoteAgent = Program.StartRemoteAgentHostIfConfigured(cfg, _configPath, log);
             _pipelines = new List<SyncPipeline>();
             var allSources = new List<SourceConfig>(cfg.Sources ?? new List<SourceConfig>());
             allSources.AddRange(Config.ResolveRemoteSources(cfg));

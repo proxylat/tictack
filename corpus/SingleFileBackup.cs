@@ -572,8 +572,8 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(arguments);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("DISM capture needs Windows (inbox dism.exe)");
-            var (code, stdout, stderr, _) = ProcessRunner.RunAsync(
-                "dism.exe " + arguments, System.IO.Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
+            var (code, stdout, stderr, _) = ProcessRunner.RunDirectAsync(
+                "dism.exe", ProcessRunner.SplitArgs(arguments), System.IO.Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }

@@ -77,7 +77,17 @@ namespace TicTack
             if (_cts != null) return;
             var (ip, port) = ParseEndpoint(_listen);
             if (_useTls)
+            {
                 _cert = RemoteProto.CreateEphemeralCert();
+            }
+            else if (!IPAddress.IsLoopback(ip))
+            {
+                throw new InvalidOperationException("remote_sync.tls=false is only permitted on loopback listen addresses (127.0.0.1 / ::1).");
+            }
+            else
+            {
+                _log.Warn("Remote agent running in plaintext mode (tls=false) on loopback only.");
+            }
 
             _listener = new TcpListener(ip, port);
             _listener.Server.ExclusiveAddressUse = true;
@@ -213,9 +223,11 @@ namespace TicTack
                 ConfigureClientSocket(sock);
 
                 var net = new NetworkStream(sock, ownsSocket: true);
+                byte[]? channelBinding = null;
                 if (_useTls && _cert != null)
                 {
                     stream = RemoteProto.WrapServerTls(net, _cert);
+                    channelBinding = RemoteProto.GetCertSpkiHash(_cert);
                 }
                 else
                 {
@@ -225,7 +237,7 @@ namespace TicTack
 
                 try
                 {
-                    RemoteProto.AuthServer(stream, rawSock, _psk);
+                    RemoteProto.AuthServer(stream, rawSock, _psk, channelBinding);
                 }
                 catch (AuthenticationException)
                 {

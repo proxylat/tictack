@@ -92,5 +92,51 @@ namespace TicTack.Tests
             }
             await s2;
         }
+
+        [Fact]
+        public async Task TlsSpkiChannelBinding_RejectsMismatchedCertBinding()
+        {
+            using var serverCert = RemoteProto.CreateEphemeralCert();
+            using var mitmCert = RemoteProto.CreateEphemeralCert();
+            var serverBinding = RemoteProto.GetCertSpkiHash(serverCert);
+            var mitmBinding = RemoteProto.GetCertSpkiHash(mitmCert);
+            Assert.NotNull(serverBinding);
+            Assert.NotNull(mitmBinding);
+            Assert.NotEqual(serverBinding, mitmBinding);
+
+            var psk = RemoteProto.ResolvePsk("binding-test-psk", null, null);
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            var s1 = Task.Run(() =>
+            {
+                using var c = listener.AcceptTcpClient();
+                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), serverCert);
+                RemoteProto.AuthServer(ssl, null, psk, serverBinding);
+            });
+            using (var c1 = new TcpClient())
+            {
+                c1.Connect(IPAddress.Loopback, port);
+                using var ssl = RemoteProto.WrapClientTls(c1.GetStream(), "127.0.0.1");
+                var clientBinding = RemoteProto.GetCertSpkiHash(((System.Net.Security.SslStream)ssl).RemoteCertificate);
+                RemoteProto.AuthClient(ssl, null, psk, clientBinding);
+            }
+            await s1;
+
+            var s2 = Task.Run(() =>
+            {
+                using var c = listener.AcceptTcpClient();
+                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), serverCert);
+                Assert.Throws<AuthenticationException>(() => RemoteProto.AuthServer(ssl, null, psk, serverBinding));
+            });
+            using (var c2 = new TcpClient())
+            {
+                c2.Connect(IPAddress.Loopback, port);
+                using var ssl = RemoteProto.WrapClientTls(c2.GetStream(), "127.0.0.1");
+                Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(ssl, null, psk, mitmBinding));
+            }
+            await s2;
+        }
     }
 }

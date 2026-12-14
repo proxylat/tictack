@@ -52,9 +52,12 @@ namespace TicTack
             var net = tcp.GetStream();
             Stream stream;
             Socket? rawSock = null;
+            byte[]? channelBinding = null;
             if (_useTls)
             {
                 stream = RemoteProto.WrapClientTls(net, _host);
+                if (stream is System.Net.Security.SslStream ssl)
+                    channelBinding = RemoteProto.GetCertSpkiHash(ssl.RemoteCertificate);
             }
             else
             {
@@ -62,7 +65,7 @@ namespace TicTack
                 rawSock = tcp.Client;
             }
 
-            RemoteProto.AuthClient(stream, rawSock, _psk);
+            RemoteProto.AuthClient(stream, rawSock, _psk, channelBinding);
 
             _tcp = tcp;
             _stream = stream;

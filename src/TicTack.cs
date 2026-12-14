@@ -108,7 +108,7 @@ namespace TicTack
 
             if (o.isCli)
             {
-                RunCli(cfg, log);
+                RunCli(cfg, o.CfgPath, log);
                 return 0;
             }
 
@@ -1249,10 +1249,10 @@ namespace TicTack
             }
         }
 
-        static void RunCli(TicTackConfig cfg, ILogger log)
+        static void RunCli(TicTackConfig cfg, string configPath, ILogger log)
         {
             var pipelines = new List<SyncPipeline>();
-            using var remoteAgent = StartRemoteAgentIfConfigured(cfg, log);
+            using var remoteAgent = StartRemoteAgentHostIfConfigured(cfg, configPath, log);
 
             var allSources = new List<SourceConfig>(cfg.Sources ?? new List<SourceConfig>());
             allSources.AddRange(Config.ResolveRemoteSources(cfg));
@@ -1396,6 +1396,59 @@ namespace TicTack
             return agent;
         }
 
+        internal static IDisposable? StartRemoteAgentHostIfConfigured(TicTackConfig cfg, string? configPath, ILogger log)
+        {
+            var rs = cfg.RemoteSync;
+            if (rs == null || !rs.HasAgent) return null;
+            var exe = Environment.ProcessPath;
+            if (rs.Sandbox && !string.IsNullOrEmpty(configPath) && File.Exists(configPath) && !string.IsNullOrEmpty(exe))
+            {
+                try
+                {
+                    return new RemoteAgentChildHost(exe, configPath, log);
+                }
+                catch (Exception ex)
+                {
+                    log.Warn("Sandboxed remote agent child start failed; falling back to in-process: " + ex.Message);
+                }
+            }
+            return StartRemoteAgentIfConfigured(cfg, log);
+        }
+
+        private sealed class RemoteAgentChildHost : IDisposable
+        {
+            private readonly System.Diagnostics.Process _proc;
+            private readonly IntPtr _job;
+            private bool _disposed;
+
+            public RemoteAgentChildHost(string exePath, string configPath, ILogger log)
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = Path.GetDirectoryName(exePath) ?? AppDomain.CurrentDomain.BaseDirectory,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                psi.ArgumentList.Add("--remote-agent");
+                psi.ArgumentList.Add("--config");
+                psi.ArgumentList.Add(configPath);
+                _proc = System.Diagnostics.Process.Start(psi)
+                    ?? throw new InvalidOperationException("Failed to start --remote-agent child process.");
+                _job = RemoteSandbox.CreateChildJob(_proc);
+                log.Info($"Started sandboxed remote agent child process (pid={_proc.Id}).");
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); } catch { }
+                RemoteSandbox.CloseChildJob(_job);
+                _proc.Dispose();
+            }
+        }
+
         static void RunRemoteAgent(TicTackConfig cfg, ILogger log)
         {
             var rs = cfg.RemoteSync;
@@ -1437,8 +1490,8 @@ namespace TicTack
                     log.Warn("AppContainer unavailable for --remote-agent; falling back to Low Integrity.");
                 }
             }
-            if (rs.Sandbox)
-                RemoteSandbox.Apply(log, rs.Root, rs.SandboxLevel);
+            if (rs.Sandbox && !RemoteSandbox.Apply(log, rs.Root, rs.SandboxLevel))
+                log.Warn("Remote agent sandbox could not be fully enforced; continuing in degraded isolation.");
             using var agent = StartRemoteAgentIfConfigured(cfg, log);
             log.Info("Remote agent running. Press Ctrl+C or Enter to stop.");
             using (var wait = new ManualResetEvent(false))

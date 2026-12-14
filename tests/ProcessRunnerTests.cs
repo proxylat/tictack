@@ -93,4 +93,45 @@ public sealed class ProcessRunnerTests
     {
         Assert.Equal(expected, ProcessRunner.QuoteArg(input));
     }
+
+    [Fact]
+    public void SplitArgs_RoundTripsQuoteArgAndTrailingBackslashes()
+    {
+        var args = ProcessRunner.SplitArgs($"{ProcessRunner.QuoteArg("S:\\")} /Name:{ProcessRunner.QuoteArg("My Image")} --compress=none");
+        Assert.Equal(new[] { "S:\\", "/Name:My Image", "--compress=none" }, args);
+    }
+
+    [Fact]
+    public async Task RunDirectAsync_DoesNotInterpretShellMetacharacters()
+    {
+        var marker = "INJECTED_" + Guid.NewGuid().ToString("N");
+        var probe = Path.Combine(Path.GetTempPath(), "tictack-direct-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var r = await ProcessRunner.RunDirectAsync(
+                    "cmd.exe",
+                    new[] { "/c", "echo", "safe & echo " + marker },
+                    Path.GetTempPath(),
+                    redirect: true);
+                Assert.Equal(0, r.ExitCode);
+            }
+            else
+            {
+                var r = await ProcessRunner.RunDirectAsync(
+                    "/bin/echo",
+                    new[] { "safe; touch " + probe },
+                    Path.GetTempPath(),
+                    redirect: true);
+                Assert.Equal(0, r.ExitCode);
+                Assert.Equal("safe; touch " + probe, r.Stdout.Trim());
+                Assert.False(File.Exists(probe));
+            }
+        }
+        finally
+        {
+            try { if (File.Exists(probe)) File.Delete(probe); } catch { }
+        }
+    }
 }
