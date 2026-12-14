@@ -32,6 +32,15 @@ namespace TicTack
     // One owner for the SQLite bootstrap both stores used to duplicate: directory creation, connection string, WAL.
     internal static class SqliteBootstrap
     {
+        // Toggleable lazy SQLite page cache for StateDb (negative PRAGMA cache_size = KiB).
+        public static int StateCacheKb { get; set; } = 8000;
+
+        private static int ResolveCacheKb(SqliteSchema schema, int? cacheKb)
+        {
+            if (schema != SqliteSchema.State) return 500;
+            if (cacheKb is > 0) return cacheKb.Value;
+            return StateCacheKb > 0 ? StateCacheKb : 500;
+        }
         // The deferred hold store deletes its own files when the last hold clears (and honors external deletion as cancel).
         private static string ConnectionString(string dbPath, SqliteSchema schema) =>
             "Data Source=" + dbPath + (schema == SqliteSchema.Deferred ? ";Pooling=False" : string.Empty);
@@ -78,7 +87,7 @@ namespace TicTack
             CREATE INDEX IF NOT EXISTS idx_chunks_pack ON chunks(pack)";
 
         // Startup recovery (crash-killed WAL, AV/Defender holding the -wal) can fail transiently with SQLITE_IOERR.
-        public static SqliteConnection Open(string dbPath, SqliteSchema schema)
+        public static SqliteConnection Open(string dbPath, SqliteSchema schema, int? cacheKb = null)
         {
             const int maxAttempts = 5;
             for (var attempt = 1; ; attempt++)
@@ -92,7 +101,7 @@ namespace TicTack
 
                     conn = new SqliteConnection(ConnectionString(dbPath, schema));
                     conn.Open();
-                    Configure(conn, schema);
+                    Configure(conn, schema, cacheKb);
                     if (IsCorrupt(conn))
                     {
                         conn.Dispose();
@@ -114,7 +123,7 @@ namespace TicTack
             }
         }
 
-        public static async Task<SqliteConnection> OpenAsync(string dbPath, SqliteSchema schema)
+        public static async Task<SqliteConnection> OpenAsync(string dbPath, SqliteSchema schema, int? cacheKb = null)
         {
             const int maxAttempts = 5;
             for (var attempt = 1; ; attempt++)
@@ -130,7 +139,7 @@ namespace TicTack
                     try
                     {
                         await conn.OpenAsync().ConfigureAwait(false);
-                        await ConfigureAsync(conn, schema).ConfigureAwait(false);
+                        await ConfigureAsync(conn, schema, cacheKb).ConfigureAwait(false);
                         if (await IsCorruptAsync(conn).ConfigureAwait(false))
                         {
                             conn.Dispose();
@@ -158,7 +167,7 @@ namespace TicTack
             }
         }
 
-        private static void Configure(SqliteConnection conn, SqliteSchema schema)
+        private static void Configure(SqliteConnection conn, SqliteSchema schema, int? cacheKb)
         {
             using (var cmd = conn.CreateCommand())
             {
@@ -167,7 +176,7 @@ namespace TicTack
             }
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "PRAGMA cache_size = -500";
+                cmd.CommandText = "PRAGMA cache_size = -" + ResolveCacheKb(schema, cacheKb);
                 cmd.ExecuteNonQuery();
             }
             // WAL's default sync level is NORMAL (ack before bytes reach stable storage): a power loss can roll back a state.
@@ -293,7 +302,7 @@ namespace TicTack
             Exec(conn, "CREATE INDEX IF NOT EXISTS idx_pending_unclaimed ON pending(batch_id) WHERE claimed = 0");
         }
 
-        private static async Task ConfigureAsync(SqliteConnection conn, SqliteSchema schema)
+        private static async Task ConfigureAsync(SqliteConnection conn, SqliteSchema schema, int? cacheKb)
         {
             using (var cmd = conn.CreateCommand())
             {
@@ -302,7 +311,7 @@ namespace TicTack
             }
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "PRAGMA cache_size = -500";
+                cmd.CommandText = "PRAGMA cache_size = -" + ResolveCacheKb(schema, cacheKb);
                 await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
             }
             // Same durability contract as the sync path above: FULL sync + 5s busy wait, re-applied per connection on every open.

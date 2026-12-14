@@ -1639,7 +1639,8 @@ namespace TicTack
             try
             {
                 var dbPath = GetStateDbPath(src);
-                stateDb = new StateDb(dbPath, log);
+                int? cacheKb = src.Sync?.StateDbCacheKb > 0 ? src.Sync.StateDbCacheKb : null;
+                stateDb = new StateDb(dbPath, log, cacheKb);
             }
             catch (Exception ex)
             {

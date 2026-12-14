@@ -249,4 +249,25 @@ public class StateDbTests : IDisposable
 
         Assert.True(!File.Exists(walPath) || new FileInfo(walPath).Length == 0);
     }
+
+    [Fact]
+    public void CacheSizeKb_AppliesDefaultAndCustomPragmas()
+    {
+        Assert.Equal(-8000, _db.GetCacheSizePragma());
+
+        var customPath = Path.Combine(Path.GetDirectoryName(_dbPath)!, "custom-cache.db");
+        using var custom = new StateDb(customPath, cacheKb: 2048);
+        Assert.Equal(-2048, custom.GetCacheSizePragma());
+    }
+
+    [Fact]
+    public async Task GetWalSizeBytes_ReportsGrowthAndZeroAfterCheckpoint()
+    {
+        for (int i = 0; i < 50; i++)
+            await _db.UpsertAsync($"wal-{i}.txt", 128L, 1000L + i);
+
+        Assert.True(_db.GetWalSizeBytes() > 0);
+        await _db.CheckpointTruncateAsync();
+        Assert.Equal(0, _db.GetWalSizeBytes());
+    }
 }

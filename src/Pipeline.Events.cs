@@ -34,6 +34,9 @@ namespace TicTack
         }
 
         private const int LiveUpsertBatchSize = 64;
+        private const long IdleCheckpointWalThresholdBytes = 1024 * 1024;
+        private static readonly TimeSpan IdleCheckpointInterval = TimeSpan.FromSeconds(60);
+        private DateTime _lastCheckpointUtc = DateTime.UtcNow;
         private readonly List<(string path, long size, long mtime, string? fileId, long ctime, string? hash)> _pendingUpserts =
             new List<(string path, long size, long mtime, string? fileId, long ctime, string? hash)>();
 
@@ -61,6 +64,20 @@ namespace TicTack
             {
                 _log.Debug("StateDb batch update skipped: " + ex.Message);
             }
+        }
+
+        private async Task<bool> MaybeCheckpointOnIdleAsync(bool needsCheckpoint, CancellationToken token)
+        {
+            if (!needsCheckpoint || _stateDb == null)
+                return needsCheckpoint;
+            if (_stateDb.GetWalSizeBytes() < IdleCheckpointWalThresholdBytes
+                && (DateTime.UtcNow - _lastCheckpointUtc) < IdleCheckpointInterval)
+                return needsCheckpoint;
+            _lastCheckpointUtc = DateTime.UtcNow;
+            try { await _stateDb.CheckpointTruncateAsync(token); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { _log.Debug("StateDb idle checkpoint skipped: " + ex.Message); }
+            return false;
         }
 
         private async Task ProcessLoop()
@@ -106,13 +123,7 @@ namespace TicTack
                         }
                         SweepDebounced();
                         await _deletions.FlushAsync(token);
-                        if (needsCheckpoint && _stateDb != null)
-                        {
-                            needsCheckpoint = false;
-                            try { await _stateDb.CheckpointTruncateAsync(token); }
-                            catch (OperationCanceledException) { throw; }
-                            catch (Exception ex) { _log.Debug("StateDb idle checkpoint skipped: " + ex.Message); }
-                        }
+                        needsCheckpoint = await MaybeCheckpointOnIdleAsync(needsCheckpoint, token);
                         await WaitForSignal(token);
                     }
                 }
@@ -120,6 +131,10 @@ namespace TicTack
             finally
             {
                 try { await FlushPendingUpsertsAsync(CancellationToken.None); } catch { }
+                if (needsCheckpoint && _stateDb != null)
+                {
+                    try { await _stateDb.CheckpointTruncateAsync(CancellationToken.None); } catch { }
+                }
             }
         }
 

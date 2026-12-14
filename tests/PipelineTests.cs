@@ -807,4 +807,24 @@ public class PipelineTests : IDisposable
         Assert.Empty(victimState);
     }
 
+    [Fact]
+    public async Task LiveTrickle_ThrottlesIdleCheckpoints_AndCheckpointsOnShutdown()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var p = Path.Combine(_srcDir, $"trickle-{i}.txt");
+            File.WriteAllText(p, $"trickle-{i}");
+            _monitor.Fire(ChangeType.Created, p);
+            WaitFor(() => File.Exists(Path.Combine(_dstDir, $"trickle-{i}.txt")), $"trickle {i}");
+            await Task.Delay(80);
+        }
+
+        // Below 1 MiB WAL and <60s elapsed: idle checkpoint stays throttled (WAL remains non-empty).
+        Assert.True(_db.GetWalSizeBytes() > 0);
+
+        // Clean shutdown flushes and truncates WAL to 0 bytes.
+        _pipeline.Dispose();
+        Assert.Equal(0, _db.GetWalSizeBytes());
+    }
+
 }

@@ -42,6 +42,15 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 - **Fail fast, fail loud, and circuit-break anomalies:** A pre-read check catches file lock and permission failures before copying begins. Pre-flight disk fit checks verify the entire backup fits on the destination drive, and passive local network checks verify routing, link health, packet error deltas, and local gateway latency before cloud jobs start. Mass-deletion holds and sliding-window churn circuit-breakers pause ransomware-like spikes during a cooling-off period and write warning files to your Desktop.
 - **Sandboxed third-party automations and low-latency remote sync:** Your automations (`restic`, `rclone`, `Corpus`) run inside OS process sandboxes (Windows JobObjects that block UI popups and terminate orphan child processes on timeout, or profileless Windows AppContainer via `sandbox_level: appcontainer`). On Windows, `service\win\build-service.bat --program-files` optionally deploys the service to `%ProgramFiles%\TicTack` with `SYSTEM`/`Administrators`-only NTFS ACLs (`icacls`) and stripped first-boot privileges (`sc privs`). Built-in remote LAN and VM transfers run over authenticated TCP inside a Low-Integrity, restricted, or Windows AppContainer token locked to the destination folder.
 
+## Storage I/O & SSD-Wear Principles
+
+TicTack is designed to protect SSD endurance without weakening power-loss durability:
+1. **Zero idle disk I/O:** No 1-second flush timers or background polling writes when nothing changes.
+2. **Batched live metadata commits (`PRAGMA synchronous = FULL`):** Live watch updates batch in `SyncPipeline` (`64` rows/transaction) while preserving `FULL` WAL durability and strict ordering before deletes/renames.
+3. **Throttled WAL checkpoints:** Idle `wal_checkpoint(TRUNCATE)` runs only when `.db-wal >= 1 MiB` or `>= 60s` after the last checkpoint (plus once on clean shutdown), avoiding per-file checkpoint thrashing on trickled workloads.
+4. **Bounded WAL + toggleable lazy page cache:** `PRAGMA journal_size_limit = 4 MiB` caps WAL growth, and `sync.state_db_cache_kb` (default `8000` KB lazy cap, `>= 500` KB) prevents B-tree disk thrashing on 100k+ file repos.
+5. **Avoid redundant file rewrites:** Use `sync.verification: hash` (or `full`) if local tools rewrite identical file contents with updated timestamps.
+
 ## Requirements and feature-specific dependencies
 
 ### Core requirements (always required)

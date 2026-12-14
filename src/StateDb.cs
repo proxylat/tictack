@@ -15,6 +15,7 @@ namespace TicTack
         private SqliteConnection _conn = null!;
         private readonly string _dbPath;
         private readonly ILogger? _log;
+        private readonly int? _cacheKb;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private readonly object _disposeLock = new object();
         private bool _disposed;
@@ -26,10 +27,11 @@ namespace TicTack
         private static readonly string SepLike =
             Path.DirectorySeparatorChar == '\\' ? "\\\\" : Path.DirectorySeparatorChar.ToString();
 
-        public StateDb(string dbPath, ILogger? log = null)
+        public StateDb(string dbPath, ILogger? log = null, int? cacheKb = null)
         {
             _dbPath = dbPath;
             _log = log;
+            _cacheKb = cacheKb;
             var dir = Path.GetDirectoryName(dbPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
@@ -47,7 +49,7 @@ namespace TicTack
             }
             try
             {
-                _conn = SqliteBootstrap.Open(_dbPath, SqliteSchema.State);
+                _conn = SqliteBootstrap.Open(_dbPath, SqliteSchema.State, _cacheKb);
             }
             catch (CorruptDatabaseException ex)
             {
@@ -55,7 +57,7 @@ namespace TicTack
                 // creates a fresh store. Skip-history is lost (one full
                 // re-compare), data is not: nothing is ever deleted for this.
                 _log?.Error("StateDb corrupt, quarantined (" + ex.QuarantinePath + "), rebuilding: " + _dbPath);
-                _conn = SqliteBootstrap.Open(_dbPath, SqliteSchema.State);
+                _conn = SqliteBootstrap.Open(_dbPath, SqliteSchema.State, _cacheKb);
             }
         }
 
@@ -159,7 +161,7 @@ namespace TicTack
                 catch (Exception ex) { _log?.Debug("StateDb close failed during reconnect: " + ex.Message); }
                 _conn.Dispose();
             }
-            _conn = await SqliteBootstrap.OpenAsync(_dbPath, SqliteSchema.State).ConfigureAwait(false);
+            _conn = await SqliteBootstrap.OpenAsync(_dbPath, SqliteSchema.State, _cacheKb).ConfigureAwait(false);
         }
 
         // Identity/hashes are optional and sticky: a 3-arg upsert from an
@@ -536,6 +538,32 @@ namespace TicTack
                     cmd.CommandText = "DELETE FROM state";
                     cmd.ExecuteNonQuery();
                 }
+            }
+            finally { _gate.Release(); }
+        }
+
+        public long GetWalSizeBytes()
+        {
+            try
+            {
+                var wal = _dbPath + "-wal";
+                return File.Exists(wal) ? new FileInfo(wal).Length : 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return 0;
+            }
+        }
+
+        internal int GetCacheSizePragma()
+        {
+            _gate.Wait();
+            try
+            {
+                EnsureConnected();
+                using var cmd = _conn.CreateCommand();
+                cmd.CommandText = "PRAGMA cache_size";
+                return Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
             }
             finally { _gate.Release(); }
         }
