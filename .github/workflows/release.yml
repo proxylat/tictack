@@ -88,6 +88,8 @@ jobs:
     needs: [verify]
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload-tictack-win.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,6 +125,7 @@ jobs:
           Copy-Item service/win/TicTackSv.exe, service/win/e_sqlite3.dll, service/win/config_win.yaml.example, LICENSE stage-portable/
           Compress-Archive -Path stage-portable/* -DestinationPath "dist-win/TicTack-$version-win-x64-portable.zip" -Force
       - name: Upload Windows TicTack release assets
+        id: upload-tictack-win
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-tictack-win
@@ -242,6 +245,14 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Detect signing credentials
+        id: credentials
+        env:
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -n "$SIGNPATH_TOKEN" ]; then echo "signpath=true" >> "$GITHUB_OUTPUT"; else echo "signpath=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$WINGET_TOKEN" ]; then echo "winget=true" >> "$GITHUB_OUTPUT"; else echo "winget=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
@@ -253,16 +264,14 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Sign Windows binaries via SignPath.io (when configured)
-        if: ${{ env.SIGNPATH_TOKEN != '' }}
-        env:
-          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        if: steps.credentials.outputs.signpath == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          github-artifact-id: release-tictack-win
+          github-artifact-id: ${{ needs.release-tictack-win.outputs.artifact_id }}
           wait-for-completion: true
           output-artifact-directory: dist
       - name: Generate SHA256SUMS.txt
@@ -302,9 +311,7 @@ jobs:
           files: dist/*
           body_path: release-notes.md
       - name: Publish to WinGet (when WINGET_TOKEN configured)
-        if: ${{ env.WINGET_TOKEN != '' }}
-        env:
-          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        if: steps.credentials.outputs.winget == 'true'
         uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: Proxylat.TicTack
@@ -316,6 +323,8 @@ jobs:
     needs: [verify]
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload-corpus-win.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -335,6 +344,7 @@ jobs:
           Copy-Item corpus/win/Corpus.exe, corpus/win/e_sqlite3.dll, corpus/win/config_corpus.yaml.example, LICENSE stage-corpus/
           Compress-Archive -Path stage-corpus/* -DestinationPath "dist-corpus/Corpus-$tag-win-x64-portable.zip" -Force
       - name: Upload Windows Corpus release assets
+        id: upload-corpus-win
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-corpus-win
@@ -351,6 +361,12 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Detect signing credentials
+        id: credentials
+        env:
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if [ -n "$SIGNPATH_TOKEN" ]; then echo "signpath=true" >> "$GITHUB_OUTPUT"; else echo "signpath=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
@@ -361,16 +377,14 @@ jobs:
           name: release-corpus-win
           path: dist
       - name: Sign Windows binaries via SignPath.io (when configured)
-        if: ${{ env.SIGNPATH_TOKEN != '' }}
-        env:
-          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        if: steps.credentials.outputs.signpath == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          github-artifact-id: release-corpus-win
+          github-artifact-id: ${{ needs.release-corpus-win.outputs.artifact_id }}
           wait-for-completion: true
           output-artifact-directory: dist
       - name: Generate SHA256SUMS.txt
