@@ -3,7 +3,7 @@ name: TicTack & Corpus Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'tictack-v*'
       - 'corpus-v*'
   workflow_call:
     inputs:
@@ -49,7 +49,7 @@ jobs:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ ! "$REF_NAME" =~ ^(corpus-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$REF_NAME" =~ ^(tictack-|corpus-)v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid release tag format: $REF_NAME"
             exit 1
           fi
@@ -84,7 +84,7 @@ jobs:
           [ "$rc_t" -eq 0 ] && [ "$rc_c" -eq 0 ]
 
   release-tictack-win:
-    if: startsWith(inputs.tag || github.ref_name, 'v')
+    if: startsWith(inputs.tag || github.ref_name, 'tictack-v')
     needs: [verify]
     runs-on: windows-latest
     timeout-minutes: 30
@@ -101,7 +101,7 @@ jobs:
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          $tag = $env:REF_NAME.TrimStart('v')
+          $tag = $env:REF_NAME -replace '^tictack-v', ''
           $asmVer = ($tag -split '-')[0]
           dotnet publish src/TicTack.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o service/win
           Remove-Item service/win/*.dll, service/win/*.runtimeconfig.json, service/win/*.deps.json, service/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
@@ -109,7 +109,7 @@ jobs:
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          $version = $env:REF_NAME.TrimStart('v')
+          $version = $env:REF_NAME -replace '^tictack-v', ''
           Copy-Item service/win/config_win.yaml.example service/win/config.yaml
           (Get-Content service/win/setup.iss) -replace '#define MyAppVersion "[^"]*"', "#define MyAppVersion `"$version`"" | Set-Content service/win/setup.iss
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
@@ -132,7 +132,7 @@ jobs:
           path: dist-win/
 
   release-tictack-linux:
-    if: startsWith(inputs.tag || github.ref_name, 'v')
+    if: startsWith(inputs.tag || github.ref_name, 'tictack-v')
     needs: [verify]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -149,7 +149,7 @@ jobs:
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${REF_NAME#v}"
+          TAG="${REF_NAME#tictack-v}"
           ASM_VER="${TAG%%-*}"
           dotnet publish src/TicTack.csproj -p:PublishProfile=Aot -r linux-x64 \
             -p:Version="$TAG" -p:FileVersion="$ASM_VER" -p:AssemblyVersion="$ASM_VER" \
@@ -235,7 +235,7 @@ jobs:
           path: dist-linux/
 
   release-tictack-finalize:
-    if: startsWith(inputs.tag || github.ref_name, 'v')
+    if: startsWith(inputs.tag || github.ref_name, 'tictack-v')
     needs: [release-tictack-win, release-tictack-linux]
     environment: release
     runs-on: ubuntu-latest
@@ -284,7 +284,7 @@ jobs:
         env:
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' "${TAG_NAME}^" 2>/dev/null || true)"
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'tictack-v*' --match 'v*' "${TAG_NAME}^" 2>/dev/null || true)"
           {
             echo "## Changes"
             echo ""

@@ -30,13 +30,13 @@ jobs:
         run: |
           set -euo pipefail
           bump=""
-          prefix="v"
+          prefix="tictack-v"
           labels="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" --jq '.[0].labels[].name' 2>/dev/null || true)"
           for lbl in $labels; do
             case "$lbl" in
-              release:major) bump="major"; prefix="v" ;;
-              release:minor) [ "$bump" = "major" ] || { bump="minor"; prefix="v"; } ;;
-              release:patch) [ -n "$bump" ] || { bump="patch"; prefix="v"; } ;;
+              release:major) bump="major"; prefix="tictack-v" ;;
+              release:minor) [ "$bump" = "major" ] || { bump="minor"; prefix="tictack-v"; } ;;
+              release:patch) [ -n "$bump" ] || { bump="patch"; prefix="tictack-v"; } ;;
               release:corpus-major) bump="major"; prefix="corpus-v" ;;
               release:corpus-minor) [ "$bump" = "major" ] || { bump="minor"; prefix="corpus-v"; } ;;
               release:corpus-patch) [ -n "$bump" ] || { bump="patch"; prefix="corpus-v"; } ;;
@@ -48,7 +48,11 @@ jobs:
           fi
 
           latest="$(git tag -l "${prefix}[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | head -n 1 || true)"
-          cur="${latest#"$prefix"}"
+          if [ -z "$latest" ] && [ "$prefix" = "tictack-v" ]; then
+            latest="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
+          fi
+          cur="${latest#v}"
+          cur="${cur#tictack-v}"
           [ -n "$cur" ] || cur="0.0.0"
           next_ver="$(python3 - "$cur" "$bump" <<'PY'
           import sys

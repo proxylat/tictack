@@ -10,7 +10,7 @@ Include reproduction steps, affected version/platform, and impact. We acknowledg
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- **Signing scope:** Official Windows release binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`) built exclusively from tagged commits (`v*`) by GitHub Actions workflows in `proxylat/tictack`.
+- **Signing scope:** Official Windows release binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`) built exclusively from tagged commits (`tictack-v*` for TicTack, `corpus-v*` for Corpus) by GitHub Actions workflows in `proxylat/tictack`.
 - **Roles:** Committers and approvers are the repository maintainers (`proxylat`). No third-party or unreviewed artifacts are signed.
 - **Provenance & integrity:** Every release publishes `SHA256SUMS.txt` and GitHub build provenance attestations (`actions/attest-build-provenance`).
 - **Privacy:** TicTack and Corpus do not collect telemetry or transmit user data to any external server.
