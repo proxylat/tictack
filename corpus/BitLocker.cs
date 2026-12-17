@@ -59,7 +59,7 @@ namespace Corpus
             string status;
             try
             {
-                var r = ProcessRunner.RunAsync($"manage-bde -status {volume}", AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("manage-bde", new[] { "-status", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
                     return new BitLockerInfo(BitLockerState.Unknown, Array.Empty<string>());
                 status = r.Stdout;
@@ -76,22 +76,22 @@ namespace Corpus
         {
             // Plain -disable (single reboot): protection auto-resumes on the
             // next boot even if we crash before Resume — no indefinite hole.
-            RunOrThrow($"manage-bde -protectors -disable {volume}", volume, "suspend");
+            RunOrThrow(new[] { "-protectors", "-disable", volume }, volume, "suspend");
         }
 
         public void Resume(string volume)
         {
-            RunOrThrow($"manage-bde -protectors -enable {volume}", volume, "re-enable");
+            RunOrThrow(new[] { "-protectors", "-enable", volume }, volume, "re-enable");
         }
 
-        private static void RunOrThrow(string command, string volume, string verb)
+        private static void RunOrThrow(string[] args, string volume, string verb)
         {
             try
             {
-                var r = ProcessRunner.RunAsync(command, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("manage-bde", args, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (!r.TimedOut && r.ExitCode == 0)
                     return;
-                throw new InvalidOperationException($"BitLocker {verb} failed for volume {volume} ({command} exited {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}");
+                throw new InvalidOperationException($"BitLocker {verb} failed for volume {volume} (manage-bde {string.Join(' ', args)} exited {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
@@ -106,7 +106,7 @@ namespace Corpus
         {
             try
             {
-                var r = ProcessRunner.RunAsync($"manage-bde -protectors -get {volume}", AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("manage-bde", new[] { "-protectors", "-get", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
                     return Array.Empty<string>();
                 return BitLockerParser.ParseKeyIds(r.Stdout);

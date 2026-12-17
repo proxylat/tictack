@@ -177,37 +177,40 @@ namespace TicTack
         [DllImport("libc", SetLastError = true)]
         private static extern int close(int fd);
 
-        public static void Apply(ILogger log, string? rootPath = null, string sandboxLevel = "low")
+        public static bool Apply(ILogger log, string? rootPath = null, string sandboxLevel = "low")
         {
             ProcessHardening.Apply(log, blockChildProcesses: true);
             if (OperatingSystem.IsWindows())
-            {
-                ApplyWindows(log, sandboxLevel);
-                return;
-            }
+                return ApplyWindows(log, sandboxLevel);
             if (OperatingSystem.IsLinux())
-                ApplyLinux(log, rootPath);
+                return ApplyLinux(log, rootPath);
+            return true;
         }
 
-        private static void ApplyWindows(ILogger log, string sandboxLevel)
+        private static bool ApplyWindows(ILogger log, string sandboxLevel)
         {
             try
             {
                 var currentProc = new IntPtr(-1); // GetCurrentProcess() pseudo-handle: valid even after lowering integrity.
                 bool useLow = !string.Equals(sandboxLevel, "restricted", StringComparison.OrdinalIgnoreCase);
                 uint access = TOKEN_ADJUST_PRIVILEGES | (useLow ? TOKEN_ADJUST_DEFAULT : 0);
-                if (OpenProcessToken(currentProc, access, out var tok))
+                if (!OpenProcessToken(currentProc, access, out var tok))
+                    throw new InvalidOperationException("OpenProcessToken failed (win32 " + Marshal.GetLastWin32Error() + ")");
+
+                bool integrityOk = true;
+                try
                 {
-                    try
+                    if (!AdjustTokenPrivileges(tok, true, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero)
+                        || Marshal.GetLastWin32Error() != 0)
                     {
-                        AdjustTokenPrivileges(tok, true, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero);
-                        if (useLow)
-                            ApplyLowIntegrity(tok, log);
+                        throw new InvalidOperationException("AdjustTokenPrivileges failed (win32 " + Marshal.GetLastWin32Error() + ")");
                     }
-                    finally
-                    {
-                        CloseHandle(tok);
-                    }
+                    if (useLow)
+                        integrityOk = ApplyLowIntegrity(tok, log);
+                }
+                finally
+                {
+                    CloseHandle(tok);
                 }
 
                 var job = CreateJobObjectW(IntPtr.Zero, null);
@@ -230,20 +233,29 @@ namespace TicTack
                     throw new InvalidOperationException("SetInformationJobObject(UIRestrictions) failed.");
                 }
 
-                AssignProcessToJobObject(job, currentProc);
+                if (!AssignProcessToJobObject(job, currentProc))
+                {
+                    CloseHandle(job);
+                    throw new InvalidOperationException("AssignProcessToJobObject failed (win32 " + Marshal.GetLastWin32Error() + ")");
+                }
                 log.Info($"Remote agent Windows sandbox applied (level={(useLow ? "low" : "restricted")}, privileges stripped, JobObject active-process=1).");
+                return integrityOk;
             }
             catch (Exception ex)
             {
                 log.Warn("Remote agent Windows sandbox partial: " + ex.Message);
+                return false;
             }
         }
 
-        private static void ApplyLowIntegrity(IntPtr token, ILogger log)
+        private static bool ApplyLowIntegrity(IntPtr token, ILogger log)
         {
             var auth = new SID_IDENTIFIER_AUTHORITY { b5 = 16 }; // SECURITY_MANDATORY_LABEL_AUTHORITY
             if (!AllocateAndInitializeSid(ref auth, 1, SECURITY_MANDATORY_LOW_RID, 0, 0, 0, 0, 0, 0, 0, out var sid))
-                return;
+            {
+                log.Warn("Low integrity SID allocation failed (win32 " + Marshal.GetLastWin32Error() + ")");
+                return false;
+            }
             try
             {
                 var tml = new TOKEN_MANDATORY_LABEL
@@ -252,7 +264,11 @@ namespace TicTack
                 };
                 int len = Marshal.SizeOf<TOKEN_MANDATORY_LABEL>() + GetLengthSid(sid);
                 if (!SetTokenInformation(token, TokenIntegrityLevel, ref tml, len))
+                {
                     log.Warn("Low integrity level apply skipped (win32 " + Marshal.GetLastWin32Error() + ")");
+                    return false;
+                }
+                return true;
             }
             finally
             {
@@ -268,10 +284,22 @@ namespace TicTack
             if (job == IntPtr.Zero) return IntPtr.Zero;
             var ex = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
             ex.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            _ = SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref ex, Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>());
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref ex, Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
+            {
+                _ = CloseHandle(job);
+                return IntPtr.Zero;
+            }
             var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL };
-            _ = SetInformationJobObject(job, JobObjectBasicUIRestrictions, ref ui, Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>());
-            _ = AssignProcessToJobObject(job, proc.Handle);
+            if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, ref ui, Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>()))
+            {
+                _ = CloseHandle(job);
+                return IntPtr.Zero;
+            }
+            if (!AssignProcessToJobObject(job, proc.Handle))
+            {
+                _ = CloseHandle(job);
+                return IntPtr.Zero;
+            }
             return job;
         }
 
@@ -281,19 +309,25 @@ namespace TicTack
                 _ = CloseHandle(job);
         }
 
-        private static void ApplyLinux(ILogger log, string? rootPath)
+        private static bool ApplyLinux(ILogger log, string? rootPath)
         {
             try
             {
-                _ = prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+                if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+                {
+                    log.Warn("Remote agent Linux sandbox partial: prctl(PR_SET_NO_NEW_PRIVS) failed (errno " + Marshal.GetLastWin32Error() + ")");
+                    return false;
+                }
                 // Do not set RLIMIT_NPROC=0: on Linux it caps pthread_create (threads),
                 // causing the .NET threadpool to abort with OOM on incoming connections.
                 bool landlock = !string.IsNullOrEmpty(rootPath) && TryApplyLandlock(rootPath);
                 log.Info("Remote agent Linux sandbox applied (NO_NEW_PRIVS" + (landlock ? ", Landlock=ro" : "") + ").");
+                return string.IsNullOrEmpty(rootPath) || landlock;
             }
             catch (Exception ex)
             {
                 log.Warn("Remote agent Linux sandbox partial: " + ex.Message);
+                return false;
             }
         }
 

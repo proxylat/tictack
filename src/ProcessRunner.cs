@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -49,27 +52,127 @@ namespace TicTack
             return psi;
         }
 
+        internal static string[]? AppContainerWritePaths(string workingDir, string baseDir)
+        {
+            if (string.IsNullOrWhiteSpace(workingDir)) return null;
+            try
+            {
+                var fullWork = Path.GetFullPath(workingDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var fullBase = Path.GetFullPath(baseDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                // Never grant an AppContainer write/delete ACLs on the service binary directory or an ancestor of it.
+                if (string.Equals(fullWork, fullBase, cmp)
+                    || fullBase.StartsWith(fullWork + Path.DirectorySeparatorChar, cmp))
+                    return null;
+                return new[] { workingDir };
+            }
+            catch { return null; }
+        }
+
         private static (Process? Proc, AppContainer.AppContainerProcess? Ac) StartChild(
             string command, string workingDir, bool redirect, bool useAppContainer, string? sandboxName)
         {
             if (useAppContainer)
             {
-                var paths = string.IsNullOrWhiteSpace(workingDir) ? null : new[] { workingDir };
+                var readPaths = string.IsNullOrWhiteSpace(workingDir) ? null : new[] { workingDir };
+                var writePaths = AppContainerWritePaths(workingDir, AppDomain.CurrentDomain.BaseDirectory);
                 var ac = AppContainer.TryStart(
                     sandboxName ?? "job",
                     "cmd.exe /c " + command,
                     workingDir,
-                    paths,
-                    paths,
+                    readPaths,
+                    writePaths,
                     allowNetwork: true,
                     redirect: redirect);
-                if (ac != null)
-                    return (ac.Process, ac);
+                // Fail closed when AppContainer isolation was explicitly requested.
+                return ac != null ? (ac.Process, ac) : (null, null);
             }
             return (Process.Start(CreateStartInfo(command, workingDir, redirect)), null);
         }
 
-        public static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunAsync(
+        public static ProcessStartInfo CreateDirectStartInfo(string fileName, IReadOnlyList<string> args, string workingDir, bool redirect)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                WorkingDirectory = workingDir,
+                UseShellExecute = false,
+                CreateNoWindow = redirect,
+                RedirectStandardOutput = redirect,
+                RedirectStandardError = redirect
+            };
+            foreach (var arg in args)
+                psi.ArgumentList.Add(arg);
+            return psi;
+        }
+
+        // Splits a CommandLineToArgvW-style argument string (matching QuoteArg)
+        // into argv tokens so legacy string-typed runners can avoid a shell.
+        public static IReadOnlyList<string> SplitArgs(string arguments)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(arguments)) return result;
+            var cur = new StringBuilder();
+            bool inQuotes = false;
+            bool hasToken = false;
+            int i = 0;
+            while (i < arguments.Length)
+            {
+                char c = arguments[i];
+                if (!inQuotes && char.IsWhiteSpace(c))
+                {
+                    if (hasToken)
+                    {
+                        result.Add(cur.ToString());
+                        cur.Clear();
+                        hasToken = false;
+                    }
+                    i++;
+                    continue;
+                }
+                hasToken = true;
+                if (c == '\\')
+                {
+                    int bs = 0;
+                    while (i < arguments.Length && arguments[i] == '\\') { bs++; i++; }
+                    if (i < arguments.Length && arguments[i] == '"')
+                    {
+                        cur.Append('\\', bs / 2);
+                        if ((bs & 1) == 0) inQuotes = !inQuotes;
+                        else cur.Append('"');
+                        i++;
+                    }
+                    else
+                    {
+                        cur.Append('\\', bs);
+                    }
+                    continue;
+                }
+                if (c == '"')
+                {
+                    inQuotes = !inQuotes;
+                    i++;
+                    continue;
+                }
+                cur.Append(c);
+                i++;
+            }
+            if (hasToken)
+                result.Add(cur.ToString());
+            return result;
+        }
+
+        public static Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunDirectAsync(
+            string fileName, IReadOnlyList<string> args, string workingDir, bool redirect, int timeoutMs = TimeoutMs,
+            CancellationToken ct = default)
+        {
+            var p = Process.Start(CreateDirectStartInfo(fileName, args, workingDir, redirect));
+            if (p == null)
+                return Task.FromResult((-1, string.Empty, string.Empty, false));
+            return WaitAndDrainAsync(p, null, redirect, timeoutMs, lowPriority: false, IntPtr.Zero, ct);
+        }
+
+        public static Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunAsync(
             string command, string workingDir, bool redirect, int timeoutMs = TimeoutMs,
             bool lowPriority = false, bool sandbox = false, string? sandboxLevel = null, string? sandboxName = null,
             CancellationToken ct = default)
@@ -77,9 +180,16 @@ namespace TicTack
             bool useAppContainer = OperatingSystem.IsWindows()
                 && string.Equals(sandboxLevel, "appcontainer", StringComparison.OrdinalIgnoreCase);
             var (p, acProc) = StartChild(command, workingDir, redirect, useAppContainer, sandboxName);
-            if (p == null) return (-1, string.Empty, string.Empty, false);
+            if (p == null) return Task.FromResult((-1, string.Empty, string.Empty, false));
 
             var childJob = (sandbox || useAppContainer) ? ChildJobSandbox.Assign(p) : IntPtr.Zero;
+            return WaitAndDrainAsync(p, acProc, redirect, timeoutMs, lowPriority, childJob, ct);
+        }
+
+        private static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> WaitAndDrainAsync(
+            Process p, AppContainer.AppContainerProcess? acProc, bool redirect, int timeoutMs,
+            bool lowPriority, IntPtr childJob, CancellationToken ct)
+        {
             try
             {
                 if (lowPriority)

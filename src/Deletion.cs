@@ -41,13 +41,15 @@ namespace TicTack
 
         static void ArchiveFile(string src, string archivePath)
         {
+            if ((File.GetAttributes(src) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                throw new IOException("Refusing to archive reparse point: " + src);
             var dir = Path.GetDirectoryName(archivePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var temp = archivePath + ".tictack.tmp";
+            var temp = archivePath + "." + Guid.NewGuid().ToString("N") + ".tictack.tmp";
             try
             {
                 using (var input = File.OpenRead(src))
-                using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     input.CopyTo(output);
                     output.Flush(true);
@@ -74,10 +76,10 @@ namespace TicTack
                 var syncRoot = Path.GetDirectoryName(_archiveBase.TrimEnd('\\', '/'));
                 string RelFromSyncRoot(string p)
                 {
-                    if (syncRoot != null && p.StartsWith(syncRoot, StringComparison.OrdinalIgnoreCase))
-                        return PathUtil.Relative(p, syncRoot);
-                    if (p.StartsWith(_destBase, StringComparison.OrdinalIgnoreCase))
-                        return PathUtil.Relative(p, _destBase);
+                    if (syncRoot != null && PathUtil.TryRelative(p, syncRoot, out var fromSync))
+                        return fromSync;
+                    if (PathUtil.TryRelative(p, _destBase, out var fromDest))
+                        return fromDest;
                     return "";
                 }
 
@@ -87,8 +89,11 @@ namespace TicTack
                 }
                 else if (Directory.Exists(destPath))
                 {
+                    if ((File.GetAttributes(destPath) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        throw new IOException("Refusing to traverse reparse point directory: " + destPath);
                     var relDir = RelFromSyncRoot(destPath);
-                    foreach (var f in Directory.EnumerateFiles(destPath, "*", SearchOption.AllDirectories))
+                    var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+                    foreach (var f in Directory.EnumerateFiles(destPath, "*", enumOpts))
                     {
                         var rel = Path.Combine(relDir, PathUtil.Relative(f, destPath));
                         ArchiveFile(f, Path.Combine(_archiveBase, rel));
@@ -140,7 +145,8 @@ namespace TicTack
             }
 
             var files = new List<VersionFile>();
-            foreach (var p in Directory.EnumerateFiles(archiveDir, "*", SearchOption.AllDirectories))
+            var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var p in Directory.EnumerateFiles(archiveDir, "*", enumOpts))
             {
                 DateTime ts;
                 try { ts = File.GetLastWriteTime(p); }
@@ -183,7 +189,8 @@ namespace TicTack
 
         private static void RemoveEmptyDirs(string root)
         {
-            foreach (var dir in Directory.GetDirectories(root, "*", SearchOption.AllDirectories))
+            var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var dir in Directory.GetDirectories(root, "*", enumOpts))
             {
                 try
                 {

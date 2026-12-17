@@ -90,14 +90,14 @@ namespace TicTack
         {
             int len1 = part1?.Length ?? 0;
             int len2 = part2 == null ? 0 : (part2Count >= 0 ? part2Count : part2.Length - part2Offset);
-            int total = len1 + len2;
-            if (total > MaxFrameBytes)
+            long total = (long)len1 + len2;
+            if (len1 < 0 || len2 < 0 || total > MaxFrameBytes)
                 throw new InvalidDataException($"Frame payload {total} exceeds limit {MaxFrameBytes}.");
 
             var hdr = ArrayPool<byte>.Shared.Rent(HeaderBytes);
             try
             {
-                EncodeHeader(hdr.AsSpan(0, HeaderBytes), op, total);
+                EncodeHeader(hdr.AsSpan(0, HeaderBytes), op, (int)total);
 
                 if (rawSock != null)
                 {
@@ -110,7 +110,7 @@ namespace TicTack
 
                 // Coalesce [hdr | part1 | part2] into one rented buffer so SslStream
                 // emits a single TLS record + single syscall instead of 3 writes.
-                int frameLen = HeaderBytes + total;
+                int frameLen = HeaderBytes + (int)total;
                 var coalesced = ArrayPool<byte>.Shared.Rent(frameLen);
                 try
                 {
@@ -193,7 +193,16 @@ namespace TicTack
         public static byte[] ResolvePsk(string? psk, string? pskEnv, string? pskFile) =>
             Config.ResolveRemotePsk(psk, pskEnv, pskFile);
 
-        public static void AuthServer(Stream stream, Socket? rawSock, byte[] psk)
+        public static byte[]? GetCertSpkiHash(X509Certificate? cert)
+        {
+            if (cert == null) return null;
+            if (cert is X509Certificate2 cert2)
+                return SHA256.HashData(cert2.PublicKey.ExportSubjectPublicKeyInfo());
+            using var loaded = X509CertificateLoader.LoadCertificate(cert.GetRawCertData());
+            return SHA256.HashData(loaded.PublicKey.ExportSubjectPublicKeyInfo());
+        }
+
+        public static void AuthServer(Stream stream, Socket? rawSock, byte[] psk, ReadOnlySpan<byte> channelBinding = default)
         {
             if (psk == null || psk.Length == 0)
                 throw new AuthenticationException("PSK is required for remote authentication.");
@@ -210,15 +219,15 @@ namespace TicTack
 
             var clientNonce = resp.AsSpan(0, NonceBytes);
             var clientMac = resp.AsSpan(NonceBytes, HmacBytes);
-            var expected = ComputeAuthMac("TTRM-C", psk, serverNonce, clientNonce);
+            var expected = ComputeAuthMac("TTRM-C", psk, serverNonce, clientNonce, channelBinding);
             if (!CryptographicOperations.FixedTimeEquals(clientMac, expected))
                 throw new AuthenticationException("PSK authentication failed.");
 
-            var serverMac = ComputeAuthMac("TTRM-S", psk, clientNonce, serverNonce);
+            var serverMac = ComputeAuthMac("TTRM-S", psk, clientNonce, serverNonce, channelBinding);
             SendFrame(stream, rawSock, (uint)RemoteOp.Ok, serverMac);
         }
 
-        public static void AuthClient(Stream stream, Socket? rawSock, byte[] psk)
+        public static void AuthClient(Stream stream, Socket? rawSock, byte[] psk, ReadOnlySpan<byte> channelBinding = default)
         {
             if (psk == null || psk.Length == 0)
                 throw new AuthenticationException("PSK is required for remote authentication.");
@@ -234,7 +243,7 @@ namespace TicTack
             var clientNonce = new byte[NonceBytes];
             RandomNumberGenerator.Fill(clientNonce);
 
-            var clientMac = ComputeAuthMac("TTRM-C", psk, serverNonce, clientNonce);
+            var clientMac = ComputeAuthMac("TTRM-C", psk, serverNonce, clientNonce, channelBinding);
             var msg = new byte[NonceBytes + HmacBytes];
             Buffer.BlockCopy(clientNonce, 0, msg, 0, NonceBytes);
             Buffer.BlockCopy(clientMac, 0, msg, NonceBytes, HmacBytes);
@@ -244,18 +253,19 @@ namespace TicTack
             if (okOp != (uint)RemoteOp.Ok || okPayload.Length != HmacBytes)
                 throw new AuthenticationException("Remote server rejected PSK authentication.");
 
-            var expectedServerMac = ComputeAuthMac("TTRM-S", psk, clientNonce, serverNonce);
+            var expectedServerMac = ComputeAuthMac("TTRM-S", psk, clientNonce, serverNonce, channelBinding);
             if (!CryptographicOperations.FixedTimeEquals(okPayload, expectedServerMac))
                 throw new AuthenticationException("Remote server mutual auth failed.");
         }
 
-        private static byte[] ComputeAuthMac(string tag, byte[] psk, ReadOnlySpan<byte> n1, ReadOnlySpan<byte> n2)
+        private static byte[] ComputeAuthMac(string tag, byte[] psk, ReadOnlySpan<byte> n1, ReadOnlySpan<byte> n2, ReadOnlySpan<byte> channelBinding)
         {
             var tagBytes = Encoding.ASCII.GetBytes(tag);
-            var data = new byte[tagBytes.Length + n1.Length + n2.Length];
+            var data = new byte[tagBytes.Length + n1.Length + n2.Length + channelBinding.Length];
             Buffer.BlockCopy(tagBytes, 0, data, 0, tagBytes.Length);
             n1.CopyTo(data.AsSpan(tagBytes.Length));
             n2.CopyTo(data.AsSpan(tagBytes.Length + n1.Length));
+            channelBinding.CopyTo(data.AsSpan(tagBytes.Length + n1.Length + n2.Length));
             return HMACSHA256.HashData(psk, data);
         }
 

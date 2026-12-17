@@ -112,6 +112,7 @@ namespace TicTack
         public string DirSync { get; set; }
         public string CompleteMode { get; set; }
         public int InitialSyncWorkers { get; set; }
+        public int StateDbCacheKb { get; set; } = 8000;
         public RetryConfig Retry { get; set; }
         public string? LockHandling { get; set; }
         public string FileAccess { get; set; }
@@ -527,35 +528,8 @@ namespace TicTack
                 log.Error("Durability must be 'full', 'write-through', 'fdatasync', or 'rename-only' for source: " + src.Path);
                 valid = false;
             }
-            if (src.Sync != null && !string.Equals(src.Sync.DrainStrategy, "scan", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(src.Sync.DrainStrategy, "ready_queue", StringComparison.OrdinalIgnoreCase))
-            {
-                log.Error("DrainStrategy must be 'scan' or 'ready_queue' for source: " + src.Path);
+            if (!ValidateSyncOptions(src, log))
                 valid = false;
-            }
-            if (src.Sync != null && !string.Equals(src.Sync.DirSync, "per-file", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(src.Sync.DirSync, "per-batch", StringComparison.OrdinalIgnoreCase))
-            {
-                log.Error("DirSync must be 'per-file' or 'per-batch' for source: " + src.Path);
-                valid = false;
-            }
-            if (src.Sync != null && !string.Equals(src.Sync.CompleteMode, "inline", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(src.Sync.CompleteMode, "pipelined", StringComparison.OrdinalIgnoreCase))
-            {
-                log.Error("CompleteMode must be 'inline' or 'pipelined' for source: " + src.Path);
-                valid = false;
-            }
-            if (src.Sync != null && !IsValidVerification(src.Sync.Verification))
-            {
-                log.Error("Verification must be 'size', 'date_and_size', 'hash', or 'full' for source: " + src.Path);
-                valid = false;
-            }
-            if (src.Sync != null && !string.Equals(src.Sync.FileAccess, "direct", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(src.Sync.FileAccess, "vss", StringComparison.OrdinalIgnoreCase))
-            {
-                log.Error("FileAccess must be 'direct' or 'vss' for source: " + src.Path);
-                valid = false;
-            }
             if (src.Filter != null && !IsValidFileSizeLimit(src.Filter.MaxFileSizeMb))
             {
                 log.Error("max_file_size_mb must be a number, 'no-limit', or 'none' for source: " + src.Path);
@@ -596,6 +570,47 @@ namespace TicTack
             return valid;
         }
 
+
+        private static bool ValidateSyncOptions(SourceConfig src, ILogger log)
+        {
+            if (src.Sync == null) return true;
+            bool valid = true;
+            if (!string.Equals(src.Sync.DrainStrategy, "scan", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(src.Sync.DrainStrategy, "ready_queue", StringComparison.OrdinalIgnoreCase))
+            {
+                log.Error("DrainStrategy must be 'scan' or 'ready_queue' for source: " + src.Path);
+                valid = false;
+            }
+            if (!string.Equals(src.Sync.DirSync, "per-file", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(src.Sync.DirSync, "per-batch", StringComparison.OrdinalIgnoreCase))
+            {
+                log.Error("DirSync must be 'per-file' or 'per-batch' for source: " + src.Path);
+                valid = false;
+            }
+            if (!string.Equals(src.Sync.CompleteMode, "inline", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(src.Sync.CompleteMode, "pipelined", StringComparison.OrdinalIgnoreCase))
+            {
+                log.Error("CompleteMode must be 'inline' or 'pipelined' for source: " + src.Path);
+                valid = false;
+            }
+            if (!IsValidVerification(src.Sync.Verification))
+            {
+                log.Error("Verification must be 'size', 'date_and_size', 'hash', or 'full' for source: " + src.Path);
+                valid = false;
+            }
+            if (!string.Equals(src.Sync.FileAccess, "direct", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(src.Sync.FileAccess, "vss", StringComparison.OrdinalIgnoreCase))
+            {
+                log.Error("FileAccess must be 'direct' or 'vss' for source: " + src.Path);
+                valid = false;
+            }
+            if (src.Sync.StateDbCacheKb != 0 && src.Sync.StateDbCacheKb < 500)
+            {
+                log.Error("state_db_cache_kb must be 0 (default) or >= 500 for source: " + src.Path);
+                valid = false;
+            }
+            return valid;
+        }
 
         // Destination paths: no drive roots, no source-inside-source, no duplicates, all absolute.
         private static bool ValidateDestinations(SourceConfig src, Dictionary<string, string> destinations, ILogger log)

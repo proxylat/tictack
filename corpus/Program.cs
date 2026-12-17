@@ -9,6 +9,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using TicTack;
 
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+
 namespace Corpus
 {
     // System imaging CLI (system-image-future.md). Verbs: image a block

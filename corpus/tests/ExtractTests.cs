@@ -186,6 +186,34 @@ public sealed class ExtractTests : IDisposable
     }
 
     [Fact]
+    public void Extract_ReparseTargetInOut_Refuses()
+    {
+        ImageSeed();
+        Directory.CreateDirectory(_outDir);
+        var outside = Path.Combine(Path.GetDirectoryName(_outDir)!, "outside-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(outside, "untouched");
+        var linkPath = Path.Combine(_outDir, "hello.txt");
+        try
+        {
+            File.CreateSymbolicLink(linkPath, outside);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        try
+        {
+            Assert.Throws<ExtractRefusedException>(() =>
+                SelectiveExtract.Extract(_storeRoot, _dbPath, 1, new[] { "hello.txt" }, _outDir, new TestLogger()));
+            Assert.Equal("untouched", File.ReadAllText(outside));
+        }
+        finally
+        {
+            try { File.Delete(outside); } catch { }
+        }
+    }
+
+    [Fact]
     public void Extract_MissingGeneration_ThrowsLikeExport()
     {
         ImageSeed();

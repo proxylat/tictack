@@ -450,4 +450,66 @@ public class LoggingTests
         }
         finally { try { File.Delete(path); } catch { } }
     }
+
+    [Fact]
+    public void BootstrapLogger_ReplaysInOrder_AndSkipsUnresolvedVolumePaths()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        Directory.CreateDirectory(dir);
+        var prevCwd = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = dir;
+            // Unresolved [OfflineVol] must never create a directory/file in CWD.
+            using (var unresolved = new FileLogger("[OfflineVol]\\tictack.log", LogLevel.Info))
+                unresolved.Warn("Waiting for volume(s): OfflineVol");
+            Assert.Empty(Directory.GetFileSystemEntries(dir));
+
+            var boot = new BootstrapLogger(console: false, eventLog: false);
+            boot.Warn("Waiting for volume(s): OfflineVol");
+            boot.Info("Resolved OfflineVol");
+
+            var resolvedPath = Path.Combine(dir, "tictack.log");
+            using (var real = new FileLogger(resolvedPath, LogLevel.Info))
+                boot.ReplayTo(real);
+
+            var lines = File.ReadAllLines(resolvedPath);
+            Assert.Equal(2, lines.Length);
+            Assert.Contains("[WRN] Waiting for volume(s): OfflineVol", lines[0]);
+            Assert.Contains("[INF] Resolved OfflineVol", lines[1]);
+
+            Assert.Equal(Path.Combine(dir, "tictack.log"), LoggingPaths.AnchorPath("tictack.log", dir));
+            Assert.Equal(resolvedPath, LoggingPaths.AnchorPath(resolvedPath, Path.GetTempPath()));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = prevCwd;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void BufferedLogger_FlushesBurstOnQueueDrain_WithoutDispose()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var logger = new BufferedLogger(new FileLogger(path, LogLevel.Info));
+            logger.Info("line-1");
+            logger.Info("line-2");
+            logger.Warn("line-3");
+
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                try
+                {
+                    using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var sr = new StreamReader(fs);
+                    return sr.ReadToEnd().Contains("line-3", StringComparison.Ordinal);
+                }
+                catch { return false; }
+            }, TimeSpan.FromSeconds(5)));
+        }
+        finally { try { File.Delete(path); } catch { } }
+    }
 }

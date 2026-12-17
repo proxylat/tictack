@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -25,6 +26,8 @@ namespace Corpus
         private const ushort FlagNoZeroes = 2;
         private const ushort TransFlagHasFlags = 1;
         private const ushort TransFlagReadOnly = 2;
+        private const uint MaxReadBytes = 32 * 1024 * 1024;
+        private const int MaxOptPayloadBytes = 65536;
 
         private readonly Func<int, byte[], int, long, int> _readAt;
         private readonly long _exportSize;
@@ -32,17 +35,19 @@ namespace Corpus
         private readonly ILogger _log;
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
+        private readonly IDisposable[] _owned;
         private Task? _acceptLoop;
         private bool _disposed;
 
         public int Port { get; }
 
-        internal NbdServer(long exportSize, string exportName, Func<int, byte[], int, long, int> readAt, ILogger log, int port = 0)
+        internal NbdServer(long exportSize, string exportName, Func<int, byte[], int, long, int> readAt, ILogger log, int port = 0, params IDisposable[] owned)
         {
             _exportSize = exportSize;
             _exportName = exportName;
             _readAt = readAt;
             _log = log;
+            _owned = owned;
             _listener = new TcpListener(IPAddress.Loopback, port);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -69,7 +74,7 @@ namespace Corpus
             {
                 lock (gate) { reader.Read(pos, buf, off, count); }
                 return count;
-            }, log, port);
+            }, log, port, reader);
         }
 
         public static NbdServer StartForLayout(string storeRoot, string dbPath, int layoutGen, ILogger log, int port = 0)
@@ -175,7 +180,8 @@ namespace Corpus
                 if (BinaryPrimitives.ReadUInt64BigEndian(optHdr.AsSpan(0, 8)) != OptMagic) return false;
                 var opt = BinaryPrimitives.ReadUInt32BigEndian(optHdr.AsSpan(8, 4));
                 var len = BinaryPrimitives.ReadUInt32BigEndian(optHdr.AsSpan(12, 4));
-                var payload = len > 0 ? new byte[Math.Min(len, 65536)] : Array.Empty<byte>();
+                if (len > MaxOptPayloadBytes) return false;
+                var payload = len > 0 ? new byte[len] : Array.Empty<byte>();
                 if (payload.Length > 0 && !await ReadExactAsync(stream, payload, ct).ConfigureAwait(false)) return false;
 
                 if (opt == 1)
@@ -229,21 +235,28 @@ namespace Corpus
                 var cmdType = BinaryPrimitives.ReadUInt16BigEndian(req.AsSpan(6, 2));
                 var handle = req.AsSpan(8, 8).ToArray();
                 var offset = (long)BinaryPrimitives.ReadUInt64BigEndian(req.AsSpan(16, 8));
-                var length = (int)BinaryPrimitives.ReadUInt32BigEndian(req.AsSpan(24, 4));
+                var length = BinaryPrimitives.ReadUInt32BigEndian(req.AsSpan(24, 4));
                 if (cmdType == 2) return;
                 var reply = new byte[16];
                 BinaryPrimitives.WriteUInt32BigEndian(reply.AsSpan(0, 4), SimpleReplyMagic);
                 Buffer.BlockCopy(handle, 0, reply, 8, 8);
-                if (cmdType != 0 || offset < 0 || offset + length > _exportSize)
+                if (cmdType != 0 || length == 0 || length > MaxReadBytes || offset < 0 || length > _exportSize - offset)
                 {
                     BinaryPrimitives.WriteUInt32BigEndian(reply.AsSpan(4, 4), cmdType == 0 ? 22u : 30u);
                     await stream.WriteAsync(reply, ct).ConfigureAwait(false);
                     continue;
                 }
-                var data = new byte[length];
-                _readAt(length, data, 0, offset);
-                await stream.WriteAsync(reply, ct).ConfigureAwait(false);
-                await stream.WriteAsync(data, ct).ConfigureAwait(false);
+                var data = ArrayPool<byte>.Shared.Rent((int)length);
+                try
+                {
+                    _readAt((int)length, data, 0, offset);
+                    await stream.WriteAsync(reply, ct).ConfigureAwait(false);
+                    await stream.WriteAsync(data.AsMemory(0, (int)length), ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(data);
+                }
             }
         }
 
@@ -266,6 +279,10 @@ namespace Corpus
             _cts.Cancel();
             try { _listener.Stop(); } catch { }
             try { _acceptLoop?.Wait(1000); } catch { }
+            foreach (var d in _owned)
+            {
+                try { d.Dispose(); } catch { }
+            }
             _cts.Dispose();
         }
     }

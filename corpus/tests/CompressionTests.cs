@@ -56,4 +56,16 @@ public sealed class CompressionTests
         var (payload, codec) = Compression.Encode(text, level);
         Assert.Equal(text, Compression.Decode(payload, codec));
     }
+
+    [Fact]
+    public void Decode_MaxDecompressedBytes_IsToggleable()
+    {
+        var text = new byte[64 * 1024];
+        Array.Fill(text, (byte)'A');
+        var (payload, codec) = Compression.Encode(text, 3);
+        Assert.Equal(Compression.CodecZstd, codec);
+
+        Assert.Throws<InvalidDataException>(() => Compression.Decode(payload, codec, maxDecompressedBytes: 1024));
+        Assert.Equal(text, Compression.Decode(payload, codec, maxDecompressedBytes: 0));
+    }
 }

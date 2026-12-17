@@ -33,6 +33,53 @@ namespace TicTack
             _signal.Release();
         }
 
+        private const int LiveUpsertBatchSize = 64;
+        private const long IdleCheckpointWalThresholdBytes = 1024 * 1024;
+        private static readonly TimeSpan IdleCheckpointInterval = TimeSpan.FromSeconds(60);
+        private DateTime _lastCheckpointUtc = DateTime.UtcNow;
+        private readonly List<(string path, long size, long mtime, string? fileId, long ctime, string? hash)> _pendingUpserts =
+            new List<(string path, long size, long mtime, string? fileId, long ctime, string? hash)>();
+
+        private async Task QueueStateUpsertAsync(string rel, long size, long mtime, string? fileId, long ctime, CancellationToken ct)
+        {
+            _pendingUpserts.Add((rel, size, mtime, fileId, ctime, null));
+            if (_pendingUpserts.Count >= LiveUpsertBatchSize)
+                await FlushPendingUpsertsAsync(ct);
+        }
+
+        private async Task FlushPendingUpsertsAsync(CancellationToken ct)
+        {
+            if (_pendingUpserts.Count == 0 || _stateDb == null)
+                return;
+            var dedup = new Dictionary<string, (string path, long size, long mtime, string? fileId, long ctime, string? hash)>(
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var item in _pendingUpserts)
+                dedup[item.path] = item;
+            _pendingUpserts.Clear();
+            try
+            {
+                await _stateDb.UpsertBatchAsync(dedup.Values, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.Debug("StateDb batch update skipped: " + ex.Message);
+            }
+        }
+
+        private async Task<bool> MaybeCheckpointOnIdleAsync(bool needsCheckpoint, CancellationToken token)
+        {
+            if (!needsCheckpoint || _stateDb == null)
+                return needsCheckpoint;
+            if (_stateDb.GetWalSizeBytes() < IdleCheckpointWalThresholdBytes
+                && (DateTime.UtcNow - _lastCheckpointUtc) < IdleCheckpointInterval)
+                return needsCheckpoint;
+            _lastCheckpointUtc = DateTime.UtcNow;
+            try { await _stateDb.CheckpointTruncateAsync(token); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { _log.Debug("StateDb idle checkpoint skipped: " + ex.Message); }
+            return false;
+        }
+
         private async Task ProcessLoop()
         {
             var token = _cts!.Token;
@@ -41,36 +88,52 @@ namespace TicTack
                 try { await _initialSync; }
                 catch (OperationCanceledException) { }
             }
-            while (!token.IsCancellationRequested)
+            var needsCheckpoint = false;
+            try
             {
-                FileChangedEventArgs e;
-                if (_drain.TryTake(DateTime.UtcNow, _pendingEvents, _debounce, out e, out var wait))
+                while (!token.IsCancellationRequested)
                 {
-                    await ProcessEvent(e, token);
-                    // Progress = the loop is alive and working.
-                    _lastProgressUtc = DateTime.UtcNow;
-                    Interlocked.Increment(ref _completedItems);
-                }
-                else if (wait.HasValue)
-                {
-                    try { await Task.Delay(wait.Value, token); } catch (OperationCanceledException) { }
-                }
-                else
-                {
-                    if (_parityRequested)
+                    FileChangedEventArgs e;
+                    if (_drain.TryTake(DateTime.UtcNow, _pendingEvents, _debounce, out e, out var wait))
                     {
-                        // Runs on the processor thread so parity never races live copies (a file copied mid-scan was being seen as.
-                        _parityRequested = false;
-                        await WithExclusiveLockAsync(async () =>
-                        {
-                            await _parityScanner.EnforceAsync(token);
-                            await _scrubber.RunAsync(token);
-                        });
-                        continue;
+                        await ProcessEvent(e, token);
+                        needsCheckpoint = true;
+                        // Progress = the loop is alive and working.
+                        _lastProgressUtc = DateTime.UtcNow;
+                        Interlocked.Increment(ref _completedItems);
                     }
-                    SweepDebounced();
-                    await _deletions.FlushAsync(token);
-                    await WaitForSignal(token);
+                    else if (wait.HasValue)
+                    {
+                        await FlushPendingUpsertsAsync(token);
+                        try { await Task.Delay(wait.Value, token); } catch (OperationCanceledException) { }
+                    }
+                    else
+                    {
+                        await FlushPendingUpsertsAsync(token);
+                        if (_parityRequested)
+                        {
+                            // Runs on the processor thread so parity never races live copies (a file copied mid-scan was being seen as.
+                            _parityRequested = false;
+                            await WithExclusiveLockAsync(async () =>
+                            {
+                                await _parityScanner.EnforceAsync(token);
+                                await _scrubber.RunAsync(token);
+                            });
+                            continue;
+                        }
+                        SweepDebounced();
+                        await _deletions.FlushAsync(token);
+                        needsCheckpoint = await MaybeCheckpointOnIdleAsync(needsCheckpoint, token);
+                        await WaitForSignal(token);
+                    }
+                }
+            }
+            finally
+            {
+                try { await FlushPendingUpsertsAsync(CancellationToken.None); } catch { }
+                if (needsCheckpoint && _stateDb != null)
+                {
+                    try { await _stateDb.CheckpointTruncateAsync(CancellationToken.None); } catch { }
                 }
             }
         }
@@ -137,8 +200,9 @@ namespace TicTack
             catch (Exception ex) { _log.Debug("Move replay failed, copying: " + rel + " (" + ex.Message + ")"); return false; }
             try
             {
+                await FlushPendingUpsertsAsync(CancellationToken.None);
                 await _stateDb!.DeleteAsync(donorRel);
-                await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fileId, ctime);
+                await QueueStateUpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fileId, ctime, CancellationToken.None);
             }
             catch (Exception ex) { _log.Debug("Move replay state update failed: " + rel + " (" + ex.Message + ")"); }
             _churn.ReportRename();
@@ -148,6 +212,7 @@ namespace TicTack
 
         private async Task<string?> FindMoveDonorAsync(string rel, FileSnapshot snap, string fileId)
         {
+            await FlushPendingUpsertsAsync(CancellationToken.None);
             IReadOnlyList<(string path, long size, long mtime)> donors;
             try { donors = await _stateDb!.FindByFileIdAsync(fileId); }
             catch (Exception ex) { _log.Debug("Move lookup failed, copying: " + rel + " (" + ex.Message + ")"); return null; }
@@ -393,6 +458,7 @@ namespace TicTack
             long size = 0;
             if (_stateDb != null)
             {
+                await FlushPendingUpsertsAsync(ct);
                 try { size = await _stateDb.GetSizeAsync(delRel) ?? 0; }
                 catch (Exception ex) { _log.Warn("StateDb size lookup failed, using destination size: " + ex.Message); }
             }
@@ -415,6 +481,7 @@ namespace TicTack
             }
             if (_stateDb != null)
             {
+                await FlushPendingUpsertsAsync(ct);
                 var oldRel = PathUtil.Relative(e.OldFullPath!, _config.Path);
                 var newRel = PathUtil.Relative(e.FullPath, _config.Path);
                 if (_directoryExists(e.FullPath))
@@ -448,7 +515,7 @@ namespace TicTack
 
         private Func<FileSnapshot, CancellationToken, Task> BuildSingleUpsert(FileChangedEventArgs e)
         {
-            return async (snap, _) =>
+            return async (snap, ct) =>
             {
                 if (_stateDb != null)
                 {
@@ -462,7 +529,7 @@ namespace TicTack
                             if (FileIdentity.TryGet(e.FullPath, out var sid, out var sct)) { fid = sid; fctime = sct; }
                         }
                         catch { }
-                        await _stateDb.UpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fid, fctime);
+                        await QueueStateUpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fid, fctime, ct);
                     }
                     catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
                 }
@@ -484,7 +551,7 @@ namespace TicTack
                         if (FileIdentity.TryGet(e.FullPath, out var eid, out var ect)) { fid = eid; fctime = ect; }
                     }
                     catch { }
-                    await _stateDb.UpsertAsync(rel, freshSnapshot.Length, freshSnapshot.LastWriteTimeUtcTicks, fid, fctime);
+                    await QueueStateUpsertAsync(rel, freshSnapshot.Length, freshSnapshot.LastWriteTimeUtcTicks, fid, fctime, ct);
                 }
                 catch (Exception ex) { _log.Debug("StateDb update skipped: " + ex.Message); }
             }

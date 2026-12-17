@@ -246,5 +246,40 @@ namespace TicTack.Tests
             public void Warn(string msg) { }
             public void Error(string msg, Exception? ex = null) => Errors.Add(msg);
         }
+
+        [Fact]
+        public void DesktopAlert_CreateToastStartInfo_IsolatesXmlInEnvironment()
+        {
+            var psi = DesktopAlert.CreateToastStartInfo("$(whoami)`\"", "msg & \"test\"", 10);
+            Assert.True(psi.Environment.TryGetValue("TICTACK_TOAST_XML", out var xml));
+            Assert.Contains("$(whoami)", xml);
+            Assert.DoesNotContain(psi.ArgumentList, a => a.Contains("$(whoami)", StringComparison.Ordinal));
+            Assert.Contains("$env:TICTACK_TOAST_XML", psi.ArgumentList[^1]);
+        }
+
+        [Fact]
+        public void ProcessRunner_AppContainerWritePaths_RefusesBaseDirectory()
+        {
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            Assert.Null(ProcessRunner.AppContainerWritePaths(baseDir, baseDir));
+            var parent = Path.GetDirectoryName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!;
+            Assert.Null(ProcessRunner.AppContainerWritePaths(parent, baseDir));
+
+            var work = Path.Combine(Path.GetTempPath(), "tictack-ac-work");
+            var allowed = ProcessRunner.AppContainerWritePaths(work, baseDir);
+            Assert.NotNull(allowed);
+            Assert.Single(allowed!);
+        }
+
+        [Fact]
+        public void PathUtil_TryRelative_RejectsSiblingPrefixMismatch()
+        {
+            var sep = Path.DirectorySeparatorChar;
+            var root = $"{sep}backup{sep}dest";
+            var sibling = $"{sep}backup{sep}dest2{sep}file.txt";
+            Assert.False(PathUtil.TryRelative(sibling, root, out _));
+            Assert.True(PathUtil.TryRelative($"{root}{sep}sub{sep}file.txt", root, out var rel));
+            Assert.Equal($"sub{sep}file.txt", rel);
+        }
     }
 }

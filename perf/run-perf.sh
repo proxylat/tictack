@@ -65,7 +65,7 @@ T_DUMP="$(pick_tool dotnet-dump)"
 T_SYMBOL="$(pick_tool dotnet-symbol)"
 
 echo "=== [1/5] Build Release (TicTack + Corpus) ==="
-TICTACK_DIR="$REPO_ROOT/src/bin/Release/net10.0-windows"
+TICTACK_DIR="$REPO_ROOT/src/bin/Release/net11.0-windows"
 if ! "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1; then
     TICTACK_DIR="$OUT_DIR/bin-tt"
     "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -p:BaseIntermediateOutputPath="$OUT_DIR/obj-tt/" -p:GenerateAssemblyInfo=false -p:GenerateTargetFrameworkAttribute=false -o "$TICTACK_DIR" -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1 || true
@@ -78,7 +78,7 @@ WARN_COUNT=$(cat "$BARE_DIR/build-tictack.log" "$BARE_DIR/build-corpus.log" 2>/d
 WARN_COUNT=${WARN_COUNT:-0}
 
 TICTACK_DLL="$TICTACK_DIR/TicTackSv.dll"
-CORPUS_DLL="$REPO_ROOT/corpus/bin/Release/net10.0-windows/Corpus.dll"
+CORPUS_DLL="$REPO_ROOT/corpus/bin/Release/net11.0-windows/Corpus.dll"
 if [ ! -f "$TICTACK_DLL" ]; then
     echo "ERROR: TicTackSv.dll not built (see $BARE_DIR/build-tictack.log)" >&2
     exit 1

@@ -116,5 +116,46 @@ namespace Corpus.Tests
 
             Assert.Throws<IOException>(() => store.Image(new FileBlockSource(vol), "low-space"));
         }
+
+        [Fact]
+        public void PartitionTable_OversizedGptEntryCount_ThrowsInvalidDataException()
+        {
+            var img = Path.Combine(_tempDir, "bad-gpt.img");
+            var buf = new byte[4096];
+            // Protective MBR partition entry: type 0xEE at offset 446+4 = 450
+            buf[450] = 0xEE;
+            // GPT header at LBA 1 (offset 512): signature "EFI PART"
+            System.Text.Encoding.ASCII.GetBytes("EFI PART").CopyTo(buf, 512);
+            BitConverter.TryWriteBytes(buf.AsSpan(512 + 12, 4), 92); // headerSize
+            BitConverter.TryWriteBytes(buf.AsSpan(512 + 72, 8), 2L); // entriesLba
+            BitConverter.TryWriteBytes(buf.AsSpan(512 + 80, 4), int.MaxValue); // entryCount
+            BitConverter.TryWriteBytes(buf.AsSpan(512 + 84, 4), 128); // entrySize
+            // Compute CRC32 of 92-byte header (with CRC field at +16 zeroed)
+            uint crc = PartitionTable.Crc32(buf.AsSpan(512, 92));
+            BitConverter.TryWriteBytes(buf.AsSpan(512 + 16, 4), crc);
+            File.WriteAllBytes(img, buf);
+
+            using var fs = File.OpenRead(img);
+            Assert.Throws<InvalidDataException>(() => PartitionTable.ReadFromStream(fs, 0, buf.Length, new TestLogger()));
+        }
+
+        [Fact]
+        public void MftAttributeList_SignExtendedValLen_ThrowsInvalidDataException()
+        {
+            var record = new byte[1024];
+            System.Text.Encoding.ASCII.GetBytes("FILE").CopyTo(record, 0);
+            BitConverter.TryWriteBytes(record.AsSpan(20, 2), (ushort)56); // first attr offset
+            BitConverter.TryWriteBytes(record.AsSpan(24, 4), 1024); // bytes used
+            // Attribute at 56: type 0x20 ($ATTRIBUTE_LIST), length 64, resident (0)
+            BitConverter.TryWriteBytes(record.AsSpan(56, 4), 0x20u);
+            BitConverter.TryWriteBytes(record.AsSpan(60, 4), 64);
+            record[64] = 0; // resident
+            BitConverter.TryWriteBytes(record.AsSpan(72, 4), 0x80000001u); // valLen (sign-extended if cast to int)
+            BitConverter.TryWriteBytes(record.AsSpan(76, 2), (ushort)24); // valOff
+            // End marker at 120
+            BitConverter.TryWriteBytes(record.AsSpan(120, 4), 0xFFFFFFFFu);
+
+            Assert.Throws<InvalidDataException>(() => MftAttributeList.ReadEntries(record, 4096, null));
+        }
     }
 }

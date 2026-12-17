@@ -135,7 +135,7 @@ namespace Corpus.Tests
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir != null)
             {
-                var candidate = Path.Combine(dir.FullName, "corpus", "bin", "Debug", "net10.0-windows", "Corpus.dll");
+                var candidate = Path.Combine(dir.FullName, "corpus", "bin", "Debug", "net11.0-windows", "Corpus.dll");
                 if (File.Exists(candidate)) return candidate;
                 dir = dir.Parent;
             }

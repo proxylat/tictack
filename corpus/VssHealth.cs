@@ -40,7 +40,7 @@ namespace Corpus
         {
             try
             {
-                var r = ProcessRunner.RunAsync("sc query " + name, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("sc", new[] { "query", name }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 return ParseScState(r.Stdout ?? "", r.ExitCode, r.TimedOut);
             }
             catch { return StateUnknown; }
@@ -76,7 +76,7 @@ namespace Corpus
         {
             try
             {
-                var r = ProcessRunner.RunAsync("sc qc " + name, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("sc", new[] { "qc", name }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 return ParseScDisabled(r.Stdout ?? "", r.ExitCode, r.TimedOut);
             }
             catch { return null; }
@@ -165,6 +165,8 @@ namespace Corpus
             catch { } // Diagnostics must never mask the original failure.
         }
 
+        private static readonly string[] ListWritersArgs = new[] { "list", "writers" };
+
         private static void ReportWriters(ILogger log)
         {
             int exit = -1;
@@ -172,7 +174,7 @@ namespace Corpus
             string stdout = "";
             try
             {
-                var r = ProcessRunner.RunAsync("vssadmin list writers", AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 30000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("vssadmin", ListWritersArgs, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 30000).GetAwaiter().GetResult();
                 exit = r.ExitCode;
                 timedOut = r.TimedOut;
                 stdout = r.Stdout ?? "";

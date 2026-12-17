@@ -24,7 +24,7 @@ set "EXAMPLE=%ROOT%\service\win\config_win.yaml.example"
 if "%MODE%"=="aot" goto :aot
 if "%MODE%"=="jit" goto :jit
 
-echo Publishing framework-dependent (needs the .NET 10 runtime on this machine)...
+echo Publishing framework-dependent (needs the .NET 11 runtime on this machine)...
 dotnet publish "%ROOT%\src\TicTack.csproj" -c Release -o "%DIR%."
 if errorlevel 1 (pause & exit /b 1)
 goto :done
@@ -46,7 +46,7 @@ goto :done
 
 :usage
 echo Usage: %~nx0 [--jit ^| --aot] [--program-files]
-echo   (no args)         framework-dependent, needs the .NET 10 runtime
+echo   (no args)         framework-dependent, needs the .NET 11 runtime
 echo   --jit             single exe with the runtime bundled (compiles at startup)
 echo   --aot             NativeAOT single exe, instant start (needs VS Build Tools with MSVC)
 echo   --program-files   deploy to %%ProgramFiles%%\TicTack instead of service\win\

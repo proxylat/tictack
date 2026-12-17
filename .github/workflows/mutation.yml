@@ -30,12 +30,13 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Install Stryker.NET
         run: dotnet tool install -g dotnet-stryker --version 5.2.0
       - name: Run targeted mutation tests
         env:
           EVENT_NAME: ${{ github.event_name }}
+        working-directory: src
         run: |
           export PATH="$HOME/.dotnet/tools:$PATH"
           SINCE_ARG=""
@@ -45,10 +46,11 @@ jobs:
           # shellcheck disable=SC2086
           dotnet stryker \
             --project TicTack.csproj \
-            --test-project tests/TicTack.Tests.csproj \
+            --test-project ../tests/TicTack.Tests.csproj \
             --mutate "['Filter.cs','PathUtil.cs','ConfigGuard.cs','DestinationGuard.cs','DeletionGuard.cs','ProcessHardening.cs','RemoteSandbox.cs','RemoteProto.cs','Validator.cs']" \
             --test-case-filter "Category!=Windows&Category!=Perf" \
             --break-at 80 \
+            -O "$GITHUB_WORKSPACE/StrykerOutput" \
             $SINCE_ARG \
             --reporter markdown --reporter html
       - name: Upload Stryker report

@@ -515,6 +515,34 @@ public class DeferredDeletionTests
     }
 
     [Fact]
+    public void GetPendingFiles_RespectsLimitAndAll()
+    {
+        var dir = TestDir();
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var dd = new DeferredDeletion(dir, "tictack-deferred-test", 7, new RecordingLogger());
+            var batch1 = Enumerable.Range(0, 125).Select(i => $"/src/a_{i:D3}.txt").ToList();
+            var batch2 = Enumerable.Range(0, 125).Select(i => $"/src/b_{i:D3}.txt").ToList();
+            dd.RecordPending(batch1, "/src");
+            dd.RecordPending(batch2, "/src");
+
+            var (lim200, total200) = dd.GetPendingFiles(200);
+            Assert.Equal(250, total200);
+            Assert.Equal(200, lim200.Count);
+
+            var (lim10, total10) = dd.GetPendingFiles(10);
+            Assert.Equal(250, total10);
+            Assert.Equal(10, lim10.Count);
+
+            var (all, totalAll) = dd.GetPendingFiles(null);
+            Assert.Equal(250, totalAll);
+            Assert.Equal(250, all.Count);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void FormatNextDue_LabelsExpiryAndWarning()
     {
         var now = DateTime.UtcNow;

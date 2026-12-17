@@ -10,7 +10,7 @@ if "%~1"=="--aot" goto :aot
 if "%~1"=="--jit" goto :jit
 if not "%~1"=="" goto :usage
 
-echo Publishing framework-dependent (needs the .NET 10 runtime on this machine)...
+echo Publishing framework-dependent (needs the .NET 11 runtime on this machine)...
 dotnet publish "%ROOT%\corpus\Corpus.csproj" -c Release -o "%DIR%."
 if errorlevel 1 pause & exit /b 1
 goto :done
@@ -32,7 +32,7 @@ goto :done
 
 :usage
 echo Usage: %~nx0 [--jit ^| --aot]
-echo   (no args)         framework-dependent, needs the .NET 10 runtime
+echo   (no args)         framework-dependent, needs the .NET 11 runtime
 echo   --jit             single exe with the runtime bundled (compiles at startup)
 echo   --aot             NativeAOT single exe, instant start (needs VS Build Tools with MSVC)
 pause

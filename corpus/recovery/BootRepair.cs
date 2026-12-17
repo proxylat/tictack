@@ -55,7 +55,7 @@ namespace Corpus
             try
             {
                 File.WriteAllText(script, diskpartScript);
-                var r = ProcessRunner.RunAsync($"diskpart /s \"{script}\"", Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync("diskpart", new[] { "/s", script }, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
                     throw new InvalidDataException($"diskpart failed (exit {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}): {Tail(r.Stderr + r.Stdout)}");
             }
@@ -148,7 +148,7 @@ namespace Corpus
                 throw new InvalidDataException($"no free drive letter for target disk {targetDisk} partition {rec.PartitionNumber}");
             _log.Info($"assigning {letter}: to target disk {targetDisk} partition {rec.PartitionNumber} via mountvol");
             // mountvol wants the trailing backslash TryFindVolume trims.
-            var r = ProcessRunner.RunAsync($"mountvol {letter}: {found}\\", Path.GetTempPath(), redirect: true, timeoutMs: 60000).GetAwaiter().GetResult();
+            var r = ProcessRunner.RunDirectAsync("mountvol", new[] { $"{letter}:", found + "\\" }, Path.GetTempPath(), redirect: true, timeoutMs: 60000).GetAwaiter().GetResult();
             if (r.TimedOut || r.ExitCode != 0)
                 throw new InvalidDataException($"mountvol {letter}: failed (exit {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}): {Tail(r.Stderr + r.Stdout)}");
             found = DiskCapture.TryFindVolume(targetDisk, rec.OffsetBytes, rec.LengthBytes);
@@ -165,7 +165,7 @@ namespace Corpus
             if (!OperatingSystem.IsWindows()) return;
             foreach (var letter in _assignedLetters)
             {
-                try { ProcessRunner.RunAsync($"mountvol {letter}: /D", Path.GetTempPath(), redirect: true, timeoutMs: 15000).GetAwaiter().GetResult(); }
+                try { ProcessRunner.RunDirectAsync("mountvol", new[] { $"{letter}:", "/D" }, Path.GetTempPath(), redirect: true, timeoutMs: 15000).GetAwaiter().GetResult(); }
                 catch (Exception ex) { _log.Warn($"mountvol {letter}: /D cleanup failed: {ex.Message}"); }
             }
             _assignedLetters.Clear();
@@ -193,12 +193,12 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(bootDir);
             var fw = isMbr ? "BIOS" : "UEFI";
             _log.Info($"installing bootloader: bcdboot {windowsDir} /s {bootDir} /f {fw}");
-            var r = ProcessRunner.RunAsync($"bcdboot \"{windowsDir}\" /s {bootDir} /f {fw}", Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
+            var r = ProcessRunner.RunDirectAsync("bcdboot", new[] { windowsDir, "/s", bootDir, "/f", fw }, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
             if (r.TimedOut || r.ExitCode != 0)
                 throw new InvalidDataException($"bcdboot failed (exit {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}): {Tail(r.Stderr + r.Stdout)}");
             if (isMbr)
             {
-                var bs = ProcessRunner.RunAsync($"bootsect /nt60 {bootDir} /mbr", Path.GetTempPath(), redirect: true, timeoutMs: 60000).GetAwaiter().GetResult();
+                var bs = ProcessRunner.RunDirectAsync("bootsect", new[] { "/nt60", bootDir, "/mbr" }, Path.GetTempPath(), redirect: true, timeoutMs: 60000).GetAwaiter().GetResult();
                 if (bs.TimedOut || bs.ExitCode != 0)
                     throw new InvalidDataException($"bootsect /nt60 {bootDir} /mbr failed (exit {bs.ExitCode}): {Tail(bs.Stderr + bs.Stdout)}");
             }

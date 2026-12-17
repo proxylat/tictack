@@ -12,6 +12,8 @@ namespace TicTack
     public sealed class ReadyDrain
     {
         private readonly PriorityQueue<string, DateTime> _readyQueue = new PriorityQueue<string, DateTime>();
+        private readonly Dictionary<string, DateTime> _latest = new Dictionary<string, DateTime>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         private readonly object _readyLock = new object();
         private readonly bool _enabled;
 
@@ -20,11 +22,26 @@ namespace TicTack
             _enabled = enabled;
         }
 
+        internal int QueuedCount
+        {
+            get { lock (_readyLock) return _readyQueue.Count; }
+        }
+
         public void Signal(string path, DateTime until)
         {
             if (!_enabled) return;
             lock (_readyLock)
+            {
+                _latest[path] = until;
                 _readyQueue.Enqueue(path, until);
+                int cap = Math.Max(1024, _latest.Count * 2);
+                if (_readyQueue.Count > cap)
+                {
+                    _readyQueue.Clear();
+                    foreach (var kv in _latest)
+                        _readyQueue.Enqueue(kv.Key, kv.Value);
+                }
+            }
         }
 
         public bool TryTake(
@@ -78,6 +95,7 @@ namespace TicTack
             while (true)
             {
                 string key = string.Empty;
+                bool superseded = false;
                 lock (_readyLock)
                 {
                     if (_readyQueue.Count == 0)
@@ -89,7 +107,16 @@ namespace TicTack
                         return false;
                     }
                     _readyQueue.Dequeue();
+                    if (_latest.TryGetValue(key, out var latestUntil))
+                    {
+                        if (latestUntil > until)
+                            superseded = true;
+                        else
+                            _latest.Remove(key);
+                    }
                 }
+                if (superseded)
+                    continue;
                 if (!pendingEvents.TryRemove(key, out var candidate))
                     continue;
                 if (debounce.TryGetValue(key, out var current) && current > now)

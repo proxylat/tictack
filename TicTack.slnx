@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/TicTack.csproj" />
+  <Project Path="corpus/Corpus.csproj" />
+  <Project Path="tests/TicTack.Tests.csproj" />
+  <Project Path="tests/CrashWorker/CrashWorker.csproj" />
+  <Project Path="corpus/tests/Corpus.Tests.csproj" />
+  <Project Path="fuzz/TicTack.Fuzz.csproj" />
+  <Project Path="perf/benchmarks/TicTack.Benchmarks.csproj" />
+</Solution>

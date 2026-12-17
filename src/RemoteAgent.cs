@@ -77,7 +77,17 @@ namespace TicTack
             if (_cts != null) return;
             var (ip, port) = ParseEndpoint(_listen);
             if (_useTls)
+            {
                 _cert = RemoteProto.CreateEphemeralCert();
+            }
+            else if (!IPAddress.IsLoopback(ip))
+            {
+                throw new InvalidOperationException("remote_sync.tls=false is only permitted on loopback listen addresses (127.0.0.1 / ::1).");
+            }
+            else
+            {
+                _log.Warn("Remote agent running in plaintext mode (tls=false) on loopback only.");
+            }
 
             _listener = new TcpListener(ip, port);
             _listener.Server.ExclusiveAddressUse = true;
@@ -170,11 +180,22 @@ namespace TicTack
         {
             if (addr == null) return;
             var now = DateTime.UtcNow;
+            if (_authFailures.Count >= 1024)
+            {
+                foreach (var kv in _authFailures)
+                {
+                    if (kv.Value.BannedUntilUtc != DateTime.MinValue && kv.Value.BannedUntilUtc <= now)
+                        _authFailures.TryRemove(kv.Key, out _);
+                }
+                if (_authFailures.Count >= 1024)
+                    _authFailures.Clear();
+            }
             _authFailures.AddOrUpdate(addr,
                 _ => (1, DateTime.MinValue),
                 (_, prev) =>
                 {
-                    int next = prev.Count + 1;
+                    int baseCount = (prev.BannedUntilUtc != DateTime.MinValue && prev.BannedUntilUtc <= now) ? 0 : prev.Count;
+                    int next = baseCount + 1;
                     var until = next >= AuthMaxFailures ? now.Add(AuthBanDuration) : DateTime.MinValue;
                     if (next == AuthMaxFailures)
                         _log.Warn($"Remote agent banning peer {addr} for {(int)AuthBanDuration.TotalSeconds}s after {AuthMaxFailures} auth failures.");
@@ -202,9 +223,11 @@ namespace TicTack
                 ConfigureClientSocket(sock);
 
                 var net = new NetworkStream(sock, ownsSocket: true);
+                byte[]? channelBinding = null;
                 if (_useTls && _cert != null)
                 {
                     stream = RemoteProto.WrapServerTls(net, _cert);
+                    channelBinding = RemoteProto.GetCertSpkiHash(_cert);
                 }
                 else
                 {
@@ -214,7 +237,7 @@ namespace TicTack
 
                 try
                 {
-                    RemoteProto.AuthServer(stream, rawSock, _psk);
+                    RemoteProto.AuthServer(stream, rawSock, _psk, channelBinding);
                 }
                 catch (AuthenticationException)
                 {
@@ -306,7 +329,8 @@ namespace TicTack
             uint count = 0;
             Span<byte> entry = stackalloc byte[20];
 
-            foreach (var full in Directory.EnumerateFiles(_rootFull, "*", SearchOption.AllDirectories))
+            var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var full in Directory.EnumerateFiles(_rootFull, "*", enumOpts))
             {
                 if (IsReparseEscape(full)) continue;
                 FileInfo fi;
@@ -452,7 +476,7 @@ namespace TicTack
             var rel = Encoding.UTF8.GetString(payload);
             var full = ResolveJailedPath(rel);
             string hex;
-            using (var fs = _accessor.OpenRead(full))
+            using (var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull))
             {
                 hex = Convert.ToHexStringLower(SHA256.HashData(fs));
             }

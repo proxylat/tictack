@@ -58,4 +58,15 @@ public class ReadyDrainTests
         drain.Signal("gone", DateTime.UtcNow.AddSeconds(-1));
         Assert.False(drain.TryTake(DateTime.UtcNow, pending, debounce, out _, out _));
     }
+
+    [Fact]
+    public void Enabled_RepeatedSignals_BoundedHeap()
+    {
+        var drain = new ReadyDrain(true);
+        var now = DateTime.UtcNow;
+        for (int i = 0; i < 5000; i++)
+            drain.Signal("hot-file.txt", now.AddMilliseconds(i));
+
+        Assert.True(drain.QueuedCount <= 1024, $"Expected QueuedCount <= 1024, got {drain.QueuedCount}");
+    }
 }

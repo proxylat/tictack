@@ -65,8 +65,8 @@ namespace Corpus
             if (!File.Exists(_binaryPath))
                 throw new WimSplitRefusedException(_binaryPath, $"wimlib-imagex not found at {_binaryPath} — install wimlib; refusing rather than running nothing");
             // Unbounded wait: splits run for minutes on multi-GB WIMs.
-            var (code, stdout, stderr, _) = ProcessRunner.RunAsync(
-                _binaryPath + " " + arguments, Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
+            var (code, stdout, stderr, _) = ProcessRunner.RunDirectAsync(
+                _binaryPath, ProcessRunner.SplitArgs(arguments), Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }

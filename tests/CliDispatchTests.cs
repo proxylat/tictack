@@ -25,8 +25,11 @@ public sealed class CliDispatchTests
         Assert.Equal(0, await RunMain("--version"));
 
     [Fact]
-    public async Task UnknownArgIgnored_HelpStillReturnsZero() =>
-        Assert.Equal(0, await RunMain("--bogus-xyz", "--help"));
+    public async Task UnknownArg_ReturnsOne()
+    {
+        Assert.Equal(1, await RunMain("--bogus-xyz", "--help"));
+        Assert.Equal(1, await RunMain("--list-deferred"));
+    }
 
     [Fact]
     public async Task CheckConfigMissing_ReturnsOne()

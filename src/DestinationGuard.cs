@@ -22,10 +22,16 @@ namespace TicTack
             {
                 if (!Directory.Exists(destination))
                     Directory.CreateDirectory(destination);
+                var attrs = File.GetAttributes(destination);
+                if ((attrs & FileAttributes.ReparsePoint) != FileAttributes.None || new DirectoryInfo(destination).LinkTarget != null)
+                {
+                    log.Warn("Destination protection skipped: target is a symlink or junction: " + destination);
+                    return;
+                }
                 if (OperatingSystem.IsWindows())
                     EnforceWindows(destination, log);
                 else if (OperatingSystem.IsLinux())
-#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): analyzer cannot narrow Linux guard
+#pragma warning disable CA1416 // Single-platform TFM (net11.0-windows): analyzer cannot narrow Linux guard
                     EnforceLinux(destination, log);
 #pragma warning restore CA1416
             }

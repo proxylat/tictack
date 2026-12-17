@@ -248,41 +248,48 @@ namespace TicTack
             finally { CloseServiceHandle(scm); }
         }
 
+        internal static ProcessStartInfo CreateToastStartInfo(string title, string message, int timeoutSeconds)
+        {
+            var safeTitle = EscapeXml(title);
+            var safeMsg = EscapeXml(message);
+            var xml = $"<toast><visual><binding template='ToastText02'><text id='1'>{safeTitle}</text><text id='2'>{safeMsg}</text></binding></visual></toast>";
+            var exp = timeoutSeconds > 0
+                ? $"$t.ExpirationTime = [DateTimeOffset]::Now.AddSeconds({timeoutSeconds});"
+                : string.Empty;
+            var script =
+                "$reg = 'HKCU:\\Software\\Classes\\AppUserModelId\\TicTack';" +
+                "if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null; Set-ItemProperty -Path $reg -Name DisplayName -Value 'TicTack' };" +
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;" +
+                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;" +
+                "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;" +
+                "$x.LoadXml($env:TICTACK_TOAST_XML);" +
+                "$t = New-Object Windows.UI.Notifications.ToastNotification $x;" +
+                exp +
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('TicTack').Show($t);";
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            psi.Environment["TICTACK_TOAST_XML"] = xml;
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-WindowStyle");
+            psi.ArgumentList.Add("Hidden");
+            psi.ArgumentList.Add("-Command");
+            psi.ArgumentList.Add(script);
+            return psi;
+        }
+
         private static bool TrySendWindowsToast(string title, string message, int timeoutSeconds)
         {
             if (!IsWpnServiceRunning()) return false;
             try
             {
-                var safeTitle = EscapeXml(title);
-                var safeMsg = EscapeXml(message);
-                var xml = $"<toast><visual><binding template='ToastText02'><text id='1'>{safeTitle}</text><text id='2'>{safeMsg}</text></binding></visual></toast>";
-                var exp = timeoutSeconds > 0
-                    ? $"$t.ExpirationTime = [DateTimeOffset]::Now.AddSeconds({timeoutSeconds});"
-                    : string.Empty;
-                var script =
-                    "$reg = 'HKCU:\\Software\\Classes\\AppUserModelId\\TicTack';" +
-                    "if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null; Set-ItemProperty -Path $reg -Name DisplayName -Value 'TicTack' };" +
-                    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;" +
-                    "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;" +
-                    "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;" +
-                    $"$x.LoadXml(\"{xml.Replace("\"", "`\"", StringComparison.Ordinal)}\");" +
-                    "$t = New-Object Windows.UI.Notifications.ToastNotification $x;" +
-                    exp +
-                    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('TicTack').Show($t);";
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardError = true,
-                    RedirectStandardOutput = true
-                };
-                psi.ArgumentList.Add("-NoProfile");
-                psi.ArgumentList.Add("-NonInteractive");
-                psi.ArgumentList.Add("-WindowStyle");
-                psi.ArgumentList.Add("Hidden");
-                psi.ArgumentList.Add("-Command");
-                psi.ArgumentList.Add(script);
+                var psi = CreateToastStartInfo(title, message, timeoutSeconds);
                 using var proc = Process.Start(psi);
                 if (proc == null) return false;
                 return proc.WaitForExit(5000) && proc.ExitCode == 0;

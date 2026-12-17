@@ -8,7 +8,7 @@ namespace TicTack.Benchmarks;
 
 [MemoryDiagnoser]
 [ShortRunJob]
-public class CorpusBenchmarks
+public sealed class CorpusBenchmarks : IDisposable
 {
     private byte[] _textChunk = null!;
     private byte[] _baseChunk = null!;
@@ -35,7 +35,7 @@ public class CorpusBenchmarks
     }
 
     [Benchmark]
-    public (byte[] Payload, byte Codec) ZstdEncode1M_L3() => Compression.Encode(_textChunk, 3);
+    public (byte[] Payload, byte Codec) ZstdEncode1ML3() => Compression.Encode(_textChunk, 3);
 
     [Benchmark]
     public byte[] ZstdDecode1M() => Compression.Decode(_zstdPayload, Compression.CodecZstd);
@@ -53,4 +53,6 @@ public class CorpusBenchmarks
             count++;
         return count;
     }
+
+    public void Dispose() => _delta?.Dispose();
 }

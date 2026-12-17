@@ -13,7 +13,7 @@ namespace TicTack
         private readonly string _configPath;
         private ILogger? _log;
         private List<SyncPipeline>? _pipelines;
-        private RemoteAgentServer? _remoteAgent;
+        private IDisposable? _remoteAgent;
         private TimerScheduler? _scheduler;
         private Timer? _heartbeat;
 
@@ -45,22 +45,25 @@ namespace TicTack
                 if (cfg == null)
                     throw new InvalidOperationException("Config not found: " + _configPath);
 
-                // Pre-logger pass so the log/alert files themselves land on
-                // resolved volumes; the post-logger EnsureResolved below
-                // adds the wait-for-volume gate once logging exists.
-                VolumeResolver.ResolveConfig(cfg);
+                // Buffer pre-mount startup/wait logs in RAM + EventLog so unresolved [Volume] paths
+                // never write into System32 while waiting for external/backup drives to mount.
+                var bootLog = new BootstrapLogger(console: cfg.Logging.Console, eventLog: true, eventLogSource: ServiceName);
+                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, bootLog))
+                    throw new InvalidOperationException("Volume(s) not available; see EventLog for labels.");
 
-                var logDir = Path.GetDirectoryName(_configPath) ?? AppDomain.CurrentDomain.BaseDirectory;
-                var logPath = string.IsNullOrEmpty(cfg.Logging.Path)
-                    ? Path.Combine(logDir, "tictack.log")
-                    : cfg.Logging.Path;
+                var logDir = Path.GetDirectoryName(Path.GetFullPath(_configPath)) ?? AppDomain.CurrentDomain.BaseDirectory;
+                var logPath = LoggingPaths.AnchorPath(
+                    string.IsNullOrEmpty(cfg.Logging.Path) ? "tictack.log" : cfg.Logging.Path, logDir);
+                var alertPath = string.IsNullOrEmpty(cfg.Logging.AlertPath)
+                    ? null
+                    : LoggingPaths.AnchorPath(cfg.Logging.AlertPath, logDir);
+                var backupPath = Path.Combine(LoggingPaths.AnchorPath(Program.StateDbRoot(cfg), logDir), "tictack.log.bak");
                 _log = LoggerFactory.Create(cfg.Logging.Level, logPath, cfg.Logging.MaxSizeMb,
-                    cfg.Logging.MaxFiles, cfg.Logging.AlertPath, console: cfg.Logging.Console, eventLog: true,
-                    backupPath: Path.Combine(Program.StateDbRoot(cfg), "tictack.log.bak"),
-                    alertEnabled: cfg.Logging.AlertEnabled);
-
-                if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, _log))
-                    throw new InvalidOperationException("Volume(s) not available; see log for labels.");
+                    cfg.Logging.MaxFiles, alertPath, console: cfg.Logging.Console, eventLog: true,
+                    backupPath: backupPath, alertEnabled: cfg.Logging.AlertEnabled, eventLogSource: ServiceName,
+                    osNotifications: cfg.Logging.OsNotifications, cmdPrompts: cfg.Logging.CmdPrompts ?? false,
+                    osPrompts: cfg.Logging.OsPrompts, alertTimeoutSeconds: cfg.Logging.AlertTimeoutSeconds ?? 15,
+                    bootstrap: bootLog);
 
                 PowerGuard.Cleanup(cfg, _log);
                 DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, _log);
@@ -93,7 +96,7 @@ namespace TicTack
         // TimerScheduler owns job timing; pipelines own their own deferreds.
         private void StartSyncEngine(TicTackConfig cfg, ILogger log)
         {
-            _remoteAgent = Program.StartRemoteAgentIfConfigured(cfg, log);
+            _remoteAgent = Program.StartRemoteAgentHostIfConfigured(cfg, _configPath, log);
             _pipelines = new List<SyncPipeline>();
             var allSources = new List<SourceConfig>(cfg.Sources ?? new List<SourceConfig>());
             allSources.AddRange(Config.ResolveRemoteSources(cfg));
@@ -179,8 +182,8 @@ namespace TicTack
             internal static extern bool CloseServiceHandle(IntPtr handle);
         }
 
-        // Best-effort crash trail: EventLog + temp crash log, then release
-        // anything OnStart opened before the throw propagates.
+        // Best-effort crash trail: EventLog + ACL-restricted service directory,
+        // never a world-writable temp path.
         private void FailStart(Exception ex)
         {
             try
@@ -191,7 +194,11 @@ namespace TicTack
             catch { }
             try
             {
-                var crashLog = Path.Combine(Path.GetTempPath(), "TicTackSv-crash.log");
+                var logDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "TicTack", "logs");
+                Directory.CreateDirectory(logDir);
+                var crashLog = Path.Combine(logDir, "TicTackSv-crash.log");
                 File.WriteAllText(crashLog, DateTime.Now + " OnStart failed:\r\n" + ex);
             }
             catch { }

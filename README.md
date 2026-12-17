@@ -13,7 +13,7 @@
 Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Performance Toolkit (WPT), `perf`, `valgrind`, eBPF (`bpftrace`), and `.NET` diagnostics.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512bd4.svg)](https://dotnet.microsoft.com)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512bd4.svg)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Windows%20%7C%20Linux-5c2d91.svg)](https://github.com/proxylat/tictack/releases)
 [![TicTack Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=v*&label=TicTack&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Corpus Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=corpus-v*&label=Corpus&color=brightgreen)](https://github.com/proxylat/tictack/releases)
@@ -37,16 +37,17 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 ## Design goals
 
 - **Zero-CPU idle, flexible sync timing, and EcoQoS scheduling:** You can mirror changes in real time, after a configurable debounce delay, on a periodic polling interval, or as a one-shot CLI pass. Between file events, the service sleeps on OS kernel notifications at 0% CPU. When a sync or backup runs, optional EcoQoS efficiency mode and low I/O priority keep background transfers off foreground CPU cores so active work or games do not stutter.
-- **Continuous Data Protection (near-zero RPO) and GFS retention:** Live file changes mirror after your configured delay, keeping your Recovery Point Objective (RPO, the amount of recent work you could lose if a drive fails) near zero. Overwritten and deleted files rotate into separate history (`.versions`) and deleted-items (`.archive`) folders with independent Grandfather-Father-Son (GFS) retention (`keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep_within`, `--clean-all`) and `.pin` locks.
+- **Continuous Data Protection:** Live file changes mirror after your configured delay, keeping your Recovery Point Objective (RPO, the amount of recent work you could lose if a drive fails) near zero. Overwritten and deleted files rotate into separate history (`.versions`) and deleted-items (`.archive`) folders with independent Grandfather-Father-Son (GFS) retention (`keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep_within`, `--clean-all`) and `.pin` locks.
 - **Crash consistency, sparse preservation, and power-loss recovery:** Existing backup files are never overwritten in place. New data streams to a temporary file beside the target, flushes to physical disk along with the parent directory entry, and swaps in atomically. Thin-provisioned virtual machine disks (sparse files) copy only their allocated data blocks without inflating to their full virtual size, and interrupted large transfers resume from where they stopped.
 - **Fail fast, fail loud, and circuit-break anomalies:** A pre-read check catches file lock and permission failures before copying begins. Pre-flight disk fit checks verify the entire backup fits on the destination drive, and passive local network checks verify routing, link health, packet error deltas, and local gateway latency before cloud jobs start. Mass-deletion holds and sliding-window churn circuit-breakers pause ransomware-like spikes during a cooling-off period and write warning files to your Desktop.
 - **Sandboxed third-party automations and low-latency remote sync:** Your automations (`restic`, `rclone`, `Corpus`) run inside OS process sandboxes (Windows JobObjects that block UI popups and terminate orphan child processes on timeout, or profileless Windows AppContainer via `sandbox_level: appcontainer`). On Windows, `service\win\build-service.bat --program-files` optionally deploys the service to `%ProgramFiles%\TicTack` with `SYSTEM`/`Administrators`-only NTFS ACLs (`icacls`) and stripped first-boot privileges (`sc privs`). Built-in remote LAN and VM transfers run over authenticated TCP inside a Low-Integrity, restricted, or Windows AppContainer token locked to the destination folder.
+- **Built to protect SSD lifespan without sacrificing safety:** When nothing changes, TicTack writes zero bytes to disk—there are no background heartbeat timers or constant state flushes. During bursts of edits, tracking updates are grouped into single crash-safe writes, the local state journal stays bounded and shrinks automatically when idle, and a small on-demand memory cache keeps large libraries fast without thrashing your drive.
 
 ## Requirements and feature-specific dependencies
 
 ### Core requirements (always required)
 - **Operating system:** **Windows 10/11** (`TicTackSv` service or CLI) or **Linux** (`systemd` for service mode, `inotify` for default folder watching, or CLI).
-- **Build and runtime:** .NET 10 SDK (or published self-contained / NativeAOT binary). Four bundled NuGet packages: `YamlDotNet 16.3.0`, `Microsoft.Data.Sqlite 10.0.12`, `System.ServiceProcess.ServiceController`, and `System.Diagnostics.EventLog`.
+- **Build and runtime:** .NET 11 SDK (or published self-contained / NativeAOT binary). Four bundled NuGet packages: `YamlDotNet 16.3.0`, `Microsoft.Data.Sqlite 11.0.1`, `System.ServiceProcess.ServiceController`, and `System.Diagnostics.EventLog`.
 
 ### Feature-specific OS services, drivers, and tools (only required when using the feature)
 

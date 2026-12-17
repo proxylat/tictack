@@ -141,6 +141,20 @@ namespace TicTack.Tests
             Assert.Equal(bin, File.ReadAllBytes(Path.Combine(_destDir, "docs", "nested.bin")));
         }
 
+        [Fact]
+        public void RemoteAgentServer_RejectsPlaintextOnNonLoopback_AllowsLoopback()
+        {
+            var psk = RemoteProto.ResolvePsk("loopback-guard-psk", null, null);
+            var log = new NullLogger();
+
+            using var nonLoopback = new RemoteAgentServer(_remoteRoot, "0.0.0.0:0", null, 2, useTls: false, psk: psk, log: log);
+            Assert.Throws<InvalidOperationException>(() => nonLoopback.Start());
+
+            using var loopback = new RemoteAgentServer(_remoteRoot, "127.0.0.1:0", "127.0.0.1", 2, useTls: false, psk: psk, log: log);
+            loopback.Start();
+            Assert.True(loopback.LocalPort > 0);
+        }
+
         private sealed class NullLogger : ILogger
         {
             public void Debug(string msg) { }

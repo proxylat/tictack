@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <AssemblyName>TicTackSv</AssemblyName>
@@ -24,6 +22,7 @@
          source generator emits unsafe code. No unsafe code is handwritten. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
     <!-- AOT/trim analyzers as a permanent guardrail: every build proves new
          code stays publish-ready. Known single IL3050 at Config.Load is
          suppressed with justification (trim-rooted in Aot.pubxml). Full
@@ -35,24 +34,24 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.9" />
-    <PackageReference Include="System.Diagnostics.EventLog" Version="10.0.9" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" />
+    <PackageReference Include="System.Diagnostics.EventLog" />
     <!-- Compile-time only: Roslyn perf/correctness rules. PrivateAssets=all
          keeps it out of the published output — the 4-package runtime diet
          is unchanged. -->
-    <PackageReference Include="Meziantou.Analyzer" Version="3.0.259" PrivateAssets="all" />
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" />
   </ItemGroup>
-  <!-- .NET 10 SDK treats these as "type: platform" in deps.json but
+  <!-- .NET 11 SDK treats these as "type: platform" in deps.json but
        doesn't ship them in the shared framework. Force copy from NuGet cache. -->
   <Target Name="CopyWindowsRuntimePackages" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('Windows'))">
-    <Copy SourceFiles="$(NuGetPackageRoot)system.serviceprocess.servicecontroller\10.0.9\runtimes\win\lib\net10.0\System.ServiceProcess.ServiceController.dll"
+    <Copy SourceFiles="$(NuGetPackageRoot)system.serviceprocess.servicecontroller\11.0.1\runtimes\win\lib\net11.0\System.ServiceProcess.ServiceController.dll"
           DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
-          Condition="Exists('$(NuGetPackageRoot)system.serviceprocess.servicecontroller\10.0.9\runtimes\win\lib\net10.0\System.ServiceProcess.ServiceController.dll')" />
-    <Copy SourceFiles="$(NuGetPackageRoot)system.diagnostics.eventlog\10.0.9\runtimes\win\lib\net10.0\System.Diagnostics.EventLog.dll"
+          Condition="Exists('$(NuGetPackageRoot)system.serviceprocess.servicecontroller\11.0.1\runtimes\win\lib\net11.0\System.ServiceProcess.ServiceController.dll')" />
+    <Copy SourceFiles="$(NuGetPackageRoot)system.diagnostics.eventlog\11.0.1\runtimes\win\lib\net11.0\System.Diagnostics.EventLog.dll"
           DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
-          Condition="Exists('$(NuGetPackageRoot)system.diagnostics.eventlog\10.0.9\runtimes\win\lib\net10.0\System.Diagnostics.EventLog.dll')" />
+          Condition="Exists('$(NuGetPackageRoot)system.diagnostics.eventlog\11.0.1\runtimes\win\lib\net11.0\System.Diagnostics.EventLog.dll')" />
     <!-- native e_sqlite3.dll: CopyLocalLocksFileAssemblies only handles managed DLLs -->
     <Copy SourceFiles="$(NuGetPackageRoot)sqlitepclraw.lib.e_sqlite3\2.1.12\runtimes\win-x64\native\e_sqlite3.dll"
           DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"

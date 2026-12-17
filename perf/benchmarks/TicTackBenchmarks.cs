@@ -35,7 +35,7 @@ public class FilterBenchmarks
             paths.Add($"{root}/docs/note{i:D4}.md");
             paths.Add($"{root}/bin/out{i:D4}.dll");
             paths.Add($"{root}/.git/objects/ab/cdef{i:D4}");
-            paths.Add($"{root}/obj/Debug/net10.0/file{i:D4}.cs");
+            paths.Add($"{root}/obj/Debug/net11.0/file{i:D4}.cs");
             paths.Add($"{root}/Pictures/photo{i:D4}.jpg");
             paths.Add($"{root}/cache/temp{i:D4}.tmp");
         }
@@ -90,7 +90,7 @@ public class FileActionArgsBenchmarks
 
 [MemoryDiagnoser]
 [MediumRunJob]
-public class StateDbBenchmarks
+public sealed class StateDbBenchmarks : IDisposable
 {
     private const int Rows = 151_000;
     private string _dir = null!;
@@ -124,6 +124,8 @@ public class StateDbBenchmarks
         try { Directory.Delete(_dir, true); } catch { }
     }
 
+    public void Dispose() => _db?.Dispose();
+
     [Benchmark]
     public async Task UpsertBatch1000() => await _db.UpsertBatchAsync(_batch);
 
@@ -142,7 +144,7 @@ public class StateDbBenchmarks
 
 [MemoryDiagnoser]
 [MediumRunJob]
-public class WarmPathBenchmarks
+public sealed class WarmPathBenchmarks : IDisposable
 {
     private const int N = 1000;
     private string _dir = null!;
@@ -180,6 +182,8 @@ public class WarmPathBenchmarks
         _db?.Dispose();
         try { Directory.Delete(_dir, true); } catch { }
     }
+
+    public void Dispose() => _db?.Dispose();
 
     [Benchmark(OperationsPerInvoke = N)]
     public int TryReadLoop()
@@ -260,7 +264,7 @@ public class ReadyQueueBenchmarks
     private ConcurrentDictionary<string, DateTime> _debounce = null!;
 
     [Params(1_000, 100_000)]
-    public int Count;
+    public int Count { get; set; }
 
     [IterationSetup]
     public void Setup()

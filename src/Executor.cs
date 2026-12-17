@@ -263,6 +263,15 @@ namespace TicTack
                 && (live.Attributes & FileAttributes.ReparsePoint) != FileAttributes.None;
         }
 
+        private static void EnsureSafeTempTarget(string tmp, bool resumed)
+        {
+            if (!File.Exists(tmp)) return;
+            if ((File.GetAttributes(tmp) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                throw new UnauthorizedAccessException("Refusing to write through reparse point temp file: " + tmp);
+            if (!resumed)
+                File.Delete(tmp);
+        }
+
         // Byte pump: sparse flag or preallocate, then hashed or plain copy.
         private async Task<(long BytesCopied, double CopyMs, string? SourceHash)> StreamToTempAsync(string src, string tmp, bool isSparse, FileSnapshot? snap, CancellationToken ct)
         {
@@ -272,10 +281,11 @@ namespace TicTack
             bool resumed = TryPrepareResume(src, tmp, snap, out long resumeOffset);
 
             var dstOpts = _durability == FileDurability.WriteThrough ? FileOptions.WriteThrough : FileOptions.None;
+            EnsureSafeTempTarget(tmp, resumed);
             using (var srcStream = _accessor.OpenRead(src))
             using (var dstStream = new FileStream(
                 tmp,
-                resumed ? FileMode.Open : FileMode.Create,
+                resumed ? FileMode.Open : FileMode.CreateNew,
                 resumed ? FileAccess.ReadWrite : FileAccess.Write,
                 FileShare.None,
                 4096,
@@ -533,6 +543,8 @@ namespace TicTack
                 _checkpoint?.Invoke(CopyCheckpoint.BeforeCommit);
                 if (File.Exists(dst))
                 {
+                    if ((File.GetAttributes(dst) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        return ActionResult.Fail("Refusing to overwrite reparse point destination: " + dst);
                     File.SetAttributes(dst, FileAttributes.Normal);
                     File.Replace(tmp.Tmp, dst, null);
                 }

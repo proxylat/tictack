@@ -27,7 +27,7 @@ namespace TicTack
                 string? issue = OperatingSystem.IsWindows()
                     ? CheckWindows(path, checkRead)
                     : OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-#pragma warning disable CA1416 // Single-platform TFM (net10.0-windows): analyzer cannot narrow Unix guard
+#pragma warning disable CA1416 // Single-platform TFM (net11.0-windows): analyzer cannot narrow Unix guard
                         ? CheckUnix(path, checkRead)
 #pragma warning restore CA1416
                         : null;
@@ -44,6 +44,11 @@ namespace TicTack
             }
             catch (Exception ex)
             {
+                if (strict)
+                {
+                    log.Error($"{label} permission check failed for '{path}': {ex.Message}. Refusing to start under strict_config_perms.");
+                    return false;
+                }
                 log.Debug($"{label} permission check skipped for '{path}': {ex.Message}");
                 return true;
             }
@@ -54,6 +59,7 @@ namespace TicTack
         {
             var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
             var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+            var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
             var acl = new FileInfo(path).GetAccessControl();
             var rules = acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
 
@@ -66,7 +72,9 @@ namespace TicTack
             foreach (FileSystemAccessRule rule in rules)
             {
                 if (rule.AccessControlType != AccessControlType.Allow) continue;
-                if (!rule.IdentityReference.Equals(users) && !rule.IdentityReference.Equals(everyone)) continue;
+                if (!rule.IdentityReference.Equals(users)
+                    && !rule.IdentityReference.Equals(everyone)
+                    && !rule.IdentityReference.Equals(authUsers)) continue;
                 if ((rule.FileSystemRights & badRights) != default)
                     return checkRead ? "Users/Everyone have read or write access" : "Users/Everyone have write access";
             }

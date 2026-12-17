@@ -103,8 +103,8 @@ $b2 = & dotnet build (Join-Path $repoRoot 'corpus\Corpus.csproj') -c Release -v 
 $b2 | Out-File -LiteralPath (Join-Path $bareDir 'build-corpus.log')
 $warnCount = @($b1 + $b2 | Where-Object { $_ -match ': warning [A-Z]{2,}\d+' }).Count
 
-$ttExe = if ($AotExe -and (Test-Path $AotExe)) { $AotExe } else { Join-Path $repoRoot 'src\bin\Release\net10.0-windows\TicTackSv.exe' }
-$cpExe = Join-Path $repoRoot 'corpus\bin\Release\net10.0-windows\Corpus.exe'
+$ttExe = if ($AotExe -and (Test-Path $AotExe)) { $AotExe } else { Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe' }
+$cpExe = Join-Path $repoRoot 'corpus\bin\Release\net11.0-windows\Corpus.exe'
 
 $testsFailed = 0
 if (-not $SkipTests) {
