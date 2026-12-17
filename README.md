@@ -15,7 +15,7 @@ Written in C#/.NET (NativeAOT-compiled), profiled and verified with Windows Perf
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 11](https://img.shields.io/badge/.NET-11.0-512bd4.svg)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Windows%20%7C%20Linux-5c2d91.svg)](https://github.com/proxylat/tictack/releases)
-[![TicTack Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=v*&label=TicTack&color=brightgreen)](https://github.com/proxylat/tictack/releases)
+[![TicTack Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=tictack-v*&label=TicTack&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Corpus Release](https://img.shields.io/github/v/release/proxylat/tictack?filter=corpus-v*&label=Corpus&color=brightgreen)](https://github.com/proxylat/tictack/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-informational.svg)](https://proxylat.github.io/tictack/)
 [![Docs](https://img.shields.io/badge/docs-proxylat.github.io%2Ftictack-blue.svg)](https://proxylat.github.io/tictack/)
@@ -75,7 +75,7 @@ I built it because I could not find a tool that stayed idle when it had nothing 
 
 ## Pre-built Releases & Package Managers
 
-Pre-built NativeAOT packages are published independently on [GitHub Releases](https://github.com/proxylat/tictack/releases) with `SHA256SUMS.txt` and GitHub build provenance attestations: **TicTack** (`v*` tags: Windows installer + portable `.zip`, Linux portable `.tar.gz` / `.deb` / `.rpm` / Arch `.pkg.tar.zst` / detached `.dbg`) and **Corpus** (`corpus-v*` tags: Windows portable `.zip`).
+Pre-built NativeAOT packages are published independently on [GitHub Releases](https://github.com/proxylat/tictack/releases) with `SHA256SUMS.txt` and GitHub build provenance attestations: **TicTack** (`tictack-v*` tags: Windows installer + portable `.zip`, Linux portable `.tar.gz` / `.deb` / `.rpm` / Arch `.pkg.tar.zst` / detached `.dbg`) and **Corpus** (`corpus-v*` tags: Windows portable `.zip`).
 
 - **Scoop (Windows):** `scoop bucket add tictack https://github.com/proxylat/tictack && scoop install tictack`
 - **WinGet (Windows):** manifests live in `packaging/winget/` (`Proxylat.TicTack`).
