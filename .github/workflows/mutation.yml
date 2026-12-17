@@ -36,6 +36,7 @@ jobs:
       - name: Run targeted mutation tests
         env:
           EVENT_NAME: ${{ github.event_name }}
+        working-directory: src
         run: |
           export PATH="$HOME/.dotnet/tools:$PATH"
           SINCE_ARG=""
@@ -45,10 +46,11 @@ jobs:
           # shellcheck disable=SC2086
           dotnet stryker \
             --project TicTack.csproj \
-            --test-project tests/TicTack.Tests.csproj \
+            --test-project ../tests/TicTack.Tests.csproj \
             --mutate "['Filter.cs','PathUtil.cs','ConfigGuard.cs','DestinationGuard.cs','DeletionGuard.cs','ProcessHardening.cs','RemoteSandbox.cs','RemoteProto.cs','Validator.cs']" \
             --test-case-filter "Category!=Windows&Category!=Perf" \
             --break-at 80 \
+            -O "$GITHUB_WORKSPACE/StrykerOutput" \
             $SINCE_ARG \
             --reporter markdown --reporter html
       - name: Upload Stryker report
