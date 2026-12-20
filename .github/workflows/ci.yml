@@ -2,7 +2,20 @@ name: TicTack CI
 
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,6 +28,7 @@ env:
 
 jobs:
   test:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +95,7 @@ jobs:
           if-no-files-found: ignore
 
   corpus:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +141,7 @@ jobs:
           if-no-files-found: ignore
 
   static-dotnet:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -154,6 +170,7 @@ jobs:
         run: python3 -m unittest discover -s perf/tests -v
 
   static-semgrep:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -190,6 +207,7 @@ jobs:
           if-no-files-found: ignore
 
   static-astgrep:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -205,19 +223,31 @@ jobs:
           ast-grep scan
 
   static-workflows:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache zizmor and pinact
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+            ~/go/bin
+          key: ${{ runner.os }}-zizmor-1.33.1-pinact-5.0.2
       - name: Workflow lint (zizmor + pinact)
         run: |
-          pipx install 'zizmor==1.33.1'
-          go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
-          export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          export PATH="$PIPX_BIN_DIR:$HOME/go/bin:$PATH"
+          command -v zizmor >/dev/null 2>&1 || pipx install 'zizmor==1.33.1'
+          command -v pinact >/dev/null 2>&1 || go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
           zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
           pinact run --fix=false --no-api
 
   perf-gate:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     strategy:
       fail-fast: false
       matrix:
