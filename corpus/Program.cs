@@ -368,6 +368,7 @@ namespace Corpus
                 cfg.StorePath = cli.StoreFlag;
             if (!CorpusConfig.Validate(cfg, log))
                 return false;
+            CorpusConfig.ApplyCompression(cfg);
             if (cli.Confirm && cli.Verb != "gc")
             {
                 log.Error("--confirm is only valid with --gc");

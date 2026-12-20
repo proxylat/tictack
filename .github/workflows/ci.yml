@@ -37,10 +37,16 @@ jobs:
         run: New-EventLog -LogName Application -Source TicTackSv -ErrorAction SilentlyContinue
       - name: Run tests
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ matrix.os }}
         run: |
-          # Windows-gated tests run in the dedicated native-windows job;
-          # Perf tests run in the dedicated perf-gate job.
-          dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore --filter "Category!=Windows&Category!=Perf" --settings tests/coverlet.runsettings --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
+          # Perf tests run in the dedicated perf-gate job; Windows-only tests run on windows-latest here.
+          if [ "$RUNNER_OS_NAME" = "windows-latest" ]; then
+            FILTER="Category!=Perf"
+          else
+            FILTER="Category!=Windows&Category!=Perf"
+          fi
+          dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore --filter "$FILTER" --settings tests/coverlet.runsettings --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
       - name: Analyze hang dumps
         if: failure() && matrix.os == 'ubuntu-latest'
         run: |
@@ -249,51 +255,6 @@ jobs:
         with:
           name: perf-summary-${{ matrix.os }}
           path: perf-out/
-          if-no-files-found: ignore
-
-  native-windows:
-    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 11.0.x
-      - name: Restore
-        run: dotnet restore tests/TicTack.Tests.csproj
-      - name: Register EventLog source for elevated tests
-        run: New-EventLog -LogName Application -Source TicTackSv -ErrorAction SilentlyContinue
-      - name: Run Windows integration tests
-        run: dotnet test tests/TicTack.Tests.csproj --configuration Release --no-restore --filter "Category=Windows" --blame-hang --blame-hang-timeout 180000 --blame-hang-dump-type mini
-      - name: Analyze hang dumps
-        if: failure()
-        shell: pwsh
-        run: |
-          $dumps = Get-ChildItem -Path tests/TestResults -Recurse -Filter *.dmp -ErrorAction SilentlyContinue
-          if (-not $dumps) { Write-Host "no hang dumps"; exit 0 }
-          # dnx (ships with the .NET 11 SDK) runs the tools one-shot without
-          # a global install; fall back to a global install otherwise.
-          if (Get-Command dnx -ErrorAction SilentlyContinue) {
-            function Invoke-PStacks { dnx dotnet-pstacks @args }
-            function Invoke-DDump { dnx dotnet-dump @args }
-          } else {
-            dotnet tool install -g dotnet-pstacks dotnet-dump
-            $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
-            function Invoke-PStacks { dotnet-pstacks @args }
-            function Invoke-DDump { dotnet-dump @args }
-          }
-          foreach ($d in $dumps) {
-            $base = $d.FullName.Substring(0, $d.FullName.Length - 4)
-            Invoke-PStacks $d.FullName > "$base.pstacks.txt" 2>&1
-            Invoke-DDump analyze $d.FullName -c threads -c syncblk -c 'clrstack -all' -c exit > "$base.sos.txt" 2>&1
-          }
-      - name: Upload hang diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hang-dumps-windows
-          path: tests/TestResults/
           if-no-files-found: ignore
 
   secrets-and-deps:

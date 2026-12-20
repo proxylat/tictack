@@ -1573,6 +1573,8 @@ TIER 2 — PRIVATE LAB DEEP PROFILING (100% Automated — Pre-release or major V
         <tr><td><code>store_path:</code></td><td>required</td><td>Root directory for chunk packs (<code>packs/</code>), manifests (<code>manifests/</code>), layouts (<code>layouts/</code>), and landing files</td></tr>
         <tr><td><code>state_db_path:</code></td><td><code>C:\ProgramData\Corpus</code> / <code>/var/lib/corpus</code></td><td>Directory for the SQLite chunk index (<code>corpus-chunks.db</code>)</td></tr>
         <tr><td><code>chunk_mib:</code></td><td><code>4</code></td><td>Chunk size in MiB (1..64)</td></tr>
+        <tr><td><code>compression.level:</code></td><td><code>3</code></td><td>Zstandard compression level (1..22)</td></tr>
+        <tr><td><code>compression.max_decompressed_mb:</code></td><td><code>16</code></td><td>Per-chunk decompression cap in MiB (<code>0</code> = default <code>16</code>, or <code>1..1024</code>) to block Zstd decompression bombs</td></tr>
         <tr><td><code>chunker:</code></td><td><code>fixed</code></td><td>Chunking strategy (<code>fixed</code> grid or <code>buzhash</code> content-defined chunking)</td></tr>
         <tr><td><code>workers:</code></td><td><code>0</code> (auto 2..16)</td><td>Parallel hash/compress worker count</td></tr>
         <tr><td><code>eco_qos:</code></td><td><code>false</code></td><td>Enable Windows 11 EcoQoS or Linux <code>nice +10</code> background mode</td></tr>
