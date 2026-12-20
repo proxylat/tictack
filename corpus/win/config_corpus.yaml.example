@@ -22,6 +22,9 @@ compression:
   # Level 3 locked per item-9 curve (CompressionCurveTests): higher levels
   # gain ~0 bytes on realistic payloads, cost up to 90x encode.
   level: 3
+  # Max decompressed payload size per chunk in MiB (0 = default 16, or 1..1024).
+  # Guards against Zstd decompression bombs on untrusted/corrupted packs.
+  max_decompressed_mb: 16
 
 # Post-capture full re-read verify costs ~50% of capture time (8 MiB vol,
 # zstd 3, warm cache; measured by VerifyOverheadTests). Always on, no knob.

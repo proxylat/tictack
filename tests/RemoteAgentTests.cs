@@ -75,7 +75,7 @@ namespace TicTack.Tests
                     sync:
                       verification: date_and_size
                 remote_sync:
-                  host: "192.168.122.50:27200"
+                  host: "203.0.113.50:27200"
                   destination: /tmp/vm-dst
                   debounce_seconds: 10
                   psk: "test-secret"
@@ -91,7 +91,7 @@ namespace TicTack.Tests
             Assert.Equal(20, cfg.Sources[0].DebounceSeconds);
             Assert.Contains("*.tmp", resolved[0].Filter.Exclude);
             Assert.Equal("date_and_size", resolved[0].Sync.Verification);
-            Assert.Equal("remote://192.168.122.50:27200", resolved[0].Path);
+            Assert.Equal("remote://203.0.113.50:27200", resolved[0].Path);
         }
 
         [Fact]

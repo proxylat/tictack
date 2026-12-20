@@ -129,4 +129,26 @@ public sealed class CorpusConfigTests : IDisposable
             Assert.Equal("chunks", cmd.ExecuteScalar());
         }
     }
+
+    [Fact]
+    public void Compression_MaxDecompressedMb_ValidatesAndApplies()
+    {
+        var cfg = CorpusConfig.Load(WriteYaml("store_path: /data/store\ncompression:\n  level: 3\n  max_decompressed_mb: 32\n"));
+        Assert.NotNull(cfg);
+        Assert.Equal(32, cfg!.Compression.MaxDecompressedMb);
+        Assert.True(CorpusConfig.Validate(cfg, new TestLogger()));
+
+        var prev = Compression.MaxDecompressedBytes;
+        try
+        {
+            CorpusConfig.ApplyCompression(cfg);
+            Assert.Equal(32 * 1024 * 1024, Compression.MaxDecompressedBytes);
+        }
+        finally { Compression.MaxDecompressedBytes = prev; }
+
+        var badLow = new CorpusConfig { StorePath = "/data/store", Compression = new CorpusCompressionConfig { MaxDecompressedMb = -1 } };
+        var badHigh = new CorpusConfig { StorePath = "/data/store", Compression = new CorpusCompressionConfig { MaxDecompressedMb = 1025 } };
+        Assert.False(CorpusConfig.Validate(badLow, new TestLogger()));
+        Assert.False(CorpusConfig.Validate(badHigh, new TestLogger()));
+    }
 }

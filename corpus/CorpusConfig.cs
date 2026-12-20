@@ -11,10 +11,12 @@ namespace Corpus
     public class CorpusCompressionConfig
     {
         public int Level { get; set; }
+        public int MaxDecompressedMb { get; set; }
 
         public CorpusCompressionConfig()
         {
             Level = 3;
+            MaxDecompressedMb = 16;
         }
     }
 
@@ -185,9 +187,23 @@ namespace Corpus
                 log.Error("compression.level must be 1..22 (got: " + level + ")");
                 valid = false;
             }
+            var maxDecompMb = cfg.Compression != null ? cfg.Compression.MaxDecompressedMb : 16;
+            if (maxDecompMb < 0 || maxDecompMb > 1024)
+            {
+                log.Error("compression.max_decompressed_mb must be 0 (default 16) or 1..1024 (got: " + maxDecompMb + ")");
+                valid = false;
+            }
             valid &= ValidateRetention(cfg.Retention ?? new CorpusRetentionConfig(), log);
             valid &= ValidateTuning(cfg, log);
             return valid;
+        }
+
+        public static void ApplyCompression(CorpusConfig cfg)
+        {
+            var mb = cfg.Compression != null && cfg.Compression.MaxDecompressedMb > 0
+                ? cfg.Compression.MaxDecompressedMb
+                : 16;
+            global::Corpus.Compression.MaxDecompressedBytes = mb * 1024 * 1024;
         }
 
         private static bool ValidateRetention(CorpusRetentionConfig retention, ILogger log)
