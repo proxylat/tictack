@@ -105,6 +105,26 @@ class PerfPipelineTests(unittest.TestCase):
         self.assertEqual(delta.classify("hard_fault", 4 * mb, 9 * mb, "ci"), "WARN")
         self.assertEqual(delta.classify("hard_fault", 4 * mb, 21 * mb, "ci"), "REGR")
 
+    def test_zero_baseline_applies_thresholds(self):
+        mb = 1024 * 1024
+        self.assertEqual(delta.classify("alloc", 0.0, 0.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("alloc", 0.0, 64.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("alloc", 0.0, 64.0, "lab"), "REGR")
+        self.assertEqual(delta.classify("hard_fault", 0.0, 1 * mb, "ci"), "PASS")
+        self.assertEqual(delta.classify("hard_fault", 0.0, 5 * mb, "ci"), "WARN")
+        self.assertEqual(delta.classify("hard_fault", 0.0, 20 * mb, "ci"), "REGR")
+        self.assertEqual(delta.classify("hard_fault", 0.0, 1.0, "lab"), "REGR")
+        self.assertEqual(delta.classify("cpu_pct", 0.0, 2.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cpu_pct", 0.0, 6.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct", 0.0, 16.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("latency", 0.0, 100.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("latency", 0.0, 300.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 0.0, 1100.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("memory", 0.0, 20.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("memory", 0.0, 30.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("memory", 0.0, 60.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("io_bytes", 0.0, 1024.0, "ci"), "REGR")
+
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

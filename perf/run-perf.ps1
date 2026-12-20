@@ -52,7 +52,8 @@ function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '', [int]$timeoutSe
     $ErrorActionPreference = 'Continue'
     $outTmp = $null
     $errTmp = $null
-    try {
+    $deltaExit = 0
+try {
         $exe = $cmdParts[0]
         $rest = if ($cmdParts.Count -gt 1) { $cmdParts[1..($cmdParts.Count-1)] } else { @() }
         $spArgs = @{ FilePath = $exe; PassThru = $true; NoNewWindow = $true }
@@ -70,7 +71,8 @@ function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '', [int]$timeoutSe
         }
         $proc = Start-Process @spArgs
         if ($proc -and -not $proc.WaitForExit($timeoutSec * 1000)) {
-            try { $proc.Kill() } catch { }
+            $deltaExit = 0
+try { $proc.Kill() } catch { }
         }
         if ($outFile -and $errTmp -and (Test-Path $errTmp)) {
             if ((Get-Item $errTmp).Length -gt 0) {
@@ -97,10 +99,19 @@ foreach ($cand in @("${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.
 if (-not $T_CDB) { $c = Get-Command cdb.exe -ErrorAction SilentlyContinue; if ($c) { $T_CDB = $c.Source } }
 
 Write-Host '=== [1/5] Build Release (TicTack + Corpus) ==='
-$b1 = & dotnet build (Join-Path $repoRoot 'src\TicTack.csproj') -c Release -v q --nologo 2>&1
+& dotnet restore (Join-Path $repoRoot 'src\TicTack.csproj') --locked-mode -v q --nologo | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "TicTack.csproj restore failed (exit $LASTEXITCODE)" }
+$b1 = & dotnet build (Join-Path $repoRoot 'src\TicTack.csproj') -c Release --no-restore -v q --nologo 2>&1
+$b1Exit = $LASTEXITCODE
 $b1 | Out-File -LiteralPath (Join-Path $bareDir 'build-tictack.log')
-$b2 = & dotnet build (Join-Path $repoRoot 'corpus\Corpus.csproj') -c Release -v q --nologo 2>&1
+if ($b1Exit -ne 0) { throw "TicTack.csproj build failed (exit $b1Exit; see $(Join-Path $bareDir 'build-tictack.log'))" }
+
+& dotnet restore (Join-Path $repoRoot 'corpus\Corpus.csproj') --locked-mode -v q --nologo | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Corpus.csproj restore failed (exit $LASTEXITCODE)" }
+$b2 = & dotnet build (Join-Path $repoRoot 'corpus\Corpus.csproj') -c Release --no-restore -v q --nologo 2>&1
+$b2Exit = $LASTEXITCODE
 $b2 | Out-File -LiteralPath (Join-Path $bareDir 'build-corpus.log')
+if ($b2Exit -ne 0) { throw "Corpus.csproj build failed (exit $b2Exit; see $(Join-Path $bareDir 'build-corpus.log'))" }
 $warnCount = @($b1 + $b2 | Where-Object { $_ -match ': warning [A-Z]{2,}\d+' }).Count
 
 $ttExe = if ($AotExe -and (Test-Path $AotExe)) { $AotExe } else { Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe' }
@@ -109,10 +120,16 @@ $cpExe = Join-Path $repoRoot 'corpus\bin\Release\net11.0-windows\Corpus.exe'
 $testsFailed = 0
 if (-not $SkipTests) {
     Write-Host '=== [2/5] Category=Perf Tests (TicTack + Corpus) ==='
-    & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'tictack-perf-tests.log')
-    if ($LASTEXITCODE -ne 0) { $testsFailed++ }
-    & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'corpus-perf-tests.log')
-    if ($LASTEXITCODE -ne 0) { $testsFailed++ }
+    & dotnet restore (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') --locked-mode -v q --nologo | Out-Null
+    if ($LASTEXITCODE -ne 0) { $testsFailed++ } else {
+        & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'tictack-perf-tests.log')
+        if ($LASTEXITCODE -ne 0) { $testsFailed++ }
+    }
+    & dotnet restore (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') --locked-mode -v q --nologo | Out-Null
+    if ($LASTEXITCODE -ne 0) { $testsFailed++ } else {
+        & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'corpus-perf-tests.log')
+        if ($LASTEXITCODE -ne 0) { $testsFailed++ }
+    }
 }
 
 @{ build_warnings = $warnCount; tests_failed = $testsFailed; semgrep_findings = $null; ast_grep_findings = $null; ripwire_gating = $null } |
@@ -127,9 +144,11 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
         -RedirectStandardOutput (Join-Path $bareDir "$wid.stdout.log") `
         -RedirectStandardError (Join-Path $bareDir "$wid.stderr.log")
     $c0 = [uint64]0; $hasC0 = $false
-    try { $hasC0 = [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c0) } catch { }
+    $deltaExit = 0
+try { $hasC0 = [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c0) } catch { }
     $io0 = New-Object TicTackWinStats+IO_COUNTERS; $hasIo0 = $false
-    try { $hasIo0 = [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io0) } catch { }
+    $deltaExit = 0
+try { $hasIo0 = [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io0) } catch { }
 
     $prov = if ($target -eq 'TicTackSv') { 'System.Runtime,TicTack' } else { 'System.Runtime,Corpus' }
     $cProc = $null; $gProc = $null
@@ -150,7 +169,8 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
 
     $peakWs = 0L; $peakPriv = 0L; $peakThreads = 0; $peakHandles = 0; $stackDone = $false; $dumpDone = $false
     while (-not $p.WaitForExit(250)) {
-        try {
+        $deltaExit = 0
+try {
             $p.Refresh()
             if ($p.WorkingSet64 -gt $peakWs) { $peakWs = $p.WorkingSet64 }
             if ($p.PrivateMemorySize64 -gt $peakPriv) { $peakPriv = $p.PrivateMemorySize64 }
@@ -158,7 +178,8 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
             if ($p.HandleCount -gt $peakHandles) { $peakHandles = $p.HandleCount }
         } catch { }
         if (-not $stackDone) {
-            try {
+            $deltaExit = 0
+try {
                 $tLines = @("TID STATE WAITREASON")
                 foreach ($th in $p.Threads) { $tLines += ("{0} {1} {2}" -f $th.Id, $th.ThreadState, $th.WaitReason) }
                 $tLines | Set-Content -LiteralPath (Join-Path $bareDir "$wid-threads.txt")
@@ -184,26 +205,36 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
             $dumpDone = $true
         }
         if ($timeoutSec -gt 0 -and $sw.Elapsed.TotalSeconds -ge $timeoutSec) {
-            try { $p.Kill() } catch { }
+            $deltaExit = 0
+try { $p.Kill() } catch { }
             break
         }
     }
     $sw.Stop()
+    if ($timeoutSec -eq 0 -and $p.ExitCode -ne 0) {
+        throw "Workload $wid ($target/$name) exited with code $($p.ExitCode)"
+    }
     $c1 = [uint64]0; $cyclesDelta = $null
-    try { if ($hasC0 -and [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c1)) { $cyclesDelta = [long]($c1 - $c0) } } catch { }
+    $deltaExit = 0
+try { if ($hasC0 -and [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c1)) { $cyclesDelta = [long]($c1 - $c0) } } catch { }
     $io1 = New-Object TicTackWinStats+IO_COUNTERS; $ioBytes = $null
-    try {
+    $deltaExit = 0
+try {
         if ($hasIo0 -and [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io1)) {
             $ioBytes = [double](($io1.ReadTransferCount - $io0.ReadTransferCount) + ($io1.WriteTransferCount - $io0.WriteTransferCount) + ($io1.OtherTransferCount - $io0.OtherTransferCount))
         }
     } catch { }
-    $cpuSec = 0.0; try { $cpuSec = $p.TotalProcessorTime.TotalSeconds } catch { }
-    if ($cProc) { try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-    if ($gProc) { try { Stop-Process -Id $gProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+    $cpuSec = 0.0; $deltaExit = 0
+try { $cpuSec = $p.TotalProcessorTime.TotalSeconds } catch { }
+    if ($cProc) { $deltaExit = 0
+try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+    if ($gProc) { $deltaExit = 0
+try { Stop-Process -Id $gProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
 
     # Prune empty/error-only artifacts
     if (Test-Path $countersFile) {
-        try {
+        $deltaExit = 0
+try {
             $cj = Get-Content -Raw $countersFile | ConvertFrom-Json
             if (-not $cj.Events -or $cj.Events.Count -eq 0) { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
         } catch { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
@@ -241,6 +272,7 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
     })
 }
 
+$deltaExit = 0
 try {
     Write-Host '=== [4/5] TicTack Idle + Active Max-Load ==='
     $ttIdle = Join-Path $workRoot 'tt-idle'
@@ -277,7 +309,8 @@ try {
     New-Item -ItemType Directory -Force -Path "$cpDir\store", "$cpDir\state", "$cpDir\out" | Out-Null
     $rawPath = Join-Path $cpDir 'vol.raw'
     $fs = [IO.File]::Create($rawPath)
-    try {
+    $deltaExit = 0
+try {
         $blk = New-Object byte[] 65536
         (New-Object Random 42).NextBytes($blk)
         for ($m = 0; $m -lt $cpMb * 16; $m++) { $fs.Write($blk, 0, $blk.Length) }
@@ -285,17 +318,29 @@ try {
     $cpBytes = [long]$cpMb * 1MB
     "store_path: '$($cpDir -replace '\\','/')/store'`nstate_db_path: '$($cpDir -replace '\\','/')/state'`nchunk_mib: 4`ncompression:`n  level: 3`nlogging:`n  level: info`n  console: false`nretention:`n  keep_last: 2`n" | Set-Content "$cpDir\corpus.yaml"
     Measure-Workload 'cp-full' 'Corpus' "image-full-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--full') 0 'full'
-    Measure-Workload 'cp-vhdx' 'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '1', '--out', "$cpDir\out\disk.vhdx") 0 'light'
-    Measure-Workload 'cp-ova'  'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '1', '--out', "$cpDir\out\disk.ova") 0 'light'
+    $fsDirty = [IO.File]::Open($rawPath, [IO.FileMode]::Open, [IO.FileAccess]::Write)
+    try {
+        $fsDirty.Seek(4 * 1024 * 1024, [IO.SeekOrigin]::Begin) | Out-Null
+        $dirtyBuf = [System.Text.Encoding]::ASCII.GetBytes(('DIRTY' * 1024))
+        $fsDirty.Write($dirtyBuf, 0, $dirtyBuf.Length)
+    } finally { $fsDirty.Dispose() }
+    Measure-Workload 'cp-inc'    'Corpus' "image-inc-${cpMb}MiB"   'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--incremental') 0 'light'
+    Measure-Workload 'cp-verify' 'Corpus' 'deep-verify'            'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--deep-verify', '--snapshot', '2') 0 'light'
+    Measure-Workload 'cp-vhdx'   'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '2', '--out', "$cpDir\out\disk.vhdx") 0 'light'
+    Measure-Workload 'cp-ova'    'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '2', '--out', "$cpDir\out\disk.ova") 0 'light'
+    Measure-Workload 'cp-gc'     'Corpus' 'gc-prune'               'load' 0        $cpExe @('--config', "$cpDir\corpus.yaml", '--gc', '--confirm') 0 'light'
 
     $workloads | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bareDir 'workloads.json')
     @{ timestamp = $ts; os = 'windows'; cpus = $cores; mode = $Mode; pmu = 'hardware'; cache_dropped = $false } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bareDir 'meta.json')
 
     & python (Join-Path $repoRoot 'perf\summarize.py') $OutDir
+    if ($LASTEXITCODE -ne 0) { throw "summarize.py failed (exit $LASTEXITCODE)" }
     $deltaArgs = @((Join-Path $repoRoot 'perf\delta.py'), (Join-Path $OutDir 'perf-summary.json'), $Baseline, '--mode', $Mode)
     if (-not $env:CI -and -not $env:GITHUB_ACTIONS) { $deltaArgs += '--auto-ratchet' }
     & python @deltaArgs
+    $deltaExit = $LASTEXITCODE
 } finally {
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
+exit $deltaExit

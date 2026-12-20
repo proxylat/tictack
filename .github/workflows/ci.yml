@@ -3,15 +3,7 @@ name: TicTack CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - 'docs/**'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - 'docs/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,8 +19,113 @@ env:
   TICTACK_ELEVATED_TESTS: '1'
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      is_pr: ${{ steps.classify.outputs.is_pr }}
+      tictack: ${{ steps.classify.outputs.tictack }}
+      corpus: ${{ steps.classify.outputs.corpus }}
+      fuzz: ${{ steps.classify.outputs.fuzz }}
+      perf: ${{ steps.classify.outputs.perf }}
+      python: ${{ steps.classify.outputs.python }}
+      rules: ${{ steps.classify.outputs.rules }}
+      deps: ${{ steps.classify.outputs.deps }}
+      workflows: ${{ steps.classify.outputs.workflows }}
+      web_docs: ${{ steps.classify.outputs.web_docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch, os, subprocess
+
+          event = os.environ["EVENT_NAME"]
+          is_pr = event == "pull_request"
+          buckets = {
+              "tictack": False,
+              "corpus": False,
+              "fuzz": False,
+              "perf": False,
+              "python": False,
+              "rules": False,
+              "deps": False,
+              "workflows": False,
+              "web_docs": False,
+          }
+
+          shared_src = {
+              "src/Interfaces.cs",
+              "src/PathUtil.cs",
+              "src/SqliteBootstrap.cs",
+              "src/Logging.cs",
+              "src/DesktopAlert.cs",
+              "src/AppContainer.cs",
+              "src/ProcessRunner.cs",
+              "src/ProcessHardening.cs",
+              "src/ConfigGuard.cs",
+              "src/VolumeResolver.cs",
+              "src/DestinationGuard.cs",
+              "src/DiskSpaceGuard.cs",
+          }
+
+          if is_pr:
+              base = os.environ.get("BASE_SHA", "").strip()
+              head = os.environ.get("HEAD_SHA", "").strip()
+              res = subprocess.run(
+                  ["git", "diff", "--name-only", base, head],
+                  capture_output=True, text=True, check=False,
+              )
+              if res.returncode != 0:
+                  for k in buckets:
+                      buckets[k] = True
+              else:
+                  for f in (line.strip() for line in res.stdout.splitlines() if line.strip()):
+                      if f in shared_src or fnmatch.fnmatch(f, "Directory.*.props") or f in ("global.json", ".editorconfig"):
+                          buckets["tictack"] = True
+                          buckets["corpus"] = True
+                      if f.startswith("src/") or f.startswith("tests/"):
+                          buckets["tictack"] = True
+                      if f.startswith("corpus/"):
+                          buckets["corpus"] = True
+                      if f.startswith("fuzz/"):
+                          buckets["fuzz"] = True
+                      if f.startswith("perf/"):
+                          buckets["perf"] = True
+                      if f.endswith(".py"):
+                          buckets["python"] = True
+                      if f == "sgconfig.yml" or f.startswith("rules/"):
+                          buckets["rules"] = True
+                      if (
+                          f.endswith("packages.lock.json")
+                          or f.endswith(".csproj")
+                          or fnmatch.fnmatch(f, "Directory.*.props")
+                          or f in ("global.json", "osv-scanner.toml")
+                      ):
+                          buckets["deps"] = True
+                      if f.startswith(".github/"):
+                          buckets["workflows"] = True
+                      if f.startswith("docs/") and f.endswith((".js", ".mjs", ".html", ".css")):
+                          buckets["web_docs"] = True
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write(f"is_pr={'true' if is_pr else 'false'}\n")
+              for k, v in buckets.items():
+                  fh.write(f"{k}={'true' if v else 'false'}\n")
+          print("is_pr:", is_pr, buckets)
+          PY
+
   test:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.deps == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -40,10 +137,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Restore
         run: |
-          dotnet restore src/TicTack.csproj
-          dotnet restore tests/TicTack.Tests.csproj
+          dotnet restore src/TicTack.csproj --locked-mode
+          dotnet restore tests/TicTack.Tests.csproj --locked-mode
       - name: Build application
         run: dotnet build src/TicTack.csproj --configuration Release --no-restore
       - name: Register EventLog source for elevated tests
@@ -80,12 +179,6 @@ jobs:
             $PSTACKS "$d" > "${d%.dmp}.pstacks.txt" 2>&1 || true
             $DDUMP analyze "$d" -c threads -c syncblk -c 'clrstack -all' -c exit > "${d%.dmp}.sos.txt" 2>&1 || true
           done
-      - name: SharpFuzz smoke check
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          dotnet tool install --global SharpFuzz.CommandLine
-          export PATH="$HOME/.dotnet/tools:$PATH"
-          bash fuzz/run-fuzz.sh --smoke
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -95,7 +188,8 @@ jobs:
           if-no-files-found: ignore
 
   corpus:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.corpus == 'true' || needs.changes.outputs.deps == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -107,10 +201,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Restore
         run: |
-          dotnet restore corpus/Corpus.csproj
-          dotnet restore corpus/tests/Corpus.Tests.csproj
+          dotnet restore corpus/Corpus.csproj --locked-mode
+          dotnet restore corpus/tests/Corpus.Tests.csproj --locked-mode
       - name: Build application
         run: dotnet build corpus/Corpus.csproj --configuration Release --no-restore
       - name: Run tests
@@ -140,8 +236,9 @@ jobs:
           path: corpus/tests/TestResults/
           if-no-files-found: ignore
 
-  static-dotnet:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+  fuzz:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.fuzz == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -149,28 +246,51 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
-      - name: NuGet transitive CVE audit
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Cache SharpFuzz tool
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.dotnet/tools
+          key: ${{ runner.os }}-sharpfuzz-2.3.0
+      - name: SharpFuzz smoke check
         run: |
-          for proj in src/TicTack.csproj corpus/Corpus.csproj; do
-            dotnet restore "$proj"
-            out="$(dotnet list "$proj" package --vulnerable --include-transitive)"
-            echo "$out"
-            if echo "$out" | grep -qE '^\s*>\s'; then
-              echo "::error::Vulnerable NuGet package found in $proj"
-              exit 1
-            fi
-          done
+          set -euo pipefail
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          command -v sharpfuzz >/dev/null 2>&1 || dotnet tool install --global SharpFuzz.CommandLine --version 2.3.0
+          dotnet restore fuzz/TicTack.Fuzz.csproj --locked-mode --nologo
+          bash fuzz/run-fuzz.sh --smoke
+
+  static-dotnet:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.corpus == 'true' || needs.changes.outputs.fuzz == 'true' || needs.changes.outputs.perf == 'true' || needs.changes.outputs.deps == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Verify formatting (dotnet format)
         run: |
-          for proj in src/TicTack.csproj corpus/Corpus.csproj tests/TicTack.Tests.csproj corpus/tests/Corpus.Tests.csproj fuzz/TicTack.Fuzz.csproj; do
-            dotnet restore "$proj" --nologo
+          set -euo pipefail
+          for proj in \
+            src/TicTack.csproj \
+            corpus/Corpus.csproj \
+            tests/TicTack.Tests.csproj \
+            tests/CrashWorker/CrashWorker.csproj \
+            corpus/tests/Corpus.Tests.csproj \
+            fuzz/TicTack.Fuzz.csproj \
+            perf/benchmarks/TicTack.Benchmarks.csproj; do
+            dotnet restore "$proj" --locked-mode --nologo
             dotnet format "$proj" --verify-no-changes --no-restore
           done
-      - name: Perf harness unit tests
-        run: python3 -m unittest discover -s perf/tests -v
 
   static-semgrep:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.corpus == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -207,7 +327,8 @@ jobs:
           if-no-files-found: ignore
 
   static-astgrep:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.corpus == 'true' || needs.changes.outputs.rules == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -223,7 +344,8 @@ jobs:
           ast-grep scan
 
   static-workflows:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -237,6 +359,8 @@ jobs:
             ~/go/bin
           key: ${{ runner.os }}-zizmor-1.33.1-pinact-5.0.2
       - name: Workflow lint (zizmor + pinact)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           export PIPX_HOME="$HOME/.local/share/pipx"
           export PIPX_BIN_DIR="$HOME/.local/bin"
@@ -244,10 +368,57 @@ jobs:
           command -v zizmor >/dev/null 2>&1 || pipx install 'zizmor==1.33.1'
           command -v pinact >/dev/null 2>&1 || go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
           zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
-          pinact run --fix=false --no-api
+          pinact run --fix=false --verify-comment
+
+  osv-scanner:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: OSV-Scanner dependency audit
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+
+  py-lint:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.python == 'true' || needs.changes.outputs.perf == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache ruff and bandit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+          key: ${{ runner.os }}-pylint-ruff-0.17.7-bandit-1.9.4
+      - name: Lint and test Python perf scripts
+        run: |
+          set -euo pipefail
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          export PATH="$PIPX_BIN_DIR:$PATH"
+          command -v ruff >/dev/null 2>&1 || pipx install 'ruff==0.17.7'
+          command -v bandit >/dev/null 2>&1 || pipx install 'bandit==1.9.4'
+          ruff check perf/
+          bandit -q -ll -r perf/ -x perf/tests
+          python3 -m unittest discover -s perf/tests -v
+
+  web-docs:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.web_docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check docs JavaScript syntax
+        run: node --check docs/app.js
 
   perf-gate:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.tictack == 'true' || needs.changes.outputs.corpus == 'true' || needs.changes.outputs.perf == 'true' || needs.changes.outputs.deps == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -259,12 +430,22 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Cache .NET diagnostic tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.dotnet/tools
+          key: ${{ runner.os }}-dotnet-diag-10.0.745401-1.2.0
       - name: Install .NET diagnostic tools once
         shell: bash
         run: |
-          for t in dotnet-counters dotnet-gcstats dotnet-gcdump dotnet-stack; do
-            dotnet tool install -g "$t" || true
-          done
+          set -euo pipefail
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          command -v dotnet-counters >/dev/null 2>&1 || dotnet tool install -g dotnet-counters --version 10.0.745401
+          command -v dotnet-gcstats >/dev/null 2>&1 || dotnet tool install -g dotnet-gcstats --version 1.2.0
+          command -v dotnet-gcdump >/dev/null 2>&1 || dotnet tool install -g dotnet-gcdump --version 10.0.745401
+          command -v dotnet-stack >/dev/null 2>&1 || dotnet tool install -g dotnet-stack --version 10.0.745401
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
       - name: Run perf & telemetry harness (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -287,7 +468,7 @@ jobs:
           path: perf-out/
           if-no-files-found: ignore
 
-  secrets-and-deps:
+  secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -319,16 +500,14 @@ jobs:
             rm -f "$TARBALL"
           fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --log-opts="${BASE_SHA}..${HEAD_SHA}"
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --ignore-gitleaks-allow --log-opts="${BASE_SHA}..${HEAD_SHA}"
           else
-            "$GITLEAKS_DIR/gitleaks" git --redact --verbose
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --ignore-gitleaks-allow
           fi
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
-      - name: OSV-Scanner dependency audit
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
 
   policy:
     if: github.actor != 'dependabot[bot]'
@@ -394,4 +573,43 @@ jobs:
           if loc >= 500:
               print(f"::warning::Change touches {loc} lines (>=500 LOC); consider splitting.")
           sys.exit(1 if failed else 0)
+          PY
+
+  ci-gate:
+    if: always()
+    needs:
+      - changes
+      - secrets
+      - policy
+      - test
+      - corpus
+      - fuzz
+      - static-dotnet
+      - static-semgrep
+      - static-astgrep
+      - static-workflows
+      - osv-scanner
+      - py-lint
+      - web-docs
+      - perf-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all upstream jobs succeeded or were skipped
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          bad = [
+              f"{name}: {info.get('result')}"
+              for name, info in sorted(needs.items())
+              if info.get("result") not in ("success", "skipped")
+          ]
+          if bad:
+              print("::error::CI gate failed:\n" + "\n".join(bad))
+              sys.exit(1)
+          print("CI gate passed: all upstream jobs succeeded or were skipped.")
           PY

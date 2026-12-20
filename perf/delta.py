@@ -81,9 +81,13 @@ def classify(kind, base_v, cur_v, mode):
     if kind == "warn_no_increase":
         return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
     if base_v <= 0:
-        return "PASS"
-    delta = cur_v - base_v
-    pct = delta / base_v * 100.0
+        if cur_v <= 0:
+            return "PASS"
+        delta = cur_v - base_v
+        pct = float("inf")
+    else:
+        delta = cur_v - base_v
+        pct = delta / base_v * 100.0
     if mode == "lab":
         limits = {
             "latency": 10.0, "memory": 10.0, "working_set": 10.0, "cycles": 15.0,
@@ -203,7 +207,15 @@ def compare(current_path, baseline_path, mode):
             continue
         base_v, _ = base_m[key]
         delta = cur_v - base_v
-        pct = ((delta / base_v) * 100.0) if base_v > 0 else 0.0
+        if base_v > 0:
+            pct = (delta / base_v) * 100.0
+            pct_str = f"{pct:+.1f}%"
+        elif cur_v > 0:
+            pct = float("inf")
+            pct_str = "+inf%"
+        else:
+            pct = 0.0
+            pct_str = "+0.0%"
         status = classify(kind, base_v, cur_v, mode)
         if status == "REGR":
             regressions.append((suite, metric, base_v, cur_v, pct))
@@ -213,7 +225,7 @@ def compare(current_path, baseline_path, mode):
             fmt_num(base_v, 2),
             fmt_num(cur_v, 2),
             f"{delta:+.2f}",
-            f"{pct:+.1f}%",
+            pct_str,
             status,
         ])
 

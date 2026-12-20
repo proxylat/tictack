@@ -53,6 +53,7 @@ jobs:
           fi
           cur="${latest#v}"
           cur="${cur#tictack-v}"
+          cur="${cur#corpus-v}"
           [ -n "$cur" ] || cur="0.0.0"
           next_ver="$(python3 - "$cur" "$bump" <<'PY'
           import sys

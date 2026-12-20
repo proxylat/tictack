@@ -56,32 +56,32 @@ jobs:
           git rev-parse --verify "refs/tags/${REF_NAME}^{commit}" >/dev/null
           git fetch --no-tags origin main
           git merge-base --is-ancestor "refs/tags/${REF_NAME}^{commit}" origin/main
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
-      - name: Build and test (parallel TicTack & Corpus)
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Build and test TicTack
+        if: startsWith(inputs.tag || github.ref_name, 'tictack-v')
         shell: bash
         run: |
+          set -euo pipefail
           FILTER="--filter Category!=Perf"
           if [ "$RUNNER_OS" = "Linux" ]; then FILTER="--filter Category!=Windows&Category!=Perf"; fi
-          (
-            dotnet build src/TicTack.csproj -c Release --nologo
-            # shellcheck disable=SC2086
-            dotnet test tests/TicTack.Tests.csproj -c Release $FILTER
-          ) >tictack-verify.log 2>&1 &
-          pid_t=$!
-          (
-            dotnet build corpus/Corpus.csproj -c Release --nologo
-            dotnet test corpus/tests/Corpus.Tests.csproj -c Release --filter "Category!=Perf"
-          ) >corpus-verify.log 2>&1 &
-          pid_c=$!
-          set +e
-          wait "$pid_t"; rc_t=$?
-          wait "$pid_c"; rc_c=$?
-          set -e
-          cat tictack-verify.log
-          cat corpus-verify.log
-          [ "$rc_t" -eq 0 ] && [ "$rc_c" -eq 0 ]
+          dotnet restore src/TicTack.csproj --locked-mode --nologo
+          dotnet restore tests/TicTack.Tests.csproj --locked-mode --nologo
+          dotnet build src/TicTack.csproj -c Release --no-restore --nologo
+          # shellcheck disable=SC2086
+          dotnet test tests/TicTack.Tests.csproj -c Release --no-restore $FILTER
+      - name: Build and test Corpus
+        if: startsWith(inputs.tag || github.ref_name, 'corpus-v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore corpus/Corpus.csproj --locked-mode --nologo
+          dotnet restore corpus/tests/Corpus.Tests.csproj --locked-mode --nologo
+          dotnet build corpus/Corpus.csproj -c Release --no-restore --nologo
+          dotnet test corpus/tests/Corpus.Tests.csproj -c Release --no-restore --filter "Category!=Perf"
 
   release-tictack-win:
     if: startsWith(inputs.tag || github.ref_name, 'tictack-v')
@@ -94,9 +94,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Publish NativeAOT
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
@@ -140,9 +142,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Install NativeAOT and packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev rpm zstd
       - name: Publish Linux x64 NativeAOT and build packages
@@ -329,9 +333,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - name: Publish NativeAOT and package portable zip
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}

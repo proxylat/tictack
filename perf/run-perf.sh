@@ -3,7 +3,7 @@
 # Wires dotnet-counters, dotnet-gcstats, dotnet-gcdump, dotnet-pstacks,
 # OS resource counters, Category=Perf tests, and static/quality metrics,
 # then runs perf/summarize.py + perf/delta.py.
-set -uo pipefail
+set -euo pipefail
 export TICTACK_DISABLE_ALERTS=1
 
 ORIG_ARGS=("$@")
@@ -13,6 +13,8 @@ BASELINE=""
 SKIP_TESTS=0
 AOT_EXE=""
 WITH_DUMP=0
+ONLY="all"
+NO_SUMMARY=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -22,25 +24,40 @@ while [ $# -gt 0 ]; do
         --skip-tests) SKIP_TESTS=1 ;;
         --aot-exe) AOT_EXE="${2:-}"; shift ;;
         --dump) WITH_DUMP=1 ;;
+        --only)
+            ONLY="${2:-all}"
+            case "$ONLY" in
+                all|tictack|corpus) ;;
+                *) echo "Invalid --only value: $ONLY (expected all|tictack|corpus)" >&2; exit 2 ;;
+            esac
+            shift ;;
+        --no-summary) NO_SUMMARY=1 ;;
         -h|--help)
-            echo "Usage: $0 [--mode ci|lab] [--out DIR] [--baseline JSON] [--skip-tests] [--aot-exe PATH] [--dump]"
+            echo "Usage: $0 [--mode ci|lab] [--out DIR] [--baseline JSON] [--only all|tictack|corpus] [--skip-tests] [--no-summary] [--aot-exe PATH] [--dump]"
             exit 0 ;;
         *) echo "Unknown flag: $1" >&2; exit 2 ;;
     esac
     shift
 done
 
+want_tictack() { [ "$ONLY" = "all" ] || [ "$ONLY" = "tictack" ]; }
+want_corpus() { [ "$ONLY" = "all" ] || [ "$ONLY" = "corpus" ]; }
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTNET="$(command -v dotnet || true)"
+if [ -z "$DOTNET" ]; then
+    echo "ERROR: dotnet not found in PATH" >&2
+    exit 1
+fi
 export PATH="$HOME/.dotnet/tools:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 TS="$(date +%Y%m%d-%H%M%S)"
-[ -z "$OUT_DIR" ] && OUT_DIR="$REPO_ROOT/perf-out/$TS-$MODE"
+if [ -z "$OUT_DIR" ]; then OUT_DIR="$REPO_ROOT/perf-out/$TS-$MODE"; fi
 BARE_DIR="$OUT_DIR/bare"
 mkdir -p "$OUT_DIR" "$BARE_DIR"
 ln -sfn "$OUT_DIR" "$REPO_ROOT/perf-out/latest"
-[ -z "$BASELINE" ] && BASELINE="$REPO_ROOT/perf/baselines/linux.json"
+if [ -z "$BASELINE" ]; then BASELINE="$REPO_ROOT/perf/baselines/linux.json"; fi
 
 WORK_ROOT="$OUT_DIR/scratch"
 mkdir -p "$WORK_ROOT"
@@ -64,35 +81,58 @@ T_STACK="$(pick_tool dotnet-stack)"
 T_DUMP="$(pick_tool dotnet-dump)"
 T_SYMBOL="$(pick_tool dotnet-symbol)"
 
-echo "=== [1/5] Build Release (TicTack + Corpus) ==="
+restore_proj() {
+    local proj="$1"
+    local lock_file
+    lock_file="$(dirname "$proj")/packages.lock.json"
+    if [ -f "$lock_file" ]; then
+        "$DOTNET" restore "$proj" --locked-mode -v q --nologo
+    else
+        "$DOTNET" restore "$proj" -v q --nologo
+    fi
+}
+
+echo "=== [1/5] Build Release (scope: $ONLY) ==="
 TICTACK_DIR="$REPO_ROOT/src/bin/Release/net11.0-windows"
-if ! "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1; then
-    TICTACK_DIR="$OUT_DIR/bin-tt"
-    "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -p:BaseIntermediateOutputPath="$OUT_DIR/obj-tt/" -p:GenerateAssemblyInfo=false -p:GenerateTargetFrameworkAttribute=false -o "$TICTACK_DIR" -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1 || true
+TICTACK_DLL="$TICTACK_DIR/TicTackSv.dll"
+CORPUS_DLL="$REPO_ROOT/corpus/bin/Release/net11.0-windows/Corpus.dll"
+if want_tictack; then
+    restore_proj "$REPO_ROOT/src/TicTack.csproj" >"$BARE_DIR/build-tictack.log" 2>&1
+    if ! "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release --no-restore -v q --nologo >>"$BARE_DIR/build-tictack.log" 2>&1; then
+        TICTACK_DIR="$OUT_DIR/bin-tt"
+        "$DOTNET" build "$REPO_ROOT/src/TicTack.csproj" -c Release -p:RestoreLockedMode=true -p:BaseIntermediateOutputPath="$OUT_DIR/obj-tt/" -p:GenerateAssemblyInfo=false -p:GenerateTargetFrameworkAttribute=false -o "$TICTACK_DIR" -v q --nologo >"$BARE_DIR/build-tictack.log" 2>&1
+    fi
+    TICTACK_DLL="$TICTACK_DIR/TicTackSv.dll"
+    if [ ! -f "$TICTACK_DLL" ]; then
+        echo "ERROR: TicTackSv.dll not built (see $BARE_DIR/build-tictack.log)" >&2
+        exit 1
+    fi
 fi
-if ! "$DOTNET" build "$REPO_ROOT/corpus/Corpus.csproj" -c Release -v q --nologo >"$BARE_DIR/build-corpus.log" 2>&1; then
-    echo "ERROR: Corpus.csproj build failed (see $BARE_DIR/build-corpus.log)" >&2
-    exit 1
+if want_corpus; then
+    restore_proj "$REPO_ROOT/corpus/Corpus.csproj" >"$BARE_DIR/build-corpus.log" 2>&1
+    if ! "$DOTNET" build "$REPO_ROOT/corpus/Corpus.csproj" -c Release --no-restore -v q --nologo >>"$BARE_DIR/build-corpus.log" 2>&1; then
+        echo "ERROR: Corpus.csproj build failed (see $BARE_DIR/build-corpus.log)" >&2
+        exit 1
+    fi
+    if [ ! -f "$CORPUS_DLL" ]; then
+        echo "ERROR: Corpus.dll not built (see $BARE_DIR/build-corpus.log)" >&2
+        exit 1
+    fi
 fi
 WARN_COUNT=$(cat "$BARE_DIR/build-tictack.log" "$BARE_DIR/build-corpus.log" 2>/dev/null | grep -cE ': warning [A-Z]{2,}[0-9]+' || true)
 WARN_COUNT=${WARN_COUNT:-0}
 
-TICTACK_DLL="$TICTACK_DIR/TicTackSv.dll"
-CORPUS_DLL="$REPO_ROOT/corpus/bin/Release/net11.0-windows/Corpus.dll"
-if [ ! -f "$TICTACK_DLL" ]; then
-    echo "ERROR: TicTackSv.dll not built (see $BARE_DIR/build-tictack.log)" >&2
-    exit 1
-fi
-if [ ! -f "$CORPUS_DLL" ]; then
-    echo "ERROR: Corpus.dll not built (see $BARE_DIR/build-corpus.log)" >&2
-    exit 1
-fi
-
 TESTS_FAILED=0
 if [ "$SKIP_TESTS" -eq 0 ]; then
-    echo "=== [2/5] Category=Perf Tests (TicTack + Corpus) ==="
-    "$DOTNET" test "$REPO_ROOT/tests/TicTack.Tests.csproj" -c Release --filter "Category=Perf&Category!=Windows" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
-    "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --filter "Category=Perf" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+    echo "=== [2/5] Category=Perf Tests (scope: $ONLY) ==="
+    if want_tictack; then
+        restore_proj "$REPO_ROOT/tests/TicTack.Tests.csproj" >"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+        "$DOTNET" test "$REPO_ROOT/tests/TicTack.Tests.csproj" -c Release --no-restore --filter "Category=Perf&Category!=Windows" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >>"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    if want_corpus; then
+        restore_proj "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+        "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --no-restore --filter "Category=Perf" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >>"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
 fi
 
 python3 - <<PY >"$BARE_DIR/quality.json"
@@ -114,9 +154,9 @@ CORES=$(nproc 2>/dev/null || echo 1)
 
 # Helper: run a background command with counters/gcstats/gcdump/stack & /proc telemetry
 measure_proc() {
-    local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}"
+    local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}" timeout_sec="${8:-0}"
     local logf="$BARE_DIR/${wid}.log"
-    local t0 t1 elapsed_ms pid c_pid g_pid peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
+    local t0 t1 elapsed_ms pid c_pid="" g_pid="" peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
 
     printf "  -> Running %s (%s)..." "$target" "$name"
     t0=$(date +%s%N)
@@ -124,14 +164,14 @@ measure_proc() {
     pid=$!
 
     for _ in $(seq 1 20); do
-        [ -d "/proc/$pid" ] || break
-        ls -d /tmp/dotnet-diagnostic-"$pid"-* >/dev/null 2>&1 && break
+        if [ ! -d "/proc/$pid" ]; then break; fi
+        if ls -d /tmp/dotnet-diagnostic-"$pid"-* >/dev/null 2>&1; then break; fi
         sleep 0.05
     done
 
     if [ -n "$T_COUNTERS" ] && [ -d "/proc/$pid" ]; then
         local prov="System.Runtime,$target"
-        [ "$target" = "TicTackSv" ] && prov="System.Runtime,TicTack"
+        if [ "$target" = "TicTackSv" ]; then prov="System.Runtime,TicTack"; fi
         $T_COUNTERS collect -p "$pid" --counters "$prov" --refresh-interval 1 --format json --duration 00:01:00 -o "$BARE_DIR/${wid}-counters.json" >/dev/null 2>&1 &
         c_pid=$!
     fi
@@ -143,31 +183,31 @@ measure_proc() {
         timeout 15 $T_GCDUMP collect -p "$pid" -o "$BARE_DIR/${wid}-base.gcdump" >/dev/null 2>&1 || true
     fi
 
-    local stack_taken=0 dump_taken=0
+    local stack_taken=0 dump_taken=0 timed_out=0
     while kill -0 "$pid" 2>/dev/null; do
         if [ -r "/proc/$pid/status" ]; then
             local rss anon th fd
-            rss=$(awk '/^VmRSS:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
-            anon=$(awk '/^RssAnon:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
-            th=$(awk '/^Threads:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9')
-            fd=$(ls "/proc/$pid/fd" 2>/dev/null | wc -l | tr -dc '0-9')
+            rss=$(awk '/^VmRSS:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
+            anon=$(awk '/^RssAnon:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
+            th=$(awk '/^Threads:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
+            fd=$(ls "/proc/$pid/fd" 2>/dev/null | wc -l | tr -dc '0-9' || true)
             rss=${rss:-0}; anon=${anon:-0}; th=${th:-0}; fd=${fd:-0}
-            [ "$rss" -gt "$peak_kb" ] && peak_kb=$rss
-            [ "$anon" -gt "$peak_anon_kb" ] && peak_anon_kb=$anon
-            [ "$th" -gt "$threads" ] && threads=$th
-            [ "$fd" -gt "$fds" ] && fds=$fd
+            if [ "$rss" -gt "$peak_kb" ]; then peak_kb=$rss; fi
+            if [ "$anon" -gt "$peak_anon_kb" ]; then peak_anon_kb=$anon; fi
+            if [ "$th" -gt "$threads" ]; then threads=$th; fi
+            if [ "$fd" -gt "$fds" ]; then fds=$fd; fi
             local st mf
-            st=$(awk '{print $14+$15; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9')
-            mf=$(awk '{print $12; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9')
+            st=$(awk '{print $14+$15; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9' || true)
+            mf=$(awk '{print $12; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9' || true)
             st=${st:-0}; mf=${mf:-0}
-            [ "$st" -gt "$cpu_ticks" ] && cpu_ticks=$st
-            [ "$mf" -gt "$majflt" ] && majflt=$mf
+            if [ "$st" -gt "$cpu_ticks" ]; then cpu_ticks=$st; fi
+            if [ "$mf" -gt "$majflt" ]; then majflt=$mf; fi
         fi
         if [ -r "/proc/$pid/io" ]; then
             local iob
-            iob=$(awk '/^(read_bytes|write_bytes):/{s+=$2} END{printf "%d", s+0}' "/proc/$pid/io" 2>/dev/null | tr -dc '0-9')
+            iob=$(awk '/^(read_bytes|write_bytes):/{s+=$2} END{printf "%d", s+0}' "/proc/$pid/io" 2>/dev/null | tr -dc '0-9' || true)
             iob=${iob:-0}
-            [ "$iob" -gt "$io_bytes" ] && io_bytes=$iob
+            if [ "$iob" -gt "$io_bytes" ]; then io_bytes=$iob; fi
         fi
         if [ "$stack_taken" -eq 0 ]; then
             ps -L -p "$pid" -o lwp,stat,wchan:24,comm >"$BARE_DIR/${wid}-threads.txt" 2>/dev/null || true
@@ -180,19 +220,50 @@ measure_proc() {
             local dmp="$WORK_ROOT/${wid}.dmp"
             $T_DUMP collect -p "$pid" -o "$dmp" >/dev/null 2>&1 || true
             if [ -s "$dmp" ]; then
-                [ -n "$T_SYMBOL" ] && $T_SYMBOL "$dmp" >/dev/null 2>&1 || true
+                if [ -n "$T_SYMBOL" ]; then $T_SYMBOL "$dmp" >/dev/null 2>&1 || true; fi
                 $T_DUMP analyze "$dmp" -c "clrthreads" -c "syncblk" -c "dumpheap -stat" -c "exit" >"$BARE_DIR/${wid}-dump.txt" 2>&1 || true
                 rm -f "$dmp"
             fi
             dump_taken=1
         fi
+        if [ "$timeout_sec" -gt 0 ]; then
+            local now_ns elapsed_s
+            now_ns=$(date +%s%N)
+            elapsed_s=$(( (now_ns - t0) / 1000000000 ))
+            if [ "$elapsed_s" -ge "$timeout_sec" ]; then
+                timed_out=1
+                kill -TERM "$pid" 2>/dev/null || true
+                local grace=0
+                while kill -0 "$pid" 2>/dev/null && [ "$grace" -lt 20 ]; do
+                    sleep 0.1
+                    grace=$((grace + 1))
+                done
+                if kill -0 "$pid" 2>/dev/null; then
+                    kill -KILL "$pid" 2>/dev/null || true
+                fi
+                break
+            fi
+        fi
         sleep 0.2
     done
 
-    wait "$pid" || true
+    local rc=0
+    wait "$pid" || rc=$?
     t1=$(date +%s%N)
-    [ -n "${c_pid:-}" ] && kill -INT "$c_pid" 2>/dev/null && wait "$c_pid" 2>/dev/null || true
-    [ -n "${g_pid:-}" ] && kill -INT "$g_pid" 2>/dev/null && wait "$g_pid" 2>/dev/null || true
+    if [ -n "$c_pid" ]; then kill -INT "$c_pid" 2>/dev/null || true; wait "$c_pid" 2>/dev/null || true; fi
+    if [ -n "$g_pid" ]; then kill -INT "$g_pid" 2>/dev/null || true; wait "$g_pid" 2>/dev/null || true; fi
+
+    if [ "$timed_out" -eq 1 ]; then
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 143 ] && [ "$rc" -ne 137 ]; then
+            echo " FAIL (exit $rc)" >&2
+            if [ -s "$logf" ]; then tail -n 30 "$logf" >&2; fi
+            return 1
+        fi
+    elif [ "$rc" -ne 0 ]; then
+        echo " FAIL (exit $rc)" >&2
+        if [ -s "$logf" ]; then tail -n 30 "$logf" >&2; fi
+        return 1
+    fi
 
     for gdf in base after; do
         if [ -s "$BARE_DIR/${wid}-${gdf}.gcdump" ] && [ -n "$T_GCDUMP" ]; then
@@ -208,10 +279,14 @@ measure_proc() {
     if [ -f "$BARE_DIR/${wid}-gcstats.txt" ]; then
         grep -q '^_______#' "$BARE_DIR/${wid}-gcstats.txt" 2>/dev/null || rm -f "$BARE_DIR/${wid}-gcstats.txt"
     fi
-    [ -f "$BARE_DIR/${wid}-stack.txt" ] && grep -qiE '^\[ERROR\]|Unable to connect|No matching process|ServerErrorException|ServerNotAvailableException' "$BARE_DIR/${wid}-stack.txt" && rm -f "$BARE_DIR/${wid}-stack.txt"
-    [ -f "$BARE_DIR/${wid}-pstacks.txt" ] && grep -qiE '^Error:|Access to the path|unauthorized operation|Unhandled exception|Could not attach|not running' "$BARE_DIR/${wid}-pstacks.txt" && rm -f "$BARE_DIR/${wid}-pstacks.txt"
+    if [ -f "$BARE_DIR/${wid}-stack.txt" ] && grep -qiE '^\[ERROR\]|Unable to connect|No matching process|ServerErrorException|ServerNotAvailableException' "$BARE_DIR/${wid}-stack.txt"; then
+        rm -f "$BARE_DIR/${wid}-stack.txt"
+    fi
+    if [ -f "$BARE_DIR/${wid}-pstacks.txt" ] && grep -qiE '^Error:|Access to the path|unauthorized operation|Unhandled exception|Could not attach|not running' "$BARE_DIR/${wid}-pstacks.txt"; then
+        rm -f "$BARE_DIR/${wid}-pstacks.txt"
+    fi
     for f in "$BARE_DIR/${wid}.log" "$BARE_DIR/${wid}-pstacks.txt" "$BARE_DIR/${wid}-stack.txt" "$BARE_DIR/${wid}-threads.txt" "$BARE_DIR/${wid}-gcdump-base.txt" "$BARE_DIR/${wid}-gcdump-after.txt" "$BARE_DIR/${wid}-base.gcdump" "$BARE_DIR/${wid}-after.gcdump"; do
-        [ -f "$f" ] && [ ! -s "$f" ] && rm -f "$f"
+        if [ -f "$f" ] && [ ! -s "$f" ]; then rm -f "$f"; fi
     done
 
     elapsed_ms=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f", (b-a)/1e6}')
@@ -220,7 +295,7 @@ measure_proc() {
     cpu_all=$(awk -v c="$cpu_1c" -v n="$CORES" 'BEGIN{printf "%.2f", c/n}')
     peak_mb=$(awk -v k="$peak_kb" 'BEGIN{printf "%.1f", k/1024.0}')
     local priv_kb=$peak_anon_kb
-    [ "$priv_kb" -eq 0 ] && priv_kb=$peak_kb
+    if [ "$priv_kb" -eq 0 ]; then priv_kb=$peak_kb; fi
     priv_mb=$(awk -v k="$priv_kb" 'BEGIN{printf "%.1f", k/1024.0}')
     hf_bytes=$((majflt * PAGE_SIZE))
     printf " done (%.1fs, %s MB RSS, %s threads)\n" "$(awk -v ms="$elapsed_ms" 'BEGIN{print ms/1000.0}')" "$peak_mb" "$threads"
@@ -254,6 +329,13 @@ print(json.dumps({
 PY
 }
 
+if [ "$MODE" = "lab" ]; then
+    TT_IDLE_S=8; TT_FILES=3000; TT_DUR="full"; CP_MB=256
+else
+    TT_IDLE_S=5; TT_FILES=500; TT_DUR="full"; CP_MB=32
+fi
+
+if want_tictack; then
 echo "=== [4/5] TicTack Idle + Active Max-Load ==="
 TT_IDLE_DIR="$WORK_ROOT/tt-idle"
 mkdir -p "$TT_IDLE_DIR/src" "$TT_IDLE_DIR/dst" "$TT_IDLE_DIR/state"
@@ -275,14 +357,8 @@ else
     TT_CMD="'$DOTNET' '$TICTACK_DLL'"
 fi
 
-if [ "$MODE" = "lab" ]; then
-    TT_IDLE_S=8; TT_FILES=3000; TT_DUR="full"; CP_MB=256
-else
-    TT_IDLE_S=5; TT_FILES=500; TT_DUR="full"; CP_MB=32
-fi
-
 measure_proc "tt-idle" "TicTackSv" "idle" "idle" 0 \
-    "timeout -k 2 -s TERM $TT_IDLE_S $TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full"
+    "$TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full" "$TT_IDLE_S"
 
 TT_DIR="$WORK_ROOT/tt-load"
 mkdir -p "$TT_DIR/src" "$TT_DIR/dst" "$TT_DIR/state"
@@ -345,7 +421,9 @@ if [ "$MODE" = "lab" ]; then
     measure_proc "tt-hash" "TicTackSv" "hash-verify-${TT_FILES}" "load" "$TT_BYTES" \
         "$TT_CMD --once --config '$TT_DIR/cfg-hash.yaml'" "light"
 fi
+fi
 
+if want_corpus; then
 echo "=== [5/5] Corpus Max-Load (Full / Inc / GC / DeepVerify / VHDX / OVA) ==="
 CP_DIR="$WORK_ROOT/corpus-load"
 mkdir -p "$CP_DIR/store" "$CP_DIR/state" "$CP_DIR/out"
@@ -396,6 +474,7 @@ measure_proc "cp-ova" "Corpus" "export-ova-${CP_MB}MiB" "load" "$CP_BYTES" \
     "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --export-ova --snapshot 2 --out '$CP_DIR/out/disk.ova'" "light"
 measure_proc "cp-gc" "Corpus" "gc-prune" "load" 0 \
     "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --gc --confirm" "light"
+fi
 
 python3 - <<PY >"$BARE_DIR/workloads.json"
 import json
@@ -424,12 +503,18 @@ PY
 
 # Prune empty build/static logs too
 for f in "$BARE_DIR/ast-grep.log" "$BARE_DIR/semgrep.log"; do
-    [ -f "$f" ] && [ ! -s "$f" ] && rm -f "$f"
+    if [ -f "$f" ] && [ ! -s "$f" ]; then rm -f "$f"; fi
 done
+
+if [ "$NO_SUMMARY" -eq 1 ]; then
+    exit 0
+fi
 
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR"
 RATCHET_FLAG=""
-[ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && RATCHET_FLAG="--auto-ratchet"
+if [ "$ONLY" = "all" ] && [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+    RATCHET_FLAG="--auto-ratchet"
+fi
 set +e
 python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE" $RATCHET_FLAG
 delta_rc=$?
