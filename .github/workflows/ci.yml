@@ -155,13 +155,17 @@ jobs:
       - name: Cache semgrep
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/pipx
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
           key: ${{ runner.os }}-semgrep-1.188.0
       - name: semgrep r/csharp
         run: |
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          export PATH="$PIPX_BIN_DIR:$PATH"
           # Pinned: a new rule release must not turn the gate red on its own.
           command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
-          export PATH="$HOME/.local/bin:$PATH"
           # r/csharp structured-logging (INFO) targets MEL; csharp-sqli flags const/parameterized CommandText.
           # Exclude 4 N/A ASP.NET Core/gRPC/HttpListener/XPath taint rules whose timeouts abort remaining rules on large files.
           semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem \
@@ -301,10 +305,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Cache gitleaks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/gitleaks
+          key: ${{ runner.os }}-gitleaks-8.30.1
       - name: Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          GITLEAKS_DIR="$HOME/.local/gitleaks"
+          if [ ! -x "$GITLEAKS_DIR/gitleaks" ]; then
+            mkdir -p "$GITLEAKS_DIR"
+            TARBALL="${RUNNER_TEMP:-$GITLEAKS_DIR}/gitleaks.tar.gz"
+            curl -fsSL -o "$TARBALL" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+            echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $TARBALL" | sha256sum -c -
+            tar -xzf "$TARBALL" -C "$GITLEAKS_DIR" gitleaks
+            rm -f "$TARBALL"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --log-opts="${BASE_SHA}..${HEAD_SHA}"
+          else
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose
+          fi
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
