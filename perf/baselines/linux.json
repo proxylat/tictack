@@ -1,12 +1,12 @@
 {
   "schema": "tictack.perf.v1",
   "meta": {
-    "timestamp": "20261201-092352",
+    "timestamp": "20261220-165808",
     "os": "linux",
     "arch": "x86_64",
     "cpus": 6,
     "mode": "ci",
-    "git_sha": "d0079a8",
+    "git_sha": "1bda1ca",
     "pmu": "locked",
     "cache_dropped": false
   },
@@ -26,25 +26,27 @@
       "target": "TicTackSv",
       "name": "idle",
       "phase": "idle",
-      "elapsed_ms": 5136.89,
+      "elapsed_ms": 5122.54,
       "samples_ms": [
-        5136.89
+        5122.54
       ],
       "cpu_1c_pct": 0.0,
       "cpu_all_pct": 0.0,
-      "private_mb": 7.2,
-      "peak_ws_mb": 7.2,
-      "io_rate_mbps": 0.1,
-      "handles": 72,
+      "private_mb": 0.1,
+      "peak_ws_mb": 2.2,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 76,
       "threads": 1,
       "mbps": null,
       "stats": {
         "calls": 1,
-        "total_ms": 5136.89,
-        "avg_ms": 5136.89,
-        "med_ms": 5136.89,
-        "min_ms": 5136.89,
-        "max_ms": 5136.89,
+        "total_ms": 5122.54,
+        "avg_ms": 5122.54,
+        "med_ms": 5122.54,
+        "min_ms": 5122.54,
+        "max_ms": 5122.54,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -72,25 +74,27 @@
       "target": "TicTackSv",
       "name": "cold-initial-500",
       "phase": "load",
-      "elapsed_ms": 1721.95,
+      "elapsed_ms": 1718.64,
       "samples_ms": [
-        1721.95
+        1718.64
       ],
-      "cpu_1c_pct": 42.97,
-      "cpu_all_pct": 7.16,
-      "private_mb": 56.6,
-      "peak_ws_mb": 56.6,
+      "cpu_1c_pct": 101.24,
+      "cpu_all_pct": 16.87,
+      "private_mb": 18.6,
+      "peak_ws_mb": 68.9,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 0,
-      "threads": 16,
+      "hard_fault_bytes": 0,
+      "handles": 103,
+      "threads": 19,
       "mbps": 0.7,
       "stats": {
         "calls": 1,
-        "total_ms": 1721.95,
-        "avg_ms": 1721.95,
-        "med_ms": 1721.95,
-        "min_ms": 1721.95,
-        "max_ms": 1721.95,
+        "total_ms": 1718.64,
+        "avg_ms": 1718.64,
+        "med_ms": 1718.64,
+        "min_ms": 1718.64,
+        "max_ms": 1718.64,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -106,12 +110,12 @@
         "heap_delta_kb": null,
         "pstacks_threads": null,
         "pstacks_contention": null,
-        "os_threads": 16,
-        "thread_states": "Sl+:14, Rl+:2",
+        "os_threads": 5,
+        "thread_states": "Sl+:4, Rl+:1",
         "tp_threads_max": null,
         "tp_queue_max": null,
         "lock_contentions": null,
-        "top_managed_frame": "TicTackSv!TicTack.Program.<Main>",
+        "top_managed_frame": "TicTackSv!TicTack.Config.Load",
         "counters": {
           "System.Runtime/dotnet.process.cpu.count ({cpu})": {
             "first": 6.0,
@@ -123,24 +127,24 @@
             "samples": 1
           },
           "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
-            "first": 8212480.0,
-            "last": 8212480.0,
-            "min": 8212480.0,
-            "max": 8212480.0,
-            "avg": 8212480.0,
-            "sum": 8212480.0,
+            "first": 7950336.0,
+            "last": 7950336.0,
+            "min": 7950336.0,
+            "max": 7950336.0,
+            "avg": 7950336.0,
+            "sum": 7950336.0,
             "samples": 1
           },
-          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
-            "first": 192.0,
-            "last": 192.0,
-            "min": 192.0,
-            "max": 192.0,
-            "avg": 192.0,
-            "sum": 192.0,
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 7.0,
+            "last": 7.0,
+            "min": 7.0,
+            "max": 7.0,
+            "avg": 7.0,
+            "sum": 7.0,
             "samples": 1
           },
-          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
             "first": 0.0,
             "last": 0.0,
             "min": 0.0,
@@ -150,21 +154,12 @@
             "samples": 1
           },
           "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
-            "first": 5064.0,
-            "last": 5064.0,
-            "min": 5064.0,
-            "max": 5064.0,
-            "avg": 5064.0,
-            "sum": 5064.0,
-            "samples": 1
-          },
-          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
-            "first": 2360112.0,
-            "last": 2360112.0,
-            "min": 2360112.0,
-            "max": 2360112.0,
-            "avg": 2360112.0,
-            "sum": 2360112.0,
+            "first": 10680.0,
+            "last": 10680.0,
+            "min": 10680.0,
+            "max": 10680.0,
+            "avg": 10680.0,
+            "sum": 10680.0,
             "samples": 1
           },
           "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
@@ -176,13 +171,40 @@
             "sum": 0.0,
             "samples": 1
           },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 160.0,
+            "last": 160.0,
+            "min": 160.0,
+            "max": 160.0,
+            "avg": 160.0,
+            "sum": 160.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 1643408.0,
+            "last": 1643408.0,
+            "min": 1643408.0,
+            "max": 1643408.0,
+            "avg": 1643408.0,
+            "sum": 1643408.0,
+            "samples": 1
+          },
           "System.Runtime/dotnet.process.memory.working_set (By)": {
-            "first": 66129920.0,
-            "last": 66129920.0,
-            "min": 66129920.0,
-            "max": 66129920.0,
-            "avg": 66129920.0,
-            "sum": 66129920.0,
+            "first": 65744896.0,
+            "last": 65744896.0,
+            "min": 65744896.0,
+            "max": 65744896.0,
+            "avg": 65744896.0,
+            "sum": 65744896.0,
             "samples": 1
           },
           "System.Runtime/dotnet.assembly.count ({assembly})": {
@@ -203,13 +225,31 @@
             "sum": 5.0,
             "samples": 1
           },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 816992.0,
+            "last": 816992.0,
+            "min": 816992.0,
+            "max": 816992.0,
+            "avg": 816992.0,
+            "sum": 816992.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
           "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
-            "first": 786768.0,
-            "last": 786768.0,
-            "min": 786768.0,
-            "max": 786768.0,
-            "avg": 786768.0,
-            "sum": 786768.0,
+            "first": 655640.0,
+            "last": 655640.0,
+            "min": 655640.0,
+            "max": 655640.0,
+            "avg": 655640.0,
+            "sum": 655640.0,
             "samples": 1
           },
           "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
@@ -221,31 +261,13 @@
             "sum": 24528.0,
             "samples": 1
           },
-          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
-            "first": 400216.0,
-            "last": 400216.0,
-            "min": 400216.0,
-            "max": 400216.0,
-            "avg": 400216.0,
-            "sum": 400216.0,
-            "samples": 1
-          },
           "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
-            "first": 2425856.0,
-            "last": 2425856.0,
-            "min": 2425856.0,
-            "max": 2425856.0,
-            "avg": 2425856.0,
-            "sum": 2425856.0,
-            "samples": 1
-          },
-          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
-            "first": 427912.0,
-            "last": 427912.0,
-            "min": 427912.0,
-            "max": 427912.0,
-            "avg": 427912.0,
-            "sum": 427912.0,
+            "first": 1659960.0,
+            "last": 1659960.0,
+            "min": 1659960.0,
+            "max": 1659960.0,
+            "avg": 1659960.0,
+            "sum": 1659960.0,
             "samples": 1
           }
         }
@@ -256,25 +278,123 @@
       "target": "TicTackSv",
       "name": "warm-noop-500",
       "phase": "load",
-      "elapsed_ms": 1180.07,
+      "elapsed_ms": 1228.07,
       "samples_ms": [
-        1180.07
+        1228.07
       ],
-      "cpu_1c_pct": 82.2,
-      "cpu_all_pct": 13.7,
-      "private_mb": 64.9,
-      "peak_ws_mb": 64.9,
+      "cpu_1c_pct": 86.31,
+      "cpu_all_pct": 14.38,
+      "private_mb": 14.5,
+      "peak_ws_mb": 64.0,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 137,
+      "hard_fault_bytes": 0,
+      "handles": 135,
       "threads": 18,
       "mbps": null,
       "stats": {
         "calls": 1,
-        "total_ms": 1180.07,
-        "avg_ms": 1180.07,
-        "med_ms": 1180.07,
-        "min_ms": 1180.07,
-        "max_ms": 1180.07,
+        "total_ms": 1228.07,
+        "avg_ms": 1228.07,
+        "med_ms": 1228.07,
+        "min_ms": 1228.07,
+        "max_ms": 1228.07,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 5,
+        "thread_states": "Sl+:4, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": null,
+        "counters": {}
+      }
+    },
+    {
+      "id": "cp-full",
+      "target": "Corpus",
+      "name": "image-full-32MiB",
+      "phase": "load",
+      "elapsed_ms": 1100.66,
+      "samples_ms": [
+        1100.66
+      ],
+      "cpu_1c_pct": 5.45,
+      "cpu_all_pct": 0.91,
+      "private_mb": 3.1,
+      "peak_ws_mb": 25.6,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 97,
+      "threads": 6,
+      "mbps": 29.1,
+      "stats": {
+        "calls": 1,
+        "total_ms": 1100.66,
+        "avg_ms": 1100.66,
+        "med_ms": 1100.66,
+        "min_ms": 1100.66,
+        "max_ms": 1100.66,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": "Corpus!TicTack.BufferedLogger..ctor",
+        "counters": {}
+      }
+    },
+    {
+      "id": "cp-inc",
+      "target": "Corpus",
+      "name": "image-inc-32MiB",
+      "phase": "load",
+      "elapsed_ms": 738.32,
+      "samples_ms": [
+        738.32
+      ],
+      "cpu_1c_pct": 79.91,
+      "cpu_all_pct": 13.32,
+      "private_mb": 30.5,
+      "peak_ws_mb": 82.9,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 102,
+      "threads": 18,
+      "mbps": 43.3,
+      "stats": {
+        "calls": 1,
+        "total_ms": 738.32,
+        "avg_ms": 738.32,
+        "med_ms": 738.32,
+        "min_ms": 738.32,
+        "max_ms": 738.32,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -298,121 +418,31 @@
       }
     },
     {
-      "id": "cp-full",
-      "target": "Corpus",
-      "name": "image-full-32MiB",
-      "phase": "load",
-      "elapsed_ms": 1210.64,
-      "samples_ms": [
-        1210.64
-      ],
-      "cpu_1c_pct": 80.95,
-      "cpu_all_pct": 13.49,
-      "private_mb": 126.3,
-      "peak_ws_mb": 126.3,
-      "io_rate_mbps": null,
-      "handles": 0,
-      "threads": 20,
-      "mbps": 26.4,
-      "stats": {
-        "calls": 1,
-        "total_ms": 1210.64,
-        "avg_ms": 1210.64,
-        "med_ms": 1210.64,
-        "min_ms": 1210.64,
-        "max_ms": 1210.64,
-        "stddev_ms": 0.0
-      },
-      "telemetry": {
-        "providers": [],
-        "gc_gen0": null,
-        "gc_gen1": null,
-        "gc_gen2": null,
-        "gc_pause_pct": null,
-        "gcstats_events": null,
-        "gcstats_alloc_large": null,
-        "heap_delta_kb": null,
-        "pstacks_threads": null,
-        "pstacks_contention": null,
-        "os_threads": 20,
-        "thread_states": "Sl+:20",
-        "tp_threads_max": null,
-        "tp_queue_max": null,
-        "lock_contentions": null,
-        "top_managed_frame": null,
-        "counters": {}
-      }
-    },
-    {
-      "id": "cp-inc",
-      "target": "Corpus",
-      "name": "image-inc-32MiB",
-      "phase": "load",
-      "elapsed_ms": 728.54,
-      "samples_ms": [
-        728.54
-      ],
-      "cpu_1c_pct": 82.36,
-      "cpu_all_pct": 13.73,
-      "private_mb": 84.1,
-      "peak_ws_mb": 84.1,
-      "io_rate_mbps": null,
-      "handles": 97,
-      "threads": 20,
-      "mbps": 43.9,
-      "stats": {
-        "calls": 1,
-        "total_ms": 728.54,
-        "avg_ms": 728.54,
-        "med_ms": 728.54,
-        "min_ms": 728.54,
-        "max_ms": 728.54,
-        "stddev_ms": 0.0
-      },
-      "telemetry": {
-        "providers": [],
-        "gc_gen0": null,
-        "gc_gen1": null,
-        "gc_gen2": null,
-        "gc_pause_pct": null,
-        "gcstats_events": null,
-        "gcstats_alloc_large": null,
-        "heap_delta_kb": null,
-        "pstacks_threads": null,
-        "pstacks_contention": null,
-        "os_threads": 7,
-        "thread_states": "Sl+:6, Rl+:1",
-        "tp_threads_max": null,
-        "tp_queue_max": null,
-        "lock_contentions": null,
-        "top_managed_frame": null,
-        "counters": {}
-      }
-    },
-    {
       "id": "cp-verify",
       "target": "Corpus",
       "name": "deep-verify",
       "phase": "load",
-      "elapsed_ms": 525.12,
+      "elapsed_ms": 526.95,
       "samples_ms": [
-        525.12
+        526.95
       ],
-      "cpu_1c_pct": 60.94,
-      "cpu_all_pct": 10.16,
-      "private_mb": 50.7,
-      "peak_ws_mb": 50.7,
+      "cpu_1c_pct": 64.52,
+      "cpu_all_pct": 10.75,
+      "private_mb": 7.0,
+      "peak_ws_mb": 50.9,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 101,
-      "threads": 15,
-      "mbps": 60.9,
+      "hard_fault_bytes": 0,
+      "handles": 102,
+      "threads": 14,
+      "mbps": 60.7,
       "stats": {
         "calls": 1,
-        "total_ms": 525.12,
-        "avg_ms": 525.12,
-        "med_ms": 525.12,
-        "min_ms": 525.12,
-        "max_ms": 525.12,
+        "total_ms": 526.95,
+        "avg_ms": 526.95,
+        "med_ms": 526.95,
+        "min_ms": 526.95,
+        "max_ms": 526.95,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -426,8 +456,8 @@
         "heap_delta_kb": null,
         "pstacks_threads": null,
         "pstacks_contention": null,
-        "os_threads": 7,
-        "thread_states": "Sl+:6, Rl+:1",
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
         "tp_threads_max": null,
         "tp_queue_max": null,
         "lock_contentions": null,
@@ -440,25 +470,27 @@
       "target": "Corpus",
       "name": "export-vhdx-32MiB",
       "phase": "load",
-      "elapsed_ms": 716.43,
+      "elapsed_ms": 745.7,
       "samples_ms": [
-        716.43
+        745.7
       ],
-      "cpu_1c_pct": 92.12,
-      "cpu_all_pct": 15.35,
-      "private_mb": 170.4,
-      "peak_ws_mb": 170.4,
+      "cpu_1c_pct": 87.17,
+      "cpu_all_pct": 14.53,
+      "private_mb": 77.9,
+      "peak_ws_mb": 131.4,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 103,
-      "threads": 19,
-      "mbps": 44.7,
+      "hard_fault_bytes": 0,
+      "handles": 101,
+      "threads": 18,
+      "mbps": 42.9,
       "stats": {
         "calls": 1,
-        "total_ms": 716.43,
-        "avg_ms": 716.43,
-        "med_ms": 716.43,
-        "min_ms": 716.43,
-        "max_ms": 716.43,
+        "total_ms": 745.7,
+        "avg_ms": 745.7,
+        "med_ms": 745.7,
+        "min_ms": 745.7,
+        "max_ms": 745.7,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -472,8 +504,8 @@
         "heap_delta_kb": null,
         "pstacks_threads": null,
         "pstacks_contention": null,
-        "os_threads": 7,
-        "thread_states": "Sl+:6, Rl+:1",
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
         "tp_threads_max": null,
         "tp_queue_max": null,
         "lock_contentions": null,
@@ -486,25 +518,27 @@
       "target": "Corpus",
       "name": "export-ova-32MiB",
       "phase": "load",
-      "elapsed_ms": 723.03,
+      "elapsed_ms": 745.42,
       "samples_ms": [
-        723.03
+        745.42
       ],
-      "cpu_1c_pct": 100.96,
-      "cpu_all_pct": 16.83,
-      "private_mb": 173.8,
-      "peak_ws_mb": 173.8,
+      "cpu_1c_pct": 110.01,
+      "cpu_all_pct": 18.34,
+      "private_mb": 74.4,
+      "peak_ws_mb": 126.0,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 99,
-      "threads": 20,
-      "mbps": 44.3,
+      "hard_fault_bytes": 0,
+      "handles": 104,
+      "threads": 19,
+      "mbps": 42.9,
       "stats": {
         "calls": 1,
-        "total_ms": 723.03,
-        "avg_ms": 723.03,
-        "med_ms": 723.03,
-        "min_ms": 723.03,
-        "max_ms": 723.03,
+        "total_ms": 745.42,
+        "avg_ms": 745.42,
+        "med_ms": 745.42,
+        "min_ms": 745.42,
+        "max_ms": 745.42,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -518,8 +552,8 @@
         "heap_delta_kb": null,
         "pstacks_threads": null,
         "pstacks_contention": null,
-        "os_threads": 7,
-        "thread_states": "Sl+:6, Rl+:1",
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
         "tp_threads_max": null,
         "tp_queue_max": null,
         "lock_contentions": null,
@@ -532,25 +566,27 @@
       "target": "Corpus",
       "name": "gc-prune",
       "phase": "load",
-      "elapsed_ms": 506.11,
+      "elapsed_ms": 515.77,
       "samples_ms": [
-        506.11
+        515.77
       ],
-      "cpu_1c_pct": 61.25,
-      "cpu_all_pct": 10.21,
-      "private_mb": 48.6,
-      "peak_ws_mb": 48.6,
+      "cpu_1c_pct": 62.04,
+      "cpu_all_pct": 10.34,
+      "private_mb": 7.8,
+      "peak_ws_mb": 55.0,
+      "io_bytes": 0,
       "io_rate_mbps": null,
-      "handles": 101,
-      "threads": 16,
+      "hard_fault_bytes": 0,
+      "handles": 104,
+      "threads": 15,
       "mbps": null,
       "stats": {
         "calls": 1,
-        "total_ms": 506.11,
-        "avg_ms": 506.11,
-        "med_ms": 506.11,
-        "min_ms": 506.11,
-        "max_ms": 506.11,
+        "total_ms": 515.77,
+        "avg_ms": 515.77,
+        "med_ms": 515.77,
+        "min_ms": 515.77,
+        "max_ms": 515.77,
         "stddev_ms": 0.0
       },
       "telemetry": {
@@ -564,8 +600,8 @@
         "heap_delta_kb": null,
         "pstacks_threads": null,
         "pstacks_contention": null,
-        "os_threads": 7,
-        "thread_states": "Sl+:6, Rl+:1",
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
         "tp_threads_max": null,
         "tp_queue_max": null,
         "lock_contentions": null,
@@ -579,7 +615,7 @@
       "suite": "corpus-unit-perf",
       "name": "verify_overhead_pct",
       "unit": "pct",
-      "value": 44.22
+      "value": 39.48
     },
     {
       "suite": "corpus-unit-perf",
@@ -591,7 +627,7 @@
       "suite": "corpus-unit-perf",
       "name": "zstd_l3_text_encode_ms",
       "unit": "ms",
-      "value": 2.04
+      "value": 0.3
     },
     {
       "suite": "corpus-unit-perf",
@@ -603,49 +639,49 @@
       "suite": "corpus-unit-perf",
       "name": "zstd_l3_mixed_encode_ms",
       "unit": "ms",
-      "value": 8.8
+      "value": 1.71
     },
     {
       "suite": "corpus-unit-perf",
       "name": "direct_export_ovf_ms",
       "unit": "ms",
-      "value": 442.2
+      "value": 385.06
     },
     {
       "suite": "corpus-unit-perf",
       "name": "direct_export_ova_ms",
       "unit": "ms",
-      "value": 457.28
+      "value": 622.84
     },
     {
       "suite": "corpus-unit-perf",
       "name": "store_export_raw_ms",
       "unit": "ms",
-      "value": 311.21
+      "value": 281.08
     },
     {
       "suite": "corpus-unit-perf",
       "name": "store_export_vhdx_ms",
       "unit": "ms",
-      "value": 357.21
+      "value": 471.35
     },
     {
       "suite": "corpus-unit-perf",
       "name": "store_export_ovf_ms",
       "unit": "ms",
-      "value": 619.9
+      "value": 611.54
     },
     {
       "suite": "corpus-unit-perf",
       "name": "zstd_sidecar_ms",
       "unit": "ms",
-      "value": 1553.11
+      "value": 1176.95
     },
     {
       "suite": "tictack-unit-perf",
       "name": "large_file_64mb_alloc_bytes",
       "unit": "bytes",
-      "value": 267376.0
+      "value": 265296.0
     },
     {
       "suite": "tictack-unit-perf",
@@ -657,7 +693,7 @@
       "suite": "tictack-unit-perf",
       "name": "statedb_getstates_151k_alloc_bytes",
       "unit": "bytes",
-      "value": 58660960.0
+      "value": 58669152.0
     },
     {
       "suite": "tictack-unit-perf",
@@ -669,13 +705,13 @@
       "suite": "tictack-unit-perf",
       "name": "warm_resync_200_alloc_bytes",
       "unit": "bytes",
-      "value": 673928.0
+      "value": 676368.0
     },
     {
       "suite": "tictack-unit-perf",
       "name": "initial_sync_1k_alloc_per_file_bytes",
       "unit": "bytes",
-      "value": 15992.02
+      "value": 16156.29
     },
     {
       "suite": "tictack-unit-perf",
@@ -687,8 +723,8 @@
       "suite": "tictack-unit-perf",
       "name": "file_accessor_openread_alloc_bytes",
       "unit": "bytes",
-      "value": 4800.0
+      "value": 4784.0
     }
   ],
-  "ascii_summary": "# TicTack & Corpus Performance Summary \u2014 20261201-092352\n\n- os: `linux` | mode: `ci` | git_sha: `d0079a8` | cpus: `6` | pmu: `locked` | cache_dropped: `False`\n\n ** Binary Footprint Summary (binary_footprint_sum):\n\n CPU 1c (%)  CPU All (%)  Cycles Delta  Private (MB)  Peak WS (MB)  IO (MB/s)  GC 0/1/2  GC Pause%  Heap Delta (KB)  Handles  Threads  Target / Phase              \n ----------  -----------  ------------  ------------  ------------  ---------  --------  ---------  ---------------  -------  -------  ----------------------------\n        0.0          0.0           n/a           2.2           2.2        0.1  n/a             n/a              n/a       72        1  TicTackSv (idle)            \n       43.0          7.2           n/a          56.6          56.6        n/a  n/a             n/a              n/a        0       16  TicTackSv (cold-initial-500)\n       82.2         13.7           n/a          64.9          64.9        n/a  n/a             n/a              n/a      137       18  TicTackSv (warm-noop-500)   \n       81.0         13.5           n/a         126.3         126.3        n/a  n/a             n/a              n/a        0       20  Corpus (image-full-32MiB)   \n       82.4         13.7           n/a          84.1          84.1        n/a  n/a             n/a              n/a       97       20  Corpus (image-inc-32MiB)    \n       60.9         10.2           n/a          50.7          50.7        n/a  n/a             n/a              n/a      101       15  Corpus (deep-verify)        \n       92.1         15.3           n/a         170.4         170.4        n/a  n/a             n/a              n/a      103       19  Corpus (export-vhdx-32MiB)  \n      101.0         16.8           n/a         173.8         173.8        n/a  n/a             n/a              n/a       99       20  Corpus (export-ova-32MiB)   \n       61.2         10.2           n/a          48.6          48.6        n/a  n/a             n/a              n/a      101       16  Corpus (gc-prune)           \n\n ** TicTack File Sync Summary (tictack_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MB/s  IO Ampl  Name            \n --------  ----------  -----  --------  --------  --------  --------  -----------  ----  -------  ----------------\n     59.3      1722.0      1    1722.0    1722.0    1722.0    1722.0          0.0   0.7      n/a  cold-initial-500\n     40.7      1180.1      1    1180.1    1180.1    1180.1    1180.1          0.0   n/a      n/a  warm-noop-500   \n\n ** Corpus VSS / NTFS / Export Summary (corpus_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MiB/s  Ratio%  Name             \n --------  ----------  -----  --------  --------  --------  --------  -----------  -----  ------  -----------------\n     27.5      1210.6      1    1210.6    1210.6    1210.6    1210.6          0.0   26.4     n/a  image-full-32MiB \n     16.5       728.5      1     728.5     728.5     728.5     728.5          0.0   43.9     n/a  image-inc-32MiB  \n     16.4       723.0      1     723.0     723.0     723.0     723.0          0.0   44.3     n/a  export-ova-32MiB \n     16.2       716.4      1     716.4     716.4     716.4     716.4          0.0   44.7     n/a  export-vhdx-32MiB\n     11.9       525.1      1     525.1     525.1     525.1     525.1          0.0   60.9     n/a  deep-verify      \n     11.5       506.1      1     506.1     506.1     506.1     506.1          0.0    n/a     n/a  gc-prune         \n\n ** Threads Usage Summary (threads_usage_sum):\n\n Total  TP Threads  TP Queue  Contentions  Top States/Waits  Top Managed Frame                 Target / Phase              \n -----  ----------  --------  -----------  ----------------  --------------------------------  ----------------------------\n     1         n/a       n/a          n/a  S:1               n/a                               TicTackSv (idle)            \n    16         n/a       n/a          n/a  Sl+:14, Rl+:2     TicTackSv!TicTack.Program.<Main>  TicTackSv (cold-initial-500)\n    18         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                               TicTackSv (warm-noop-500)   \n    20         n/a       n/a          n/a  Sl+:20            n/a                               Corpus (image-full-32MiB)   \n    20         n/a       n/a          n/a  Sl+:6, Rl+:1      n/a                               Corpus (image-inc-32MiB)    \n    15         n/a       n/a          n/a  Sl+:6, Rl+:1      n/a                               Corpus (deep-verify)        \n    19         n/a       n/a          n/a  Sl+:6, Rl+:1      n/a                               Corpus (export-vhdx-32MiB)  \n    20         n/a       n/a          n/a  Sl+:6, Rl+:1      n/a                               Corpus (export-ova-32MiB)   \n    16         n/a       n/a          n/a  Sl+:6, Rl+:1      n/a                               Corpus (gc-prune)           \n\n ** Unit Perf Invariants Summary (unit_perf_sum):\n\n Suite              Metric                                      Value  Unit \n -----------------  ------------------------------------  -----------  -----\n corpus-unit-perf   verify_overhead_pct                         44.22  pct  \n corpus-unit-perf   zstd_l3_text_ratio_pct                       0.01  pct  \n corpus-unit-perf   zstd_l3_text_encode_ms                       2.04  ms   \n corpus-unit-perf   zstd_l3_mixed_ratio_pct                     50.02  pct  \n corpus-unit-perf   zstd_l3_mixed_encode_ms                      8.80  ms   \n corpus-unit-perf   direct_export_ovf_ms                       442.20  ms   \n corpus-unit-perf   direct_export_ova_ms                       457.28  ms   \n corpus-unit-perf   store_export_raw_ms                        311.21  ms   \n corpus-unit-perf   store_export_vhdx_ms                       357.21  ms   \n corpus-unit-perf   store_export_ovf_ms                        619.90  ms   \n corpus-unit-perf   zstd_sidecar_ms                           1553.11  ms   \n tictack-unit-perf  large_file_64mb_alloc_bytes             267376.00  bytes\n tictack-unit-perf  hash_vs_size_extra_alloc_bytes               0.00  bytes\n tictack-unit-perf  statedb_getstates_151k_alloc_bytes    58660960.00  bytes\n tictack-unit-perf  hash_fallback_src_opens                     30.00  opens\n tictack-unit-perf  warm_resync_200_alloc_bytes             673928.00  bytes\n tictack-unit-perf  initial_sync_1k_alloc_per_file_bytes     15992.02  bytes\n tictack-unit-perf  hash_fastpath_src_opens                     20.00  opens\n tictack-unit-perf  file_accessor_openread_alloc_bytes        4800.00  bytes\n\n ** Code Quality & Static Gate Summary (code_quality_sum):\n\n Check                            Result  Status\n -------------------------------  ------  ------\n Build warnings (TicTack+Corpus)       0  PASS  \n Unit + Soak tests failed              0  PASS  \n semgrep r/csharp (src+corpus)      None  SKIP  \n ast-grep scan (rules/)             None  SKIP  \n ripwire --quality-delta gating     None  PASS  \n"
+  "ascii_summary": "# TicTack & Corpus Performance Summary \u2014 20261220-165808\n\n- os: `linux` | mode: `ci` | git_sha: `1bda1ca` | cpus: `6` | pmu: `locked` | cache_dropped: `False`\n\n ** Binary Footprint Summary (binary_footprint_sum):\n\n CPU 1c (%)  CPU All (%)  Cycles Delta  Private (MB)  Peak WS (MB)  IO (MB/s)  GC 0/1/2  GC Pause%  Heap Delta (KB)  Handles  Threads  Target / Phase              \n ----------  -----------  ------------  ------------  ------------  ---------  --------  ---------  ---------------  -------  -------  ----------------------------\n        0.0          0.0           n/a           0.1           2.2        n/a  n/a             n/a              n/a       76        1  TicTackSv (idle)            \n      101.2         16.9           n/a          18.6          68.9        n/a  n/a             n/a              n/a      103       19  TicTackSv (cold-initial-500)\n       86.3         14.4           n/a          14.5          64.0        n/a  n/a             n/a              n/a      135       18  TicTackSv (warm-noop-500)   \n        5.5          0.9           n/a           3.1          25.6        n/a  n/a             n/a              n/a       97        6  Corpus (image-full-32MiB)   \n       79.9         13.3           n/a          30.5          82.9        n/a  n/a             n/a              n/a      102       18  Corpus (image-inc-32MiB)    \n       64.5         10.8           n/a           7.0          50.9        n/a  n/a             n/a              n/a      102       14  Corpus (deep-verify)        \n       87.2         14.5           n/a          77.9         131.4        n/a  n/a             n/a              n/a      101       18  Corpus (export-vhdx-32MiB)  \n      110.0         18.3           n/a          74.4         126.0        n/a  n/a             n/a              n/a      104       19  Corpus (export-ova-32MiB)   \n       62.0         10.3           n/a           7.8          55.0        n/a  n/a             n/a              n/a      104       15  Corpus (gc-prune)           \n\n ** TicTack File Sync Summary (tictack_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MB/s  IO Ampl  Name            \n --------  ----------  -----  --------  --------  --------  --------  -----------  ----  -------  ----------------\n     58.3      1718.6      1    1718.6    1718.6    1718.6    1718.6          0.0   0.7      n/a  cold-initial-500\n     41.7      1228.1      1    1228.1    1228.1    1228.1    1228.1          0.0   n/a      n/a  warm-noop-500   \n\n ** Corpus VSS / NTFS / Export Summary (corpus_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MiB/s  Ratio%  Name             \n --------  ----------  -----  --------  --------  --------  --------  -----------  -----  ------  -----------------\n     25.2      1100.7      1    1100.7    1100.7    1100.7    1100.7          0.0   29.1     n/a  image-full-32MiB \n     17.1       745.7      1     745.7     745.7     745.7     745.7          0.0   42.9     n/a  export-vhdx-32MiB\n     17.0       745.4      1     745.4     745.4     745.4     745.4          0.0   42.9     n/a  export-ova-32MiB \n     16.9       738.3      1     738.3     738.3     738.3     738.3          0.0   43.3     n/a  image-inc-32MiB  \n     12.1       527.0      1     527.0     527.0     527.0     527.0          0.0   60.7     n/a  deep-verify      \n     11.8       515.8      1     515.8     515.8     515.8     515.8          0.0    n/a     n/a  gc-prune         \n\n ** Threads Usage Summary (threads_usage_sum):\n\n Total  TP Threads  TP Queue  Contentions  Top States/Waits  Top Managed Frame                    Target / Phase              \n -----  ----------  --------  -----------  ----------------  -----------------------------------  ----------------------------\n     1         n/a       n/a          n/a  S:1               n/a                                  TicTackSv (idle)            \n    19         n/a       n/a          n/a  Sl+:4, Rl+:1      TicTackSv!TicTack.Config.Load        TicTackSv (cold-initial-500)\n    18         n/a       n/a          n/a  Sl+:4, Rl+:1      n/a                                  TicTackSv (warm-noop-500)   \n     6         n/a       n/a          n/a  Sl+:5, Rl+:1      Corpus!TicTack.BufferedLogger..ctor  Corpus (image-full-32MiB)   \n    18         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                                  Corpus (image-inc-32MiB)    \n    14         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                                  Corpus (deep-verify)        \n    18         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                                  Corpus (export-vhdx-32MiB)  \n    19         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                                  Corpus (export-ova-32MiB)   \n    15         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                                  Corpus (gc-prune)           \n\n ** Unit Perf Invariants Summary (unit_perf_sum):\n\n Suite              Metric                                      Value  Unit \n -----------------  ------------------------------------  -----------  -----\n corpus-unit-perf   verify_overhead_pct                         39.48  pct  \n corpus-unit-perf   zstd_l3_text_ratio_pct                       0.01  pct  \n corpus-unit-perf   zstd_l3_text_encode_ms                       0.30  ms   \n corpus-unit-perf   zstd_l3_mixed_ratio_pct                     50.02  pct  \n corpus-unit-perf   zstd_l3_mixed_encode_ms                      1.71  ms   \n corpus-unit-perf   direct_export_ovf_ms                       385.06  ms   \n corpus-unit-perf   direct_export_ova_ms                       622.84  ms   \n corpus-unit-perf   store_export_raw_ms                        281.08  ms   \n corpus-unit-perf   store_export_vhdx_ms                       471.35  ms   \n corpus-unit-perf   store_export_ovf_ms                        611.54  ms   \n corpus-unit-perf   zstd_sidecar_ms                           1176.95  ms   \n tictack-unit-perf  large_file_64mb_alloc_bytes             265296.00  bytes\n tictack-unit-perf  hash_vs_size_extra_alloc_bytes               0.00  bytes\n tictack-unit-perf  statedb_getstates_151k_alloc_bytes    58669152.00  bytes\n tictack-unit-perf  hash_fallback_src_opens                     30.00  opens\n tictack-unit-perf  warm_resync_200_alloc_bytes             676368.00  bytes\n tictack-unit-perf  initial_sync_1k_alloc_per_file_bytes     16156.29  bytes\n tictack-unit-perf  hash_fastpath_src_opens                     20.00  opens\n tictack-unit-perf  file_accessor_openread_alloc_bytes        4784.00  bytes\n\n ** Code Quality & Static Gate Summary (code_quality_sum):\n\n Check                            Result  Status\n -------------------------------  ------  ------\n Build warnings (TicTack+Corpus)       0  PASS  \n Unit + Soak tests failed              0  PASS  \n semgrep r/csharp (src+corpus)      None  SKIP  \n ast-grep scan (rules/)             None  SKIP  \n ripwire --quality-delta gating     None  PASS  \n"
 }

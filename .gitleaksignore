@@ -1,0 +1,3 @@
+# Verified historical false positives in git history (docs diagram prose + unit test filename).
+dd738950b4f38830bf046caa74869a81066f4eb0:docs/index.html:generic-api-key:1055
+05fe5fbaec7e3a4849c4eeacd7d0a6624d1a0b7d:corpus/tests/CryptoTests.cs:generic-api-key:87
