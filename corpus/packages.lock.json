@@ -4,18 +4,18 @@
     "net11.0-windows7.0": {
       "LTRData.DiscUtils.Vhdx": {
         "type": "Direct",
-        "requested": "[1.0.90, )",
-        "resolved": "1.0.90",
-        "contentHash": "LHGseHWzc/dX6Nzrk/X07ILEYoBOwkplaGZxvYLZOF3iBksTU1PJbb5Py705YsPpD+R72OuADo/ATHUYDupQ/w==",
+        "requested": "[1.0.92, )",
+        "resolved": "1.0.92",
+        "contentHash": "BKrzn1zz8oCbIzrWOrX+L0ITO2MlP6KGhHA2VOu2BJgisg5Qz0Hf/7eFWjS+3RMQO7Q2eZan/zzzgWbyqmcFTQ==",
         "dependencies": {
-          "LTRData.DiscUtils.Core": "1.0.90"
+          "LTRData.DiscUtils.Core": "1.0.92"
         }
       },
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.259, )",
-        "resolved": "3.0.259",
-        "contentHash": "WhnkpMzWWsUhdEEyPVXRVZx1maVnfymzJuzZn3bkDsgrgFd4WxKfCLzG1ZK7k0dmuJC8T9IAM72UwYaA1wmF/Q=="
+        "requested": "[3.0.355, )",
+        "resolved": "3.0.355",
+        "contentHash": "MVFGOHOsHCqPPp3Bzmkzrp36/fNQFzl7Sz6Dt5BXGlLa1vWsSMxxJNn981pzY3mJT/H9NbpOHPA+mZXzsCcv5Q=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "Direct",
@@ -48,24 +48,24 @@
       },
       "LTRData.DiscUtils.Core": {
         "type": "Transitive",
-        "resolved": "1.0.90",
-        "contentHash": "9nNWwk7l4andh54Sk0TbualktJ299x49g/449xBn624T44WYdB0q8CrbO2W3+8MwyNuy3eDE4LGL8eQnjwKm2Q==",
+        "resolved": "1.0.92",
+        "contentHash": "ysVu86eeU+ue8xVTDWXZcso7KmzVlPL3d0XCiLv9j+QT4k709rL9hoS2Cz/FouOfzMpethv14HRnK4gCMkMKAA==",
         "dependencies": {
-          "LTRData.DiscUtils.Streams": "1.0.90"
+          "LTRData.DiscUtils.Streams": "1.0.92"
         }
       },
       "LTRData.DiscUtils.Streams": {
         "type": "Transitive",
-        "resolved": "1.0.90",
-        "contentHash": "gh3aYa0S+/YNmkWzLMiMSpjCrxeB7sSbQB7eMJBrjap8gbHhrcAHS9bOEwDUowUixHOOz9ZjQiVqXTTUMT4inw==",
+        "resolved": "1.0.92",
+        "contentHash": "GGKrLKaK3Y7EngAiWz1PqV6CK902tjztpcODSz/+uoDqbhvgkIN7KMuMGxYOQhytIxoH1XVICY68fbvt3m4tLA==",
         "dependencies": {
-          "LTRData.Extensions": "1.0.23"
+          "LTRData.Extensions": "1.0.24"
         }
       },
       "LTRData.Extensions": {
         "type": "Transitive",
-        "resolved": "1.0.23",
-        "contentHash": "K+Lb4/siT7+K50r4kndp5QaJLgupf5zE4qe8QxqwF0uSAiZtodsiFc3+i9IQpkGGMDwi83isG9qYA3JOJrO7UA=="
+        "resolved": "1.0.24",
+        "contentHash": "Tmkv948Mxrw7NO4gxNKvB9VDUMzcH1pv4TC07BWSFEsYTpc7H01bIstpclnDXQoKahrgGqrxo8VqE6BmK/9fug=="
       },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",
