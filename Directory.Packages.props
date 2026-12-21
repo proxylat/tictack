@@ -8,7 +8,7 @@
     <PackageVersion Include="LTRData.DiscUtils.Vhdx" Version="1.0.90" />
     <PackageVersion Include="Meziantou.Analyzer" Version="3.0.259" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="SharpFuzz" Version="2.2.0" />
     <PackageVersion Include="System.Diagnostics.EventLog" Version="11.0.1" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
