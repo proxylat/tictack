@@ -63,9 +63,9 @@
       },
       "YamlDotNet": {
         "type": "Direct",
-        "requested": "[16.3.0, )",
-        "resolved": "16.3.0",
-        "contentHash": "SgMOdxbz8X65z8hraIs6hOEdnkH6hESTAIUa7viEngHOYaH+6q5XJmwr1+yb9vJpNQ19hCQY69xbFsLtXpobQA=="
+        "requested": "[18.1.1, )",
+        "resolved": "18.1.1",
+        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -180,7 +180,7 @@
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "System.Diagnostics.EventLog": "[11.0.1, )",
           "System.ServiceProcess.ServiceController": "[11.0.1, )",
-          "YamlDotNet": "[16.3.0, )"
+          "YamlDotNet": "[18.1.1, )"
         }
       }
     }
