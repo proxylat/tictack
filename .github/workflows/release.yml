@@ -107,6 +107,10 @@ jobs:
           $asmVer = ($tag -split '-')[0]
           dotnet publish src/TicTack.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o service/win
           Remove-Item service/win/*.dll, service/win/*.runtimeconfig.json, service/win/*.deps.json, service/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
+      - name: BinSkim binary security check (Windows TicTackSv)
+        run: |
+          dotnet tool install --global Microsoft.CodeAnalysis.BinSkim --version 4.4.9.15
+          & "$env:USERPROFILE\.dotnet\tools\binskim.exe" analyze service/win/TicTackSv.exe --output binskim-tictack-win.sarif --force
       - name: Build installer and portable zip
         env:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
@@ -159,6 +163,8 @@ jobs:
             -p:Version="$TAG" -p:FileVersion="$ASM_VER" -p:AssemblyVersion="$ASM_VER" \
             -p:InformationalVersion="$TAG" -p:IncludeSourceRevisionInInformationalVersion=false \
             -o publish/linux
+          dotnet tool install --global Microsoft.CodeAnalysis.BinSkim --version 4.4.9.15
+          "$HOME/.dotnet/tools/binskim" analyze publish/linux/TicTackSv --output binskim-tictack-linux.sarif --force
           mkdir -p dist-linux stage-tar
           cp publish/linux/TicTackSv stage-tar/
           [ -f publish/linux/libe_sqlite3.so ] && cp publish/linux/libe_sqlite3.so stage-tar/
@@ -346,6 +352,8 @@ jobs:
           $asmVer = ($tag -split '-')[0]
           dotnet publish corpus/Corpus.csproj -p:PublishProfile=Aot -p:Version=$tag -p:FileVersion=$asmVer -p:AssemblyVersion=$asmVer -p:InformationalVersion=$tag -p:IncludeSourceRevisionInInformationalVersion=false -o corpus/win
           Remove-Item corpus/win/*.dll, corpus/win/*.runtimeconfig.json, corpus/win/*.deps.json, corpus/win/*.pdb -Exclude e_sqlite3.dll -ErrorAction SilentlyContinue
+          dotnet tool install --global Microsoft.CodeAnalysis.BinSkim --version 4.4.9.15
+          & "$env:USERPROFILE\.dotnet\tools\binskim.exe" analyze corpus/win/Corpus.exe --output binskim-corpus-win.sarif --force
           New-Item -ItemType Directory -Force -Path dist-corpus, stage-corpus | Out-Null
           Copy-Item corpus/win/Corpus.exe, corpus/win/e_sqlite3.dll, corpus/win/config_corpus.yaml.example, LICENSE stage-corpus/
           Compress-Archive -Path stage-corpus/* -DestinationPath "dist-corpus/Corpus-$tag-win-x64-portable.zip" -Force
