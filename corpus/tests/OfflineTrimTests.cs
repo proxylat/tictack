@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 12.14 tests: footprint-trim ops as caller-supplied data + one
+// footprint-trim ops as caller-supplied data + one
 // executor. All drive the fake runner (Linux-green); the DISM/powercfg
 // path is Windows-gated and on-box-unprobed — arg SHAPES below are from
 // DISM training knowledge, pinned so a VM run can diff them.

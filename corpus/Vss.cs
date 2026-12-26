@@ -11,7 +11,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Minimal writer-involved VSS requester (system-image-future.md §5 rung 3):
+    // Minimal writer-involved VSS requester:
     // in-box vssapi.dll, no AlphaVSS, no native shims, single-file publish
     // unaffected. V-table order + enum values verified against mingw-w64
     // vsbackup.h/vss.h (WIDL from the real IDL) — notably IVssAsync is

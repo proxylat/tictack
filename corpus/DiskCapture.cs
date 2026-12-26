@@ -31,7 +31,7 @@ namespace Corpus
         public static DiskCapturePlan BuildPlan(int diskNumber, ILogger log)
             => BuildPlan(diskNumber, log, useUnbuffered: true);
 
-        // §12.12 seam: --buffered-io passes false (default ON).
+        // seam: --buffered-io passes false (default ON).
         public static DiskCapturePlan BuildPlan(
             int diskNumber, ILogger log, bool useUnbuffered,
             bool strictWriters = true, bool skipRecovery = false,

@@ -5,7 +5,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Footprint trimming (system-image.md 12.14 third round): REMOVAL, not
+    // Footprint trimming: REMOVAL, not
     // compression — each op deletes something. Slots into
     // --prepare-universal (already services offline trees), never capture.
     // Offline OS component stripping is a deliberate non-goal: it breaks

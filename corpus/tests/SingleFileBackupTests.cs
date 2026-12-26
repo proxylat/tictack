@@ -2,7 +2,7 @@ using DiscUtils.Vhdx;
 
 namespace Corpus;
 
-// §12.1 tests. Windows-only seams (VirtDisk writes, real DISM) are
+// tests. Windows-only seams (VirtDisk writes, real DISM) are
 // platform-throw-pinned here; the on-box A/B and round trips are VM steps.
 // NOTE (wiring): the test project links corpus sources explicitly — this
 // file needs `<Compile Include="../SingleFileBackup.cs"

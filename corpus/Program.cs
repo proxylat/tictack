@@ -13,7 +13,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // System imaging CLI (system-image-future.md). Verbs: image a block
+    // System imaging CLI. Verbs: image a block
     // source, export/verify/list snapshots, build WinPE recovery media,
     // restore a snapshot to a disk/file, list disks, validate config.
     static partial class Program
@@ -349,7 +349,7 @@ namespace Corpus
                 case "optimize-wim": return RunOptimizeWim(cli.WimPath, cli.Recompress, log);
                 case "check-boot-mode": return RunCheckBootMode(cli.DiskArg, cli.Firmware, log);
                 case "check-repair": return RunCheckRepair(cli.DiskArg, log);
-                case "boot-verify": return RunBootVerify(cli.VhdxFlag, cli.VmNameFlag, cli.BootTimeoutFlag, cli.BootMemoryFlag, log);
+                case "boot-verify": return RunBootVerify(cli.VhdxFlag, cli.VmNameFlag, cli.BootTimeoutFlag, cli.BootMemoryFlag, log, cli.BootGen, !cli.SkipFsCheck);
                 default: return null;
             }
         }
@@ -407,7 +407,7 @@ namespace Corpus
                 case "restore":
                     return RunRestore(cfg, baseDir, cli.SnapshotArg, cli.Target, cli.StoreFlag, cli.IndexFlag, cli.ConfirmToken, cli.AllowBootDisk, cli.SkipVerify, cli.DryRun, log);
                 case "restore-disk":
-                    return RunRestoreDisk(cfg, baseDir, cli.LayoutArg, cli.PartitionsArg, cli.Target, cli.StoreFlag, cli.IndexFlag, cli.ConfirmToken, cli.AllowBootDisk, cli.SkipVerify, cli.DryRun, cli.RepairBoot, log);
+                    return RunRestoreDisk(cfg, baseDir, cli.LayoutArg, cli.PartitionsArg, cli.Target, cli.StoreFlag, cli.IndexFlag, cli.ConfirmToken, cli.AllowBootDisk, cli.SkipVerify, cli.DryRun, cli.RepairBoot, cli.ShrinkToFit, log);
                 case "gc":
                     using (StoreLock.Acquire(cfg.StorePath, cli.RetryLockFlag == null ? null : StoreLock.ParseRetryTimeout(cli.RetryLockFlag), log))
                         return RunGc(cfg, cli.DryRun, cli.Confirm, log, cli.KeepDaily, cli.KeepWeekly, cli.KeepMonthly, cli.KeepYearly);

@@ -9,7 +9,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // §12.6 differencing-VHDX incremental outputs: `--to-vhdx --parent
+    // differencing-VHDX incremental outputs: `--to-vhdx --parent
     // base.vhdx` writes dirty extents only into a child disk; the parent
     // supplies the rest via read fall-through (PAYLOAD_BLOCK_NOT_PRESENT =
     // ask the parent). Depth 1 is structural: the parent must be a full
@@ -20,7 +20,7 @@ namespace Corpus
     // with a parent locator; new Disk(childPath) resolves the parent for
     // read fall-through; DiskImageFile.NeedsParent + Information.HasParent /
     // ParentLocatorEntries (IDictionary<string,string>) give the depth-1
-    // check. No VirtDisk P/Invoke needed; the §12.1 writer spike stays shut.
+    // check. No VirtDisk P/Invoke needed; the writer spike stays shut.
     //
     // Parent identity (size+mtime+hash) lives in a sidecar JSON next to the
     // child (<child>.parent.json): the VHDX parent locator carries a path,
@@ -233,7 +233,7 @@ namespace Corpus
         private static string UnstableSuffix(List<long> unstableIndexes)
             => unstableIndexes.Count == 0 ? "" : $"; unstable chunks: {FormatIndexes(unstableIndexes)}";
 
-        // §12.6 dirty computation: chunk-wise compare of the live source
+        // dirty computation: chunk-wise compare of the live source
         // against the full parent VHDX on the store chunk grid. Byte
         // compare only — equality is all the child needs. Short parent
         // reads (parent smaller than the source) count as dirty; a parent

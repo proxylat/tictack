@@ -26,7 +26,7 @@ namespace Corpus
         bool AllowBootDisk = false,
         bool SkipVerify = false,
         bool DryRun = false,
-        // Item 5: orchestrated layout-recreate + bootloader reinstall (opt-in;
+        // orchestrated layout-recreate + bootloader reinstall (opt-in;
         // default false keeps the reviewed-manual printout path byte-identical).
         bool RepairBoot = false,
         IBootRepairRunner? BootRunner = null,
@@ -484,7 +484,7 @@ namespace Corpus
             return true;
         }
 
-        // Item 5 dry-run: checks run for real (a layout that would not repair
+        // dry-run: checks run for real (a layout that would not repair
         // fails the plan), the script apply stays unwritten.
         private void LogRepairPlan(DiskLayout layout, int targetDisk)
         {

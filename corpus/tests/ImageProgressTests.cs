@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using TicTack;
 
-// §12.10 image progress lines: `--image` (volume, landing, disk) logs
+// image progress lines: `--image` (volume, landing, disk) logs
 // restore-shaped `image N% (M MB/s)` at 2 Hz. Seeded fake-source tests:
 // lines appear, monotonic, end at 100%, completion line unchanged.
 public sealed class ImageProgressTests : IDisposable

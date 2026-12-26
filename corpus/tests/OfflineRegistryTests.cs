@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 8 tests: offline reg load → add → unload through the
+// offline reg load → add → unload through the
 // FakeRegistryRunner (Linux-green). reg.exe arg shapes pinned so a VM run
 // can diff them.
 public sealed class OfflineRegistryTests : IDisposable

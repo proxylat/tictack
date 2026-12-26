@@ -91,14 +91,14 @@ namespace Corpus
             if (budgetBytes != null && budgetBytes.Value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(budgetBytes), "budget must be a positive byte count");
             var before = StoreSize();
-            // Phase 1: headroom guard FIRST — refuses before any mutation.
+            // headroom guard FIRST — refuses before any mutation.
             GuardHeadroom();
-            // Phase 2: compact (orphan sweep via GC + dense rewrite) + verify.
+            // compact (orphan sweep via GC + dense rewrite) + verify.
             PreGcSweep();
             RewritePacks(LiveHexAll());
             var afterCompact = StoreSize();
             VerifyAll();
-            // Phase 3: budget prune, oldest prunable first, only with --bytes.
+            // budget prune, oldest prunable first, only with --bytes.
             var pruned = new List<int>();
             if (budgetBytes != null)
                 PruneToBudget(budgetBytes.Value, pruned);

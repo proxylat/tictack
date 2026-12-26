@@ -75,7 +75,7 @@ namespace TicTack
             CREATE INDEX IF NOT EXISTS idx_pending_batch ON pending(batch_id);
             CREATE INDEX IF NOT EXISTS idx_pending_unclaimed ON pending(batch_id) WHERE claimed = 0";
 
-        // Corpus chunk index (system-image-future.md §6): blob digest keys, WITHOUT ROWID, mark column for the GC sweep.
+        // Corpus chunk index: blob digest keys, WITHOUT ROWID, mark column for the GC sweep.
         private const string CorpusSql = @"CREATE TABLE IF NOT EXISTS chunks (
                 digest BLOB PRIMARY KEY,
                 size_bytes INTEGER NOT NULL,

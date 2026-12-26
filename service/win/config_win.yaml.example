@@ -98,6 +98,10 @@ watchdog:
   enabled: true
   interval_minutes: 30
 
+# Run in Windows EcoQoS efficiency mode + background I/O & memory priority
+# (PROCESS_MODE_BACKGROUND_BEGIN) so multi-GB copies never starve foreground apps or VMs.
+eco_qos: true
+
 # SCM delayed-auto-start (DelayedAutostart registry value); false = normal auto start (default), true =.
 # delayed_autostart: false
 

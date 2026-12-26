@@ -31,7 +31,7 @@ namespace Corpus
 
     public static class CapturePolicy
     {
-        // Item 4 defaults: regenerable / churn-heavy, safe to restore as zeros.
+        // defaults: regenerable / churn-heavy, safe to restore as zeros.
         // $LogFile is DELIBERATELY absent — crash-consistent restore needs it.
         public static readonly IReadOnlyList<string> DefaultExclusions = new[]
         {
@@ -71,7 +71,7 @@ namespace Corpus
             return false;
         }
 
-        // Item 1-minimal: layout fingerprint = SHA-256 over the $MFT's own runs.
+        // layout fingerprint = SHA-256 over the $MFT's own runs.
         // Defrag/optimize relocates extents without USN entries; $MFT runs
         // shifting proves relocation happened. Hex lowercase like ChunkId.
         public static string ComputeLayoutFingerprint(IReadOnlyList<(long StartLcn, long ClusterCount)> mftRuns)
@@ -137,7 +137,7 @@ namespace Corpus
         }
     }
 
-    // Item 3: per-type policy, safe defaults. Block imaging preserves bytes
+    // per-type policy, safe defaults. Block imaging preserves bytes
     // verbatim, so most types capture; the exceptions refuse or skip LOUD.
     public static class FsTypePolicy
     {

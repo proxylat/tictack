@@ -7,8 +7,8 @@
 #   [7]   Bare-Metal Restore (--restore-disk) to a fresh secondary VHDX + Hyper-V Gen 2 UEFI boot
 #   [8]   WIM Capture + Apply (--to-wim / --apply) to a fresh secondary VHDX + Hyper-V Gen 2 UEFI boot
 param(
-    [string]$CorpusExe = "D:\CorpusBattleTest\Corpus.exe",
-    [string]$WorkDir   = "D:\CorpusBattleTest",
+    [string]$CorpusExe = $(if ($env:CORPUS_EXE) { $env:CORPUS_EXE } else { ".\Corpus.exe" }),
+    [string]$WorkDir   = $(if ($env:CORPUS_BATTLE_DIR) { $env:CORPUS_BATTLE_DIR } else { ".\corpus-battle-test" }),
     [switch]$SkipWim,
     [switch]$SkipRestore
 )

@@ -10,7 +10,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // §12.5 clone seam: production BlockCloner issues the real ReFS IOCTL,
+    // clone seam: production BlockCloner issues the real ReFS IOCTL,
     // tests inject a recording fake (Linux has no block-clone API).
     public interface IFileCloner
     {
@@ -198,7 +198,7 @@ namespace Corpus
         }
     }
 
-    // §12.5 export integration: `--export-vhdx --snapshot N --out new.vhdx
+    // export integration: `--export-vhdx --snapshot N --out new.vhdx
     // --clone-from old.vhdx` — clone the previous export (metadata op),
     // overwrite dirty extents only, verify every data byte. Base gen is N-1
     // per spec (diff manifests N-1 vs N); a wrong-base file fails the

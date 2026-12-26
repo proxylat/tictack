@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 7 tests: boot-verify gate. All drive the fake Hyper-V runner
+// boot-verify gate. All drive the fake Hyper-V runner
 // (Linux-green); the real runner's Windows gate is pinned by the
 // Linux-throws test, the on-box boot is a VM step (see lane summary).
 public sealed class BootVerifyTests : IDisposable

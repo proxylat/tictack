@@ -164,7 +164,7 @@ namespace Corpus
         public Stream OpenRead()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            // §12.12: the extent stream goes unbuffered (default ON);
+            // the extent stream goes unbuffered (default ON);
             // MFT/bitmap reads stay buffered. Alignment lives in the helper.
             var raw = ExtentStreams.OpenExtentRead(_device, _useUnbuffered);
             return new VssReadStream(raw, Length, () => _fullyRead = true);

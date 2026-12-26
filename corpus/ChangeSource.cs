@@ -449,7 +449,7 @@ namespace Corpus
                     continue;
                 }
                 // 0x80 with NO name filter: every $DATA stream counts — the
-                // unnamed default stream AND every named ADS (item 2: ADS
+                // unnamed default stream AND every named ADS (ADS
                 // captured by construction, not by assumption).
                 if (type != 0x80 && type != 0xA0)
                     continue;

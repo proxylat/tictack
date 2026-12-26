@@ -409,7 +409,7 @@ namespace Corpus
         }
     }
 
-    // Skip-decision sys mask for the §12.8 gates (NEVER for capture plans:
+    // Skip-decision sys mask for the gates (NEVER for capture plans:
     // incrementals re-read sys extents — a stale $MFT corrupts restores).
     // FRN 0..15 ($MFT/$MFTMirr/$LogFile/$Bitmap/...) churn on every mount,
     // so a skip gate counting them as user changes never fires on live

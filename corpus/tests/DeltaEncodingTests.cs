@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Corpus;
 
-// §12.7 phases 2-6 behind the IDeltaCodec seam (corpus/DeltaCodec.cs): the
+// behind the IDeltaCodec seam (corpus/DeltaCodec.cs): the
 // real codec is picked post-spike, so every test here drives Store +
 // SnapshotVolumeReader through this fake. Framing: [runCount u32 LE]
 // [offset u32 LE, len u32 LE, bytes]* over equal-length chunks, runs merged

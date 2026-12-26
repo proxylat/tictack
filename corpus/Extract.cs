@@ -55,7 +55,7 @@ namespace Corpus
     // otherwise-restored entries and do not add to Skipped.
     public sealed record ExtractSummary(int Files, int Directories, int Skipped, long Bytes);
 
-    // Selective extract (spec §12.3): files/folders out of a snapshot with
+    // Selective extract (spec): files/folders out of a snapshot with
     // no live disk and no FSCTLs. MFT bytes come from snapshot chunks via
     // the same read primitives Store.ExportToStream uses (ChunkIndex →
     // PackReader → Compression, landing read-through, same failure texts),
@@ -644,7 +644,7 @@ namespace Corpus
         private readonly int _chunkBytes;
         private readonly ChunkIndex _index;
         private readonly byte[] _key;
-        // §12.7 seam: null = no delta codec wired (old behavior; delta reads
+        // seam: null = no delta codec wired (old behavior; delta reads
         // refuse loud). The winning codec plugs in here post-spike.
         private readonly IDeltaCodec? _deltaCodec;
         private readonly DeltaChunkReader? _deltaReader;

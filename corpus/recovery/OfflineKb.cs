@@ -5,7 +5,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Prepare-universal cluster item 9: remove Windows packages by KB
+    // Prepare-universal cluster remove Windows packages by KB
     // number or identity fragment, OFFLINE ONLY. Each caller-named token
     // resolves via /Get-Packages to servicing identities containing the
     // token, then /Remove-Package removes each identity. No match is a

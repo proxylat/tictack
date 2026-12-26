@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Corpus
 {
-    // §12.12 unbuffered capture I/O: bulk extent-stream reads bypass the page
+    // unbuffered capture I/O: bulk extent-stream reads bypass the page
     // cache (no double-copy, no evicting the guest working set mid-backup).
     // Precedent: partclone --read-direct-io. Default ON; --buffered-io opts
     // out through the useUnbuffered seam (here plus the FileBlockSource /

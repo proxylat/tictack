@@ -5,7 +5,7 @@
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/proxylat/tictack/releases/download/v2.4.0/TicTack-2.4.0-win-x64-portable.zip"
+            "url": "https://github.com/proxylat/tictack/releases/download/tictack-v2.4.0/TicTack-2.4.0-win-x64-portable.zip"
         }
     },
     "bin": "TicTackSv.exe",
@@ -13,9 +13,9 @@
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/proxylat/tictack/releases/download/v$version/TicTack-$version-win-x64-portable.zip",
+                "url": "https://github.com/proxylat/tictack/releases/download/tictack-v$version/TicTack-$version-win-x64-portable.zip",
                 "hash": {
-                    "url": "https://github.com/proxylat/tictack/releases/download/v$version/SHA256SUMS.txt"
+                    "url": "https://github.com/proxylat/tictack/releases/download/tictack-v$version/SHA256SUMS.txt"
                 }
             }
         }

@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// §12.11 WIM-append tests. All DISM surface runs behind SfbFakeDism
+// WIM-append tests. All DISM surface runs behind SfbFakeDism
 // (SingleFileBackupTests.cs) — real DISM growth/index-count assertions need
 // Windows + DISM and are a VM step (VM-TESTS §10). What fakes pin: arg
 // shapes/sequence, ini reuse, index naming, and every refusal.

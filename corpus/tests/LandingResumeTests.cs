@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// §12.13 capture resume from landing: kill mid-capture → resume →
+// capture resume from landing: kill mid-capture → resume →
 // byte-matches the uninterrupted baseline; stale fingerprints discard
 // loud. Kill is simulated by a stream that dies after N bytes, then a
 // new Store is constructed over the same dirs (the crashed process is

@@ -59,7 +59,7 @@ namespace Corpus
         }
     }
 
-    // Item 4 exclusion names; null = CapturePolicy defaults. Explicit yaml
+    // exclusion names; null = CapturePolicy defaults. Explicit yaml
     // replaces the whole list, never merges.
     public class CorpusConfig
     {
@@ -72,7 +72,7 @@ namespace Corpus
         public CorpusLoggingConfig Logging { get; set; }
         // GC roots: union of keep-last-N, keep-within-days, pinned gens.
         public CorpusRetentionConfig Retention { get; set; }
-        // Item 4 exclusion names; null = CapturePolicy defaults.
+        // exclusion names; null = CapturePolicy defaults.
         public IList<string>? Exclude { get; set; }
         // Per-pack encryption hook: shell command with {input}/{output}
         // substitution (same shape as TicTack jobs). Empty = stored

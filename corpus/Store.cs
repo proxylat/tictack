@@ -10,7 +10,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // §12.8: thrown when skip-if-unchanged finds zero new chunks. Carries the
+    // thrown when skip-if-unchanged finds zero new chunks. Carries the
     // gen the skip line names. Store already logs the exact line
     // (`unchanged since gen N, skipping`) at INFO before throwing, so the CLI
     // maps this to exit 0 WITHOUT logging again (else the line appears twice).
@@ -42,7 +42,7 @@ namespace Corpus
         private readonly PackReadCache _packCache;
         private readonly int _eccOverheadPercent;
         private readonly ChunkIndex _index;
-        // §12.7 seam: null = no delta codec wired (old behavior; delta reads
+        // seam: null = no delta codec wired (old behavior; delta reads
         // refuse loud). The winning codec plugs in here post-spike.
         private readonly IDeltaCodec? _deltaCodec;
         // Change-alarm threshold (gap 4): percent of gen churn that refuses
@@ -51,7 +51,7 @@ namespace Corpus
         private readonly DeltaChunkReader? _deltaReader;
         private bool _disposed;
 
-        // §12.4 bounded parallel-encode window: collect (digest, data)
+        // bounded parallel-encode window: collect (digest, data)
         // pairs, Drain parallel-encodes (order-preserving) and pack-adds
         // sequentially. Auto-drains at ~core count / 64 MiB so in-flight
         // RAM never grows with volume size; the caller's 500-row index
@@ -105,7 +105,7 @@ namespace Corpus
             }
         }
 
-        // §12.10 image progress: restore-shaped % + MB/s log lines at 2 Hz
+        // image progress: restore-shaped % + MB/s log lines at 2 Hz
         // (`image 42% (156.3 MB/s)`). Mirrors RestoreOrchestrator's
         // private reporter (same throttle, same math, image-worded) — no
         // shared abstraction fell out. No \r/TTY bars ever: logs are the
@@ -286,7 +286,7 @@ namespace Corpus
         public SnapshotManifest Image(IBlockSource source, string name) =>
             Image(source, name, new ImageOptions());
 
-        // §12.8 skipIfUnchanged: --force-full wins (explicit full means full);
+        // skipIfUnchanged: --force-full wins (explicit full means full);
         // no parent gen never skips (first image always runs). Empty plan →
         // skip before ANY bulk read; non-empty plan → read+hash, zero new
         // chunks → the manifest write is withheld. Throws
@@ -379,7 +379,7 @@ namespace Corpus
 
         private static MftDigestChangeSource DefaultChangeSource() => new MftDigestChangeSource();
 
-        // Item 1-minimal guard: fingerprint mismatch proves defrag/optimize
+        // minimal guard: fingerprint mismatch proves defrag/optimize
         // relocated data without USN entries → reused digests would point at
         // stale locations. Fall back to full re-read (loud), never wrong data.
         private SnapshotManifest? CheckRelocation(SnapshotManifest parent, IBlockSource source, ImageOptions opts)
@@ -542,7 +542,7 @@ namespace Corpus
             var excl = ResolveExclusions(source, opts);
             var (newChunks, totalBytes, holes) = StreamFullChunks(source, chunkBytes, excl, prevDigest, entries, progress);
 
-            // §12.8: full re-read with zero new chunks = unchanged.
+            // full re-read with zero new chunks = unchanged.
             if (skipSince != null && newChunks == 0)
                 SkipUnchanged(skipSince.Value);
 
@@ -701,7 +701,7 @@ namespace Corpus
             var excl = ResolveExclusions(source, opts);
             var (reread, newChunks) = StreamIncrementalChunks(source, generation, parent, plan, chunkBytes, grid, excl, entries, progress);
 
-            // §12.8: dirty-but-deduped (every re-read chunk already indexed) = unchanged.
+            // dirty-but-deduped (every re-read chunk already indexed) = unchanged.
             if (skip && newChunks == 0)
                 SkipUnchanged(parent.Generation);
 
@@ -834,7 +834,7 @@ namespace Corpus
             return whole;
         }
 
-        // §12.7 capture: try patch-from the parent-gen same-index chunk.
+        // capture: try patch-from the parent-gen same-index chunk.
         // Smaller-wins per chunk (delta payload incl. 32B base digest must
         // beat whole-compressed, mirroring the raw-if-larger rule), depth-1
         // enforced by SELECTION (parent must be entry-marked whole — a delta

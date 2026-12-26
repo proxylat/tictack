@@ -1,7 +1,7 @@
 <#
 Windows Private Lab Collector (PowerShell 5.1 compatible):
   Defaults ON: WPR (General/Verbose/File + TicTack.wprp!TicTackEvents) + wpaexporter (10 CSVs)
-    + Procmon (tic.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
+    + Procmon (procmon.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
     + BOTH JIT and NativeAOT TicTack runs.
   Optional: -WithBattleTest (live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot), -KeepEtl (for etw-mcp).
 #>
@@ -38,12 +38,11 @@ if (-not (Test-Path $wpaExp)) { $wpaExp = "${env:ProgramFiles(x86)}\Windows Kits
 
 $pmExe = if ($ToolsDir) { Join-Path $ToolsDir 'Procmon.exe' } else { '' }
 if (-not $pmExe -or -not (Test-Path $pmExe)) { $c = Get-Command Procmon64.exe,Procmon.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $pmExe = $c.Source } else { $pmExe = '' } }
-$pmConfig = if ($ToolsDir) { Join-Path $ToolsDir 'tic.pmc' } else { '' }
+$pmConfig = if ($ToolsDir) { Join-Path $ToolsDir 'procmon.pmc' } else { '' }
 $rammapExe = if ($ToolsDir) { Join-Path $ToolsDir 'RAMMap\RAMMap.exe' } else { '' }
 if (-not $rammapExe -or -not (Test-Path $rammapExe)) { $c = Get-Command RAMMap64.exe,RAMMap.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $rammapExe = $c.Source } else { $rammapExe = '' } }
 $perfViewExe = if ($ToolsDir) { Join-Path $ToolsDir 'PerfView.exe' } else { '' }
-if (-not $perfViewExe -or -not (Test-Path $perfViewExe)) { $perfViewExe = 'C:\tools\PerfView.exe' }
-if (-not (Test-Path $perfViewExe)) { $c = Get-Command PerfView.exe -ErrorAction SilentlyContinue; if ($c) { $perfViewExe = $c.Source } else { $perfViewExe = '' } }
+if (-not $perfViewExe -or -not (Test-Path $perfViewExe)) { $c = Get-Command PerfView.exe -ErrorAction SilentlyContinue; if ($c) { $perfViewExe = $c.Source } else { $perfViewExe = '' } }
 
 $defaultWprp = Join-Path $PSScriptRoot 'TicTack.wprp'
 $wprTmp = Join-Path $OutDir 'wpr-tmp'

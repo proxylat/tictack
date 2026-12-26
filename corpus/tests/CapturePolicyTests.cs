@@ -89,7 +89,7 @@ public sealed class CapturePolicyTests : IDisposable
             filesystem, false, null, source, change);
     }
 
-    // Item 2: resident-only file → no data extents, just its record cluster.
+    // resident-only file → no data extents, just its record cluster.
     [Fact]
     public void Mft_ResidentOnly_YieldsRecordClusterOnly()
     {
@@ -109,7 +109,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Equal([(1001L, 1L)], ext); // record 5 @byte 5120 → VCN 1 → LCN 1001
     }
 
-    // Item 2: recycled file IDs (sequence mismatch, deleted, zeroed slot) → skip.
+    // recycled file IDs (sequence mismatch, deleted, zeroed slot) → skip.
     [Fact]
     public void Mft_FrnReuse_ReturnsNull()
     {
@@ -139,7 +139,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Null(MftExtentReader.ParseRecordExtents(zeroed, (7UL << 48) | 5UL, 4096, 1024, mftRuns)); // reused slot
     }
 
-    // Item 2: every $DATA stream counts — default + named ADS (name fields set
+    // every $DATA stream counts — default + named ADS (name fields set
     // to prove the parser is name-insensitive by construction).
     [Fact]
     public void Mft_NamedAds_CapturedWithDefaultStream()
@@ -169,7 +169,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Equal([(32L, 16L), (64L, 8L), (1001L, 1L)], ext);
     }
 
-    // Item 2: sparse markers — MFT offBytes==0 runs and retrieval-pointers
+    // sparse markers — MFT offBytes==0 runs and retrieval-pointers
     // LCN -1 — dirty nothing, never a negative chunk index.
     [Fact]
     public void SparseMarkers_DirtyNothing()
@@ -180,7 +180,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Equal([0L], CapturePolicy.DirtyChunksForRuns(new (long, long)[] { (-1, 5), (0, 256) }, 4096, Mib));
     }
 
-    // Item 1-minimal: fingerprint mismatch (defrag moved data, no USN) → full.
+    // fingerprint mismatch (defrag moved data, no USN) → full.
     [Fact]
     public void Relocation_Mismatch_FallsBackToFull()
     {
@@ -203,7 +203,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.True(store.Verify(2));
     }
 
-    // Item 1-minimal: matching fingerprint → incremental proceeds; the hash is
+    // matching fingerprint → incremental proceeds; the hash is
     // stable for identical runs and moves when runs shift.
     [Fact]
     public void Relocation_Match_AllowsIncremental()
@@ -229,7 +229,7 @@ public sealed class CapturePolicyTests : IDisposable
         }
     }
 
-    // Item 4: excluded extents zeroed in place (partial chunks keep neighbor
+    // excluded extents zeroed in place (partial chunks keep neighbor
     // bytes), names recorded in the manifest, loud warn.
     [Fact]
     public void Exclusions_ZeroedAndRecorded()
@@ -255,7 +255,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.True(store.Verify(1));
     }
 
-    // Item 4: $LogFile stays captured (stripped even when listed); null = defaults.
+    // $LogFile stays captured (stripped even when listed); null = defaults.
     [Fact]
     public void Exclusions_LogFileNeverExcluded()
     {
@@ -265,7 +265,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Equal(["pagefile.sys"], effective);
     }
 
-    // Item 4: exclusion-set change → full (clean chunks carry old-set bytes).
+    // exclusion-set change → full (clean chunks carry old-set bytes).
     [Fact]
     public void Exclusions_SetChange_ForcesFull()
     {
@@ -284,7 +284,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Contains(log.Messages, msg => msg.Contains("exclusion set"));
     }
 
-    // Item 3: per-type policy — OneDrive skip+loud, WOF/EFS/dedup capture, ReFS full-only.
+    // per-type policy — OneDrive skip+loud, WOF/EFS/dedup capture, ReFS full-only.
     [Fact]
     public void FsPolicy_PerTypeDecisions()
     {
@@ -302,7 +302,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Equal(CaptureDecision.Capture, FsTypePolicy.DecideFilesystem(null));
     }
 
-    // Item 3: ReFS partition refuses its incremental parent (loud) → full.
+    // ReFS partition refuses its incremental parent (loud) → full.
     [Fact]
     public void Refs_ForcesFullInImageDisk()
     {
@@ -325,7 +325,7 @@ public sealed class CapturePolicyTests : IDisposable
         Assert.Contains(log.Messages, msg => msg.Contains("ReFS"));
     }
 
-    // Item 4: yaml override replaces defaults; absent = defaults.
+    // yaml override replaces defaults; absent = defaults.
     [Fact]
     public void Config_Exclusions_YamlOverride()
     {

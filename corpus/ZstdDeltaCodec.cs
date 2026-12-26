@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace Corpus
 {
-    // §12.7 production delta codec: zstd patch-from (.NET 11 System.IO.Compression).
+    // production delta codec: zstd patch-from (.NET 11 System.IO.Compression).
     // The base chunk is loaded as the compression prefix, so the patch
     // only stores what differs — a 1-byte edit on a 1MiB chunk compresses
     // to ~1KiB instead of a second full copy. Production CodecId is 2 (the

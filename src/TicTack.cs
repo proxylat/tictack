@@ -536,7 +536,7 @@ namespace TicTack
             return ran;
         }
 
-        // Item 11: file-level OS capture/restore, runnable end-to-end and schedulable via jobs: (`command: TicTackSv.
+        // file-level OS capture/restore, runnable end-to-end and schedulable via jobs: (`command: TicTackSv.
         internal static async Task<int> RunOsAsync(TicTackConfig cfg, ILogger log, bool restore, string? source, string? dest)
         {
             var verb = restore ? "--os-restore" : "--os-capture";
@@ -902,7 +902,7 @@ namespace TicTack
             Console.WriteLine("  --deferred-check <source>");
             Console.WriteLine("  --reprove <source>     Cancel the hold, keep destination files (--deferred-cancel)");
             Console.WriteLine();
-            Console.WriteLine("OS capture (file-level; corpus item 5 owns the bare-metal tail):");
+            Console.WriteLine("OS capture (file-level; Corpus handles bare-metal disk restore):");
             Console.WriteLine("  --os-capture --os-source <dir> --os-dest <dir>");
             Console.WriteLine("                           Capture a live OS tree (locked-tolerant, atomic)");
             Console.WriteLine("  --os-restore --os-source <cap> --os-dest <dir>");

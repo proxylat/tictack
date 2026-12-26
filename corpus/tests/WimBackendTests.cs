@@ -3,7 +3,7 @@ using TicTack;
 
 namespace Corpus;
 
-// §12.14 WIM-backend + SWM-split tests. All backend surface runs behind
+// WIM-backend + SWM-split tests. All backend surface runs behind
 // FakeWimRunner — real-DISM arg shapes and the on-box split-of-solid probe
 // need Windows + DISM and are VM steps (on-box-unprobed, marked below).
 // The Linux E2E at the bottom runs the REAL /usr/bin/wimlib-imagex:

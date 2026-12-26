@@ -7,7 +7,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Writer lock for the store root (§12.9). Mirrors TicTack SrcLock
+    // Writer lock for the store root (). Mirrors TicTack SrcLock
     // semantics: exclusive lock file, heartbeat refresh, stale-steal via
     // PID-liveness + heartbeat age, backoff waits. Readers stay lock-free;
     // this API is writer-oriented (image/gc/optimize/prune call sites).

@@ -5,7 +5,7 @@ using DiscUtils.Vhdx;
 
 namespace Corpus
 {
-    // VHDX edge exporter (system-image-future.md §5 rung 3): dynamic VHDX via
+    // VHDX edge exporter: dynamic VHDX via
     // LTRData.DiscUtils (MIT, pure C# — zero ship cost, no GPL shell-out).
     // The chunk store stays canonical; VHDX is rendered once at the edge
     // from decoded chunk plaintext, like any other export. Only DiscUtils

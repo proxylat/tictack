@@ -583,7 +583,7 @@ namespace Corpus
         // to the stub this replaced (Cli_RestoreDisk_RequiresLayout pins them).
         // --partitions <1,3,4> narrows to a subset (MSR auto-included).
         private static int RunRestoreDisk(CorpusConfig cfg, string baseDir, string? layoutArg, string? partitionsArg, string? target,
-            string? storeFlag, string? indexFlag, string? confirmToken, bool allowBootDisk, bool skipVerify, bool dryRun, bool repairBoot, ILogger log)
+            string? storeFlag, string? indexFlag, string? confirmToken, bool allowBootDisk, bool skipVerify, bool dryRun, bool repairBoot, bool shrinkToFit, ILogger log)
         {
             if (string.IsNullOrEmpty(layoutArg) || string.IsNullOrEmpty(target))
             {
@@ -632,7 +632,7 @@ namespace Corpus
             store.ProgressOpts = LiveProgressOptions.FromConfig(cfg.Logging);
             var orch = new RestoreOrchestrator(store, log, RestoreOrchestrator.OpenTarget);
             orch.ProgressOpts = LiveProgressOptions.FromConfig(cfg.Logging);
-            return orch.RestoreDisk(new DiskRestoreOptions(layoutGen, target, storePath, indexPath, confirmToken, allowBootDisk, skipVerify, dryRun, RepairBoot: repairBoot, Partitions: partitions));
+            return orch.RestoreDisk(new DiskRestoreOptions(layoutGen, target, storePath, indexPath, confirmToken, allowBootDisk, skipVerify, dryRun, RepairBoot: repairBoot, Partitions: partitions, ShrinkToFit: shrinkToFit));
         }
 
         // --copy/--sync: git-like delta transfer between two stores (missing
@@ -703,7 +703,7 @@ namespace Corpus
             return resolver;
         }
 
-        // §12.1 single-file backup: capture straight to one file, no chunk
+        // single-file backup: capture straight to one file, no chunk
         // store, no snapshot. Exactly one of --to-vhdx/--to-wim/--to-esd;
         // store concepts (--name/--inline/--incremental/--parent/--full)
         // and --disk are refused, never merged.

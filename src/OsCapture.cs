@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace TicTack
 {
     // File-level OS capture + bootloader restore primitives.
-    // Boundary with corpus item 5: corpus owns capture ORCHESTRATION (what/when,
+    // Boundary with Corpus: Corpus owns capture orchestration (what/when,
     // scheduling, chunk index, dedup); TicTack owns only the file-level MECHANISM
     // here (locked-tolerant read via the caller's IFileAccessor, atomic
     // temp+rename write). No scheduling, no chunking, no CLI in this file.
@@ -73,10 +73,9 @@ namespace TicTack
         }
     }
 
-    // Item 11 wiring: tree-level capture/restore over the single-file
+    // tree-level capture/restore over the single-file
     // mechanism above + the CLI/scheduling surface (TicTack --os-capture /
-    // --os-restore, invocable from jobs:). Boundary with corpus item 5:
-    // TicTack restores FILES and prints the bootloader line; orchestrated
+    // --os-restore, invocable from jobs:). Boundary with Corpus:     // TicTack restores FILES and prints the bootloader line; orchestrated
     // layout recreate + bootloader reinstall (diskpart/mountvol/firmware
     // checks) lives in corpus BootRepairOrchestrator and is never
     // reimplemented here.
@@ -150,7 +149,7 @@ namespace TicTack
             if (OperatingSystem.IsWindows())
                 log.Info("bootloader: run bcdboot \"" + Path.Combine(destDir, "Windows") + "\" /s <ESP> /f UEFI (or corpus --restore-disk for orchestrated repair)");
             else
-                log.Info("bootloader: reinstall GRUB to the ESP targeting " + destDir + " (file restore only — layout repair is corpus item 5)");
+                log.Info("bootloader: reinstall GRUB to the ESP targeting " + destDir + " (file restore only; Corpus handles bare-metal disk restore)");
         }
     }
 }

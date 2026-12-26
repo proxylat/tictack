@@ -11,7 +11,7 @@ namespace Corpus
 {
     public sealed record ManifestEntry(string DigestHex, long Size,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHole = false,
-        // §12.7 sub-chunk delta: base digest (always a WHOLE chunk) + the codec
+        // sub-chunk delta: base digest (always a WHOLE chunk) + the codec
         // id that wrote the patch. Null/0 = whole chunk. Omitted when default
         // so old manifests load unchanged and old JSON stays byte-identical;
         // DigestHex/Size always describe the RECONSTRUCTED bytes.
@@ -55,15 +55,15 @@ namespace Corpus
         public int DiskNumber { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int PartitionNumber { get; set; }
-        // Item 1-minimal: layout fingerprint (SHA-256 over $MFT runs). Null on
+        // layout fingerprint (SHA-256 over $MFT runs). Null on
         // old/file-source manifests → guard abstains, never false-positives.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public string? LayoutFingerprint { get; set; }
-        // Item 4: exclusion names whose extents were zeroed at capture. Null =
+        // exclusion names whose extents were zeroed at capture. Null =
         // none (omitted → old/dense JSON byte-identical).
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public IReadOnlyList<string>? SkippedExclusions { get; set; }
-        // Item 13: MFT group digests (SHA-256 hex per image-chunk-sized band
+        // MFT group digests (SHA-256 hex per image-chunk-sized band
         // of the $MFT stream) + the record size that shaped them. Null/0 on
         // old manifests → digest path abstains to the USN hint.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

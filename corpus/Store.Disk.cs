@@ -38,7 +38,7 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(opts);
             ArgumentNullException.ThrowIfNull(plan);
-            // §12.8 disk: skip only when EVERY partition plan is empty, else a
+            // disk: skip only when EVERY partition plan is empty, else a
             // normal run (per-partition Image calls below run with skip OFF —
             // an empty single-partition plan must not abort the whole disk).
             if (skipIfUnchanged && !opts.ForceFull && DiskPlansAllEmpty(diskNumber, plan, opts, out var skipGen))
@@ -53,7 +53,7 @@ namespace Corpus
                 Style = "gpt",
             };
             var maxGen = 0;
-            // §12.10 disk: one aggregated progress series across
+            // disk: one aggregated progress series across
             // partitions (no per-partition spam). Total = imagable
             // partition bytes; each partition reports local bytes shifted
             // into disk-cumulative, then snaps to its full length when
@@ -157,7 +157,7 @@ namespace Corpus
             if (opts.PartitionNumber.HasValue) manifest.PartitionNumber = opts.PartitionNumber.Value;
         }
 
-        // Shared by the disk loop and the §12.8 all-empty pre-check: newest
+        // Shared by the disk loop and the all-empty pre-check: newest
         // manifest for this partition key (explicit --parent gen or latest),
         // ReFS forced back to full. Behavior-identical to the inline code it
         // replaces (same loads, same Warn line).
@@ -186,7 +186,7 @@ namespace Corpus
                     parent = FindPartitionParent(key);
                 }
             }
-            // Item 3: ReFS is incremental-ineligible (USN/MFT path is
+            // ReFS is incremental-ineligible (USN/MFT path is
             // NTFS-only) → refuse loud, image full for that partition.
             if (parent != null && FsTypePolicy.DecideFilesystem(filesystem) == CaptureDecision.FullOnlyLoud)
             {
@@ -196,7 +196,7 @@ namespace Corpus
             return parent;
         }
 
-        // §12.8 disk gate: true only when every imagable partition has a
+        // disk gate: true only when every imagable partition has a
         // parent AND a computable empty plan. Any parent-less partition, null
         // plan (full re-read), or dirty chunk forces a normal run. skipGen =
         // latest manifest gen for the skip line. No imagable partitions, or
@@ -245,7 +245,7 @@ namespace Corpus
             return best;
         }
 
-        // Landing-zone fast capture (item 16 DEFAULT ingest path): hash + land
+        // Landing-zone fast capture (DEFAULT ingest path): hash + land
         // raw chunk files with zero compression/dedup/index IO, seal the
         // manifest immediately. Snapshots export pre-optimize via landing
         // read-through; OptimizeLanding folds chunks into packs on idle.
@@ -254,7 +254,7 @@ namespace Corpus
         // boundary as the store dir); digests still bind the encryption key.
         // shortcut: no fsync on landing writes (speed over crash-proofing —
         // a torn chunk fails the digest check loud and re-images from source).
-        // §12.8 skipIfUnchanged: digest plan up front (MFT read only, cheap);
+        // skipIfUnchanged: digest plan up front (MFT read only, cheap);
         // empty → skip before bulk streaming. No plan (non-MFT sources) →
         // stream, then withhold when zero new chunks (index-hit every chunk).
     }

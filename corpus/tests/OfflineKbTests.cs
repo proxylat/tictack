@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 9 tests: offline-only KB removal through the shared ITrimRunner
+// offline-only KB removal through the shared ITrimRunner
 // fake (Linux-green). Probe-1225 diffed the shapes against a real Win11
 // 26100 box: only .NET security fixes embed the KB; the LCU/SSU/rollup
 // identities carry none, so callers pass identity fragments for those.

@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 
 namespace Corpus
 {
-    // §12.7 sub-chunk delta encoding: depth-1 deltas via patch-from semantics.
+    // sub-chunk delta encoding: depth-1 deltas via patch-from semantics.
     //
     // FORMAT (codec-agnostic framing; patch bytes are opaque to the store):
     // - Pack blob: payload = baseDigest (32B) ‖ patch, codec byte = IDeltaCodec.CodecId.
@@ -17,7 +17,7 @@ namespace Corpus
     //   byte-identical. An old binary ignores the unknown JSON fields, treats the
     //   entry as whole, and still refuses loud at the codec byte.
     //
-    // SEAM: the §12.7-phase-1 spike picks the real codec AFTER this lands, so
+    // SEAM: the spike picks the real codec AFTER this lands, so
     // capture + all four read paths (restore/export, verify, extract, skip-compare)
     // program to IDeltaCodec and tests use a fake. The follow-up wires the winner
     // as one ctor arg each on Store and SnapshotVolumeReader — no format change.

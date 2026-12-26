@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 8 tests: offline-drive rotation. Drive ids are file/VHD stand-in paths
+// offline-drive rotation. Drive ids are file/VHD stand-in paths
 // (the store never touches the drives themselves — registration + dates only).
 public sealed class DriveRotationTests : IDisposable
 {

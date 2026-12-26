@@ -535,6 +535,17 @@ public sealed class GcTests : IDisposable
     }
 
     [Fact]
+    public void Cli_Help_Lists_BootVerify_And_ShrinkToFit_Flags()
+    {
+        var (exit, stdout, stderr) = RunCorpus("--help");
+        Assert.Equal(0, exit);
+        var text = stdout + stderr;
+        Assert.Contains("--generation <1|2>", text);
+        Assert.Contains("--skip-fs-check", text);
+        Assert.Contains("--shrink-to-fit", text);
+    }
+
+    [Fact]
     public void TmpUntouched()
     {
         ImageGens(2);

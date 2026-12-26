@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// §12.8 skip-if-unchanged: exit-0-without-gen when the source matches the
+// skip-if-unchanged: exit-0-without-gen when the source matches the
 // latest snapshot. Seeded-store style (no subprocess — Store is the surface
 // the CLI maps to exit 0; StoredSkippedException + the exact log line are
 // the contract).

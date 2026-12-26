@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 5 tests: orchestrated layout-recreate + bootloader reinstall. All drive
+// orchestrated layout-recreate + bootloader reinstall. All drive
 // the fake runner (Linux-green); the real runner's Windows gate is pinned by
 // the Linux-throws test, the on-box run is a VM step (see lane summary).
 public sealed class BootRepairRecoveryTests : IDisposable

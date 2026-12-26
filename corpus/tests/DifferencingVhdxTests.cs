@@ -4,8 +4,8 @@ using DiscUtils.Vhdx;
 
 namespace Corpus;
 
-// §12.6 tests. Synthetic parents come from SingleFileBackup.BackupVhdx
-// (the §12.1 writer — reused, never forked); the differencing round trip
+// tests. Synthetic parents come from SingleFileBackup.BackupVhdx
+// (reused writer); the differencing round trip
 // is fully Linux-provable on DiscUtils. Mount-level proof is a VM step.
 // NOTE (wiring): this file needs `<Compile Include="../DifferencingVhdx.cs"
 // Link="corpus/DifferencingVhdx.cs" />` added to Corpus.Tests.csproj.
@@ -585,7 +585,7 @@ public sealed class DifferencingVhdxTests : IDisposable
         return path;
     }
 
-    // The full parent is a §12.1 single-file backup — the house writer.
+    // The full parent is a single-file backup — the house writer.
     private string MakeParent(string volPath, string name)
     {
         using var src = new FileBlockSource(volPath);

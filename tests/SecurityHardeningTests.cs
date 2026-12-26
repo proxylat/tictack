@@ -258,6 +258,20 @@ namespace TicTack.Tests
         }
 
         [Fact]
+        public void DesktopAlert_FallbackNotificationTimeout_IsZeroForPersistentStacking()
+        {
+            Assert.Equal(0, DesktopAlert.FallbackNotificationTimeoutSeconds);
+        }
+
+        [Fact]
+        public void ProcessHardening_ApplyEcoQos_DoesNotThrow()
+        {
+            var log = new ListLogger();
+            ProcessHardening.ApplyEcoQos(log);
+            Assert.Empty(log.Errors);
+        }
+
+        [Fact]
         public void ProcessRunner_AppContainerWritePaths_RefusesBaseDirectory()
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;

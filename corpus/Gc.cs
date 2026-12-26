@@ -319,7 +319,7 @@ namespace Corpus
                 {
                     if (!entry.IsHole && entry.DigestHex != "")
                         live.Add(entry.DigestHex);
-                    // §12.7 pin, same as Plan: deltas reference their bases.
+                    // pin, same as Plan: deltas reference their bases.
                     if (!entry.IsHole && !string.IsNullOrEmpty(entry.BaseDigestHex))
                         live.Add(entry.BaseDigestHex);
                 }

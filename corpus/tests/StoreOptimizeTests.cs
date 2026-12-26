@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Corpus;
 
-// --optimize-to-fit contract tests (system-image.md §12.2): compact
+// --optimize-to-fit contract tests: compact
 // reclaims dead bytes, verify greens after, headroom refusal fires before
 // touching anything, the budget loop stops at the right gen, and pinned
 // gens that block the budget fail loud.

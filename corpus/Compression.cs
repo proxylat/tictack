@@ -10,7 +10,7 @@ namespace Corpus
 {
     // Per-chunk codec framing: zstd when it shrinks, raw passthrough when it
     // doesn't (incompressible chunks must not grow from framing overhead).
-    // §12.4: pooled per-thread contexts (no fresh context per chunk);
+    // pooled per-thread contexts (no fresh context per chunk);
     // frame checksums off (ChunkId already hashes the plaintext).
     public static class Compression
     {

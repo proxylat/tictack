@@ -2,7 +2,7 @@ using DiscUtils.Vhdx;
 
 namespace Corpus;
 
-// §12.5 tests. The clone itself is faked (Linux has no block-clone API;
+// tests. The clone itself is faked (Linux has no block-clone API;
 // real ReFS proof is a VM step): the fake records clone-vs-write ops,
 // dirty-only writes are pinned at unit level (filter) and behaviorally
 // (a dirty zero-chunk leaves cloned bytes behind; tampering a clean

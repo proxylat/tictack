@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Corpus;
 
-// §12.9 store lock: exclusive lock file in the store root, stale-steal via
+// store lock: exclusive lock file in the store root, stale-steal via
 // PID-liveness + heartbeat, --retry-lock backoff waits, loud failures.
 public sealed class StoreLockTests : IDisposable
 {

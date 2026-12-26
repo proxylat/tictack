@@ -24,6 +24,7 @@ namespace TicTack
         private const int ProcessPowerThrottling = 4;
         private const uint PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1;
         private const uint PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
+        private const uint PROCESS_MODE_BACKGROUND_BEGIN = 0x00100000;
         private const int PRIO_PROCESS = 0;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -43,6 +44,13 @@ namespace TicTack
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetProcessMitigationPolicy(int mitigationPolicy, ref uint lpBuffer, nuint dwLength);
 
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetPriorityClass(IntPtr hProcess, uint dwPriorityClass);
+
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetProcessInformation(IntPtr hProcess, int processInformationClass, ref PROCESS_POWER_THROTTLING_STATE processInformation, int processInformationSize);
 
@@ -52,41 +60,50 @@ namespace TicTack
         [DllImport("libc", SetLastError = true)]
         private static extern int setpriority(int which, uint who, int prio);
 
+        [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+        private static extern long Syscall3(long number, int arg1, int arg2, int arg3);
+
         public static void ApplyEcoQos(ILogger log)
         {
-            if (OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows()) ApplyWindowsEcoQos(log);
+            else if (OperatingSystem.IsLinux()) ApplyLinuxEcoQos(log);
+        }
+
+        private static void ApplyWindowsEcoQos(ILogger log)
+        {
+            try
             {
-                try
+                var state = new PROCESS_POWER_THROTTLING_STATE
                 {
-                    var state = new PROCESS_POWER_THROTTLING_STATE
-                    {
-                        Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                        ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-                        StateMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-                    };
-                    var proc = System.Diagnostics.Process.GetCurrentProcess();
-                    _ = SetProcessInformation(proc.Handle, ProcessPowerThrottling, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+                    Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                    ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                    StateMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                };
+                var proc = System.Diagnostics.Process.GetCurrentProcess();
+                _ = SetProcessInformation(proc.Handle, ProcessPowerThrottling, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+                // Background mode lowers CPU, I/O, and memory priority so sync I/O never starves foreground apps or VMs.
+                if (SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN))
+                    log.Info("EcoQoS applied (Windows efficiency mode + background I/O & memory priority).");
+                else
+                {
                     proc.PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
                     log.Info("EcoQoS applied (Windows efficiency mode + BelowNormal priority).");
                 }
-                catch (Exception ex)
-                {
-                    log.Warn("EcoQoS apply skipped: " + ex.Message);
-                }
-                return;
             }
-            if (OperatingSystem.IsLinux())
+            catch (Exception ex) { log.Warn("EcoQoS apply skipped: " + ex.Message); }
+        }
+
+        private static void ApplyLinuxEcoQos(ILogger log)
+        {
+            try
             {
-                try
-                {
-                    if (setpriority(PRIO_PROCESS, 0, 10) == 0)
-                        log.Info("EcoQoS applied (Linux nice +10).");
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("EcoQoS apply skipped: " + ex.Message);
-                }
+                var niceOk = setpriority(PRIO_PROCESS, 0, 10) == 0;
+                long ioprioSys = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => 251, Architecture.Arm64 => 30, _ => -1 };
+                var ioOk = ioprioSys > 0 && Syscall3(ioprioSys, 1, 0, (2 << 13) | 7) == 0;
+                if (niceOk || ioOk)
+                    log.Info($"EcoQoS applied (Linux{(niceOk ? " nice +10" : "")}{(ioOk ? " low I/O priority" : "")}).");
             }
+            catch (Exception ex) { log.Warn("EcoQoS apply skipped: " + ex.Message); }
         }
 
         public static void Apply(ILogger log, bool blockChildProcesses = false)

@@ -16,7 +16,7 @@ public sealed class CompactStateTests : IDisposable
     }
 
     // Pinned real-world compact.exe sample shapes (MS Learn command
-    // reference sample outputs, Oct 2025 refresh per §12.14 research —
+    // reference sample outputs, Oct 2025 refresh —
     // embedded so the parser runs on Linux; live re-verification owned
     // by LiveQuery_WindowsOnly below).
     private const string OnOutput =

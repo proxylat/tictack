@@ -5,7 +5,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Prepare-universal cluster item 8: one offline registry value write.
+    // Prepare-universal cluster one offline registry value write.
     // reg.exe load → add → unload against the target hive file; the mount
     // name is fixed (HKLM\corpus-tmp) so a second concurrent run refuses on
     // load failure — acceptable, no locking scheme (prepare-universal is a

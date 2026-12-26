@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Corpus;
 
-// Item 9: zstd level ratio/speed curve on realistic block payloads.
+// zstd level ratio/speed curve on realistic block payloads.
 // Dataset (Linux-safe, seeded, 1 MiB each; production chunk is 4 MiB — ratio scales):
 //   zeros  = all-zero (sparse/zero guest ranges)
 //   text   = repeated sentence (OS text/logs)

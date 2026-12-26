@@ -6,7 +6,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // CompactOS state, record-only (§12.14 third round 2026-10-17): our restore
+    // CompactOS state, record-only (third round 2026-10-17): our restore
     // writes blocks and never DISM-applies, so there is no apply step for a
     // Compact flag to attach to — capture the query output as a sidecar and
     // park the apply. NTFS per-file compression of the Windows tree is the
@@ -28,7 +28,7 @@ namespace Corpus
             if (string.IsNullOrWhiteSpace(stdout))
                 throw new InvalidDataException("compact.exe output unrecognized (empty). Seen: (empty)");
             // Shapes from the MS Learn compact.exe command reference sample
-            // outputs (verified live Oct 2025 per §12.14 research) — NOT yet
+            // outputs (verified live Oct 2025) — NOT yet
             // re-verified on a live Windows box from this repo; the
             // Windows-gated live test below owns that confirmation. The
             // negated shape is checked first: it contains the "in the
@@ -58,7 +58,7 @@ namespace Corpus
         }
 
         // Documented /EXE set-values, from the compact.exe command reference
-        // (§12.14): XPRESS4K, XPRESS8K, XPRESS16K, LZX. Token scan only —
+        // (): XPRESS4K, XPRESS8K, XPRESS16K, LZX. Token scan only —
         // the query output may not report one, in which case this is null.
         private static string? FindAlgorithm(string lower)
         {

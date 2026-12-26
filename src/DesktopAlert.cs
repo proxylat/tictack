@@ -106,6 +106,10 @@ namespace TicTack
             catch { }
         }
 
+        // Fallback Windows OK popup (when WpnService toast is unavailable or in service mode):
+        // timeout=0 disables auto-dismiss so alerts stay until OK is clicked and stack (bWait=false).
+        internal const int FallbackNotificationTimeoutSeconds = 0;
+
         private static void SendOsNotification(string title, string message, string level)
         {
             if (IsOsAlertSuppressed()) return;
@@ -120,7 +124,7 @@ namespace TicTack
                     var style = MbOk | (string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase) ? MbIconError : MbIconWarning);
                     WTSSendMessageW((IntPtr)WtsCurrentServerHandle, sessionId,
                         title, title.Length * 2, message, message.Length * 2,
-                        style, _timeoutSeconds, out _, bWait: false);
+                        style, FallbackNotificationTimeoutSeconds, out _, bWait: false);
                 }
                 else if (OperatingSystem.IsLinux())
                 {

@@ -1,26 +1,32 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Do not open a public GitHub issue for security vulnerabilities. Report them privately via [GitHub Security Advisories](https://github.com/proxylat/tictack/security/advisories/new).
+Do not open a public GitHub issue for security bugs. Report them privately through [GitHub Security Advisories](https://github.com/proxylat/tictack/security/advisories/new).
 
-Include reproduction steps, affected version/platform, and impact. We acknowledge reports within 72 hours.
+Include reproduction steps, the affected version and platform, and the impact. Reports get an answer within 72 hours.
 
-## Code Signing Policy
+## Code signing
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- **Signing scope:** Official Windows release binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`) built exclusively from tagged commits (`tictack-v*` for TicTack, `corpus-v*` for Corpus) by GitHub Actions workflows in `proxylat/tictack`.
-- **Roles:** Committers and approvers are the repository maintainers (`proxylat`). No third-party or unreviewed artifacts are signed.
-- **Provenance & integrity:** Every release publishes `SHA256SUMS.txt` and GitHub build provenance attestations (`actions/attest-build-provenance`).
-- **Privacy:** TicTack and Corpus do not collect telemetry or transmit user data to any external server.
+- Official Windows release binaries (`TicTackSv.exe`, `TicTackSetup-*.exe`, `Corpus.exe`) are signed only when built by GitHub Actions from tagged commits (`tictack-v*` or `corpus-v*`).
+- Committers and approvers are the repository maintainers (`proxylat`).
+- Every release ships `SHA256SUMS.txt` and GitHub build provenance attestations.
+- Neither TicTack nor Corpus collects telemetry or sends user data to external servers.
 
-## Automated Security & Structural Quality Guards
+## Automated checks
 
-Every commit and PR is gated by:
-- Zero-warning Release builds (`Meziantou.Analyzer` + `TreatWarningsAsErrors=true`)
-- `ast-grep` banked security & structural rules (`rules/`: `no-gc-collect`, `no-sync-over-async-result`, `no-sync-over-async-wait`, `no-pragma-warning-disable`, `no-secret-log`, `no-not-implemented`, `no-tls-bypass`, `no-process-shell-exec`)
-- `semgrep --config r/csharp`
-- NuGet transitive vulnerability audit (`dotnet list package --vulnerable --include-transitive`)
-- `ripwire --quality-delta` structural regression gate
-- CodeQL static analysis on every push and schedule
+Pull requests run these checks (secret scans and commit policy also run on direct pushes to `main`):
+
+- Zero-warning Release builds and formatting verification.
+- 10 structural rules via `ast-grep` (blocks warning suppressions, shell execution, TLS bypasses, secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs).
+- Semgrep security scan on C# code with inline ignores disabled.
+- Secret scans (Gitleaks and TruffleHog) and commit policy.
+- Workflow security and SHA-pin verification (`zizmor` and `pinact`).
+- NuGet vulnerability checks on build and `osv-scanner` in CI.
+- SharpFuzz smoke harness and Stryker.NET mutation testing (80% minimum score).
+- Microsoft BinSkim PE/ELF binary hardening checks on NativeAOT release binaries (`release.yml`).
+- Windows Application Verifier (`perf/windows/run-appverif.ps1`) runtime handle, heap, lock, and TLS checks in the Windows 11 lab.
+- Local code-structure delta checks via `./perf/verify-commit.sh`.
+

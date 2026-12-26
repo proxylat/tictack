@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// Item 6 tests: storage-first universal restore. All drive the fake injector
+// storage-first universal restore. All drive the fake injector
 // (Linux-green); the DISM path is Windows-gated and VM-proven.
 public sealed class UniversalRestoreRecoveryTests : IDisposable
 {

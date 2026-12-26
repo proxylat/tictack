@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Corpus;
 
-// Item 10: full re-read verify overhead vs no-verify capture.
+// full re-read verify overhead vs no-verify capture.
 // Volume: 8 MiB, chunkMib 1 → 8 chunks, pattern [zeros|text|random|mixed] x2
 // (same seeds/shapes as EndToEndTests + CompressionCurveTests, Linux-safe).
 // Asserts correctness only (Verify true); timings are output, not asserted.

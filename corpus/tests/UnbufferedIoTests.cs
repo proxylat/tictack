@@ -1,6 +1,6 @@
 namespace Corpus;
 
-// §12.12: byte-identical output buffered vs unbuffered (structural: same
+// byte-identical output buffered vs unbuffered (structural: same
 // bytes, different path), misalignment handling pinned, opt-out honored.
 public sealed class UnbufferedIoTests
 {

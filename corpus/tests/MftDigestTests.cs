@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Corpus;
 
-// Item-13 truth core: digest stability, relocation detection (item 1-full),
+// Item-13 truth core: digest stability, relocation detection (full),
 // group growth/shrink policy, dead-slot/resident/sparse handling, manifest
 // additive fields. Grid: chunkBytes = bpc = 4096, so chunk index == LCN and
 // MFT record r sits in chunk r/4 (mftRuns (0,100)).

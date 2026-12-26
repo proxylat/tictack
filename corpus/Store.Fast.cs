@@ -186,7 +186,7 @@ namespace Corpus
             return refs;
         }
 
-        // §12.8 pre-stream gate: dirty confined to FRN<16 sys extents
+        // pre-stream gate: dirty confined to FRN<16 sys extents
         // (MFT/$MFTMirr/$LogFile churn, mapped through the CURRENT volume
         // geometry) still skips, plus the named advisory mask ($TxfLog,
         // $UsnJrnl — see MftSkipMask). Non-MFT sources and unreadable sys
@@ -219,7 +219,7 @@ namespace Corpus
             return !anyOutside;
         }
 
-        // §12.8 pre-stream record gate: per-record digest diff confined to
+        // pre-stream record gate: per-record digest diff confined to
         // sys FRNs 0..15 (EXCEPT the root, FRN 5: SI-masked, index-sensitive)
         // plus the advisory set ($TxfLog subtree + $Tops/$TxfLog.blf,
         // orphan TxF containers, $UsnJrnl host, the SVI dir + its {guid}
@@ -406,7 +406,7 @@ namespace Corpus
         private static bool IsSysMaskedRecord(long r, IReadOnlySet<long> advisory) =>
             (r < 16 && r != (long)MftPathResolver.RootFileRef) || advisory.Contains(r);
 
-        // §12.8 post-stream backstop: manifests equal except within FRN<16
+        // post-stream backstop: manifests equal except within FRN<16
         // sys runs. Overlap-safe: for every differing data chunk the
         // NON-sys bytes must match the parent's exactly (masked with the
         // current sys geometry), so a user write landing in a sys-sharing
@@ -575,7 +575,7 @@ namespace Corpus
             throw new InvalidDataException($"chunk {entry.DigestHex} of snapshot {generation} missing from index");
         }
 
-        // §12.13 capture resume. The fingerprint binds the landed chunks
+        // capture resume. The fingerprint binds the landed chunks
         // to the run that produced them: volume id, length, chunk grid,
         // exclusion set, plan digest. Content keys alone can't mix runs
         // (different bytes hash different), but without the fingerprint a

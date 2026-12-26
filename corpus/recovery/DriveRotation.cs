@@ -7,7 +7,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Item 8: offline-drive ransomware story — registered rotation (3+) with
+    // offline-drive ransomware story — registered rotation (3+) with
     // overdue nags and ≥90d depth. State is a new <store>/rotation.json
     // sidecar (manifest and config schemas untouched). Nags are log Warn
     // only: no alert_path mechanism exists in Corpus (CorpusLoggingConfig has

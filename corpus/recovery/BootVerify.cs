@@ -7,7 +7,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Item 7: SureBackup-lite — scheduled VHDX export + Hyper-V boot + health
+    // SureBackup-lite — scheduled VHDX export + Hyper-V boot + health
     // check, the "images are not write-only" proof gate. The Hyper-V runner is
     // Windows-gated with a fake on Linux; RunScheduled is the minimal
     // scheduler hook (one call; src/Scheduler.cs wiring is a follow-up).

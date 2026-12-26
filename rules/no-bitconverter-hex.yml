@@ -1,14 +1,13 @@
 # No BitConverter.ToString + Replace hex formatting: ~3 string allocations
 # per hash. Use Convert.ToHexStringLower(hash) — one allocation, identical
-# output (see docs/perf-analysis.md finding #2).
+# output (single allocation, identical result).
 
 id: no-bitconverter-hex
 language: csharp
 severity: error
 message: >-
   BitConverter.ToString + Replace allocates ~3 strings per hash. Use
-  Convert.ToHexStringLower(hash) — one allocation, identical output
-  (see docs/perf-analysis.md finding #2).
+  Convert.ToHexStringLower(hash) — one allocation, identical output.
 files:
   - src/**
   - corpus/**

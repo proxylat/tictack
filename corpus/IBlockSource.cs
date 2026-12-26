@@ -38,7 +38,7 @@ namespace Corpus
         {
         }
 
-        // §12.12 seam: --buffered-io passes false (default ON).
+        // seam: --buffered-io passes false (default ON).
         public FileBlockSource(string path, bool useUnbuffered)
         {
             _path = path;

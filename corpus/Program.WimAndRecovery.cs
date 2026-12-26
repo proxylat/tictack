@@ -26,7 +26,7 @@ namespace Corpus
             return 0;
         }
 
-        // Item 6 proof verb: offline storage-driver inject (DISM) + NIC/GPU
+        // offline storage-driver inject (DISM) + NIC/GPU
         // first-boot staging into a restored (offline) Windows tree. --driver
         // is required (storage inject is the core); NIC/GPU dirs warn-and-skip
         // when absent. Never runs against the live OS dir — offline only.
@@ -40,7 +40,7 @@ namespace Corpus
         private static bool IsBare(string? value) =>
             !string.IsNullOrEmpty(value) && value.StartsWith("--", StringComparison.Ordinal);
 
-        // §12.19 convert + single-index export: both directions are the
+        // convert + single-index export: both directions are the
         // same op (source-agnostic export). --index optional on
         // single-image sources (defaults 1), required on multi-image.
         private static int RunConvert(string? wimPath, string? dest, string? indexFlag, string? compressFlag, ILogger log)
@@ -80,7 +80,7 @@ namespace Corpus
             return 0;
         }
 
-        // §12.28 wimlib optimize: dedupe (+ optional recompress) in place.
+        // wimlib optimize: dedupe (+ optional recompress) in place.
         // No DISM equivalent exists — the Windows runner refuses naming
         // wimlib as the path. Sizes + reclaimed bytes logged by the op.
         private static int RunOptimizeWim(string? wimPath, bool recompress, ILogger log)
@@ -94,7 +94,7 @@ namespace Corpus
             return 0;
         }
 
-        // §12.20 SWM merge: reunite a split set (join needs ALL parts).
+        // SWM merge: reunite a split set (join needs ALL parts).
         private static int RunMergeSwm(string? swmPath, string? dest, ILogger log)
         {
             if (string.IsNullOrEmpty(swmPath) || IsBare(swmPath) || string.IsNullOrEmpty(dest) || IsBare(dest))
@@ -106,7 +106,7 @@ namespace Corpus
             return 0;
         }
 
-        // §12.21 image dossier: indexes, sizes, languages (+ recorded
+        // image dossier: indexes, sizes, languages (+ recorded
         // compact state when a sidecar path is derivable — not here: pass
         // null, the report owns the file read when given).
         private static int RunWimInfo(string? wimPath, ILogger log)
@@ -120,7 +120,7 @@ namespace Corpus
             return 0;
         }
 
-        // §12.22 mount: read/write servicing mount + our marker (never
+        // mount: read/write servicing mount + our marker (never
         // mount over a non-empty dir; marker reclaims only our mounts).
         private static int RunMount(string? wimPath, string? indexFlag, string? mountDir, ILogger log)
         {
@@ -138,7 +138,7 @@ namespace Corpus
             return 0;
         }
 
-        // §12.22 unmount: exactly one of --commit/--discard (no silent
+        // unmount: exactly one of --commit/--discard (no silent
         // default — committing or throwing away servicing must be explicit).
         private static int RunUnmount(string? mountDir, bool commit, bool discard, ILogger log)
         {
@@ -212,7 +212,7 @@ namespace Corpus
                 rc = OfflineServicing.ApplyUnattend(windowsDir, unattendFile, new WindowsTrimRunner(), log, dryRun);
                 if (rc != 0) return rc;
             }
-            // §12.14 footprint trim (REMOVAL — each op deletes something;
+            // footprint trim (REMOVAL — each op deletes something;
             // ResetBase is irreversible, stated again in flag help). Runs
             // after servicing so the base reset covers the injected drivers.
             // powercfg never runs live (that would hit the tech box): the
@@ -240,7 +240,7 @@ namespace Corpus
             return 0;
         }
 
-        // Item 6 boot-mode half: GPT wants UEFI, MBR wants BIOS. Firmware is
+        // boot-mode half: GPT wants UEFI, MBR wants BIOS. Firmware is
         // explicit (no guessing the target box); layout is captured live.
         private static int RunCheckBootMode(string? diskArg, string? firmware, ILogger log)
         {
@@ -263,7 +263,7 @@ namespace Corpus
             return UniversalRestore.CheckBootMode(PartitionTable.ReadDisk(diskNumber, log), firmware!, log);
         }
 
-        // Item 5 proof verb: live-layout repair checks + diskpart/bcdboot
+        // live-layout repair checks + diskpart/bcdboot
         // plan. Read-only (ApplyLayout/InstallBootloader only run inside
         // --restore-disk --repair-boot on the PE target) — safe on the
         // live box. Exit 1 names the blocker (ESP floor, MSR, style).
@@ -291,7 +291,7 @@ namespace Corpus
             return 0;
         }
 
-        // Item 7 proof verb: boot a VHDX in Hyper-V and poll the heartbeat
+        // boot a VHDX in Hyper-V and poll the heartbeat
         // IC to healthy (first boot takes minutes — the runner polls every
         // 15s to the timeout). No vSwitch: the verify VM stays offline.
         private static int RunBootVerify(string? vhdx, string? vmName, string? timeoutFlag, string? memoryFlag, ILogger log, int generation = 0, bool checkFs = true)

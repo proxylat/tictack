@@ -6,7 +6,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Item 5: bare-metal tail — orchestrated layout recreate + bootloader
+    // bare-metal tail — orchestrated layout recreate + bootloader
     // reinstall with checks (the manual bcdboot printout stays only as the
     // default dry-run/review path). Windows-only syscalls (diskpart, mountvol,
     // bcdboot, firmware query) sit behind IBootRepairRunner; Linux tests run

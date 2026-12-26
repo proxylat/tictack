@@ -6,7 +6,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // Item 6: universal restore v2. Storage-controller driver ladder (user
+    // universal restore v2. Storage-controller driver ladder (user
     // dir → removable → in-box DB) plus boot-mode handling plus NIC/GPU
     // first-boot stages: offline file copies into the restored image's
     // driver staging dir + a pnputil install script first boot runs.

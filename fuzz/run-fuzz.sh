@@ -7,7 +7,7 @@ OUT_DIR="${FUZZ_DIR}/bin/fuzz"
 
 rm -rf "${OUT_DIR}"
 dotnet publish "${FUZZ_DIR}/TicTack.Fuzz.csproj" -c Release -o "${OUT_DIR}" --nologo
-sharpfuzz "${OUT_DIR}/TicTackSv.dll"
+DOTNET_ROLL_FORWARD=Major sharpfuzz "${OUT_DIR}/TicTackSv.dll"
 
 if [[ "${1:-}" == "--smoke" ]]; then
   shopt -s nullglob

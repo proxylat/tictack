@@ -15,7 +15,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // §12.1 direct single-file backup: extent stream → one VHDX / WIM / ESD,
+    // direct single-file backup: extent stream → one VHDX / WIM / ESD,
     // no chunk store, no manifests. Every refusal is a distinct exception
     // carrying the paths involved; the CLI maps them to exit codes.
 
@@ -106,7 +106,7 @@ namespace Corpus
         }
     }
 
-    // §12.11 append base missing: --append adds an index to an existing
+    // append base missing: --append adds an index to an existing
     // WIM, it never creates one.
     public sealed class SingleFileBaseNotFoundException : SingleFileBackupException
     {
@@ -119,7 +119,7 @@ namespace Corpus
         }
     }
 
-    // §12.11 ESD/solid lock: refuse-to-append is the locked default. The
+    // ESD/solid lock: refuse-to-append is the locked default. The
     // on-box DISM probe LANDED 2026-10-17 (DISM appends/splits ESD fine) —
     // the refusal stays as Corpus policy, not a DISM limit.
     public sealed class SingleFileAppendRefusedException : SingleFileBackupException
@@ -156,7 +156,7 @@ namespace Corpus
         Esd,
     }
 
-    // TEMPORARY (§12.1 phase 1): A/B selector for the writer spike. Same
+    // TEMPORARY (): A/B selector for the writer spike. Same
     // volume, same excludes, wall-clock + output bytes; VirtDisk ships only
     // if >15% faster, else DiscUtils ships. Delete the loser + this enum +
     // ParseKind the day the verdict lands — no dual maintenance either way.
@@ -201,7 +201,7 @@ namespace Corpus
     }
 
     // Candidate A: DiscUtils direct. In-tree, proven, Linux-testable.
-    // Dynamic VHDX, 1 MiB blocks (§12.1), 512 B logical sectors (DiscUtils
+    // Dynamic VHDX, 1 MiB blocks (), 512 B logical sectors (DiscUtils
     // default — pinned by VhdxTests.SectorSize, not set here).
     public sealed class DiscUtilsExtentSink : IExtentSink
     {
@@ -585,7 +585,7 @@ namespace Corpus
         public const int ExtentChunkBytes = 1024 * 1024; // aligned to VHDX blocks: never straddles an allocation unit
         public const int MaxWimSamples = 64;
 
-        // --zstd sidecar codec, locked by the §12.4 verdict: streaming +
+        // --zstd sidecar codec, locked by the verdict: streaming +
         // LDM at windowLog 27 (stock-`zstd -d` compatible) + level 3.
         public const int ZstdLevel = 3;
         public const int ZstdWindowLog = 24;
@@ -957,7 +957,7 @@ namespace Corpus
             }
         }
 
-        // §12.11 index name: gen-<n>-<timestamp>. The CLI passes its gen
+        // index name: gen-<n>-<timestamp>. The CLI passes its gen
         // counter + now; AppendWim forms the name (it never takes a free
         // name — one shape, no ambiguity across indexes).
         public static string BuildAppendImageName(int gen, DateTime now)
@@ -980,7 +980,7 @@ namespace Corpus
         }
 
         // Solid heuristic on /Get-WimInfo stdout ("solid" anywhere,
-        // case-insensitive). Corpus policy (§12.11): the on-box probe
+        // case-insensitive). Corpus policy (): the on-box probe
         // LANDED 2026-10-17 (DISM handles solid images itself).
         public static bool IsSolidImageInfo(string getWimInfoStdout)
         {
@@ -998,14 +998,14 @@ namespace Corpus
             return false;
         }
 
-        // §12.11 append: a new snapshot as a new image index in an EXISTING
+        // append: a new snapshot as a new image index in an EXISTING
         // plain (non-solid) WIM via DISM /Append-Image from our VSS snapshot
         // path with the 12.1 flags (/CheckIntegrity + same WimScript.ini
         // exclusions; no /Compress — /Append-Image inherits the WIM's
         // compression, /Compress is capture-only) and 12.11 index naming.
         // Returns the base path (now holding one more index). Verify is
         // count+1 then apply + SHA-sample of the new index. Base must exist;
-        // ESD/solid refuses loud (Corpus policy, locked §12.11 — see
+        // ESD/solid refuses loud (Corpus policy, locked see
         // SingleFileAppendRefusedException).
         public static string AppendWim(string snapshotPath, string baseWim, int gen, IReadOnlyList<string>? exclusions, IDismRunner dism, ILogger log, DateTime? now = null)
         {
@@ -1019,7 +1019,7 @@ namespace Corpus
             if (!File.Exists(baseWim))
                 throw new SingleFileBaseNotFoundException(baseWim);
             if (baseWim.EndsWith(".esd", StringComparison.OrdinalIgnoreCase))
-                throw new SingleFileAppendRefusedException(baseWim, "ESD is solid-compressed; --append is plain-WIM only by Corpus policy (on-box probe 2026-10-17: DISM itself appends and splits ESD fine — the refusal is our locked §12.11 default, not a DISM limit)");
+                throw new SingleFileAppendRefusedException(baseWim, "ESD is solid-compressed; --append is plain-WIM only by Corpus policy");
             var before = RunGetIndexCount(dism, baseWim);
             var name = BuildAppendImageName(gen, now ?? DateTime.Now);
             var ini = WriteTempIni(CapturePolicy.EffectiveSkip(exclusions));
@@ -1036,7 +1036,7 @@ namespace Corpus
             return baseWim;
         }
 
-        // §12.11 verify of the appended index: /Get-WimInfo count must equal
+        // verify of the appended index: /Get-WimInfo count must equal
         // the expected new index, then mount that index read-only + SHA
         // sample against the capture source (same sample/unmount discipline
         // as VerifyWim, with the index pinned instead of 1).
@@ -1097,7 +1097,7 @@ namespace Corpus
             if (r.ExitCode != 0)
                 throw new SingleFileDismException(imagePath, $"/Get-WimInfo /WimFile:{ProcessRunner.QuoteArg(imagePath)}", r);
             if (IsSolidImageInfo(r.Stdout))
-                throw new SingleFileAppendRefusedException(imagePath, "solid-compressed image; --append is plain-WIM only by Corpus policy (on-box probe 2026-10-17: DISM itself handles solid images — the refusal is our locked §12.11 default, not a DISM limit)");
+                throw new SingleFileAppendRefusedException(imagePath, "solid-compressed image; --append is plain-WIM only by Corpus policy");
             return CountImageIndexes(r.Stdout);
         }
 

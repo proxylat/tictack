@@ -8,7 +8,7 @@ using TicTack;
 
 namespace Corpus
 {
-    // WIM backend seam (§12.14 third round): DISM on Windows, wimlib-imagex
+    // WIM backend seam (third round): DISM on Windows, wimlib-imagex
     // on Linux. Deliberate reuse, not a new wire format: IWimRunner extends
     // the existing IDismRunner string protocol ("one line in, DismResult
     // out"), so DismRunner plugs in behind a zero-logic adapter (never

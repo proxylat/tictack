@@ -156,7 +156,7 @@ CORES=$(nproc 2>/dev/null || echo 1)
 measure_proc() {
     local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}" timeout_sec="${8:-0}"
     local logf="$BARE_DIR/${wid}.log"
-    local t0 t1 elapsed_ms pid c_pid="" g_pid="" peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
+    local t0 t1 elapsed_ms pid c_pid="" g_pid="" s_pid="" peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
 
     printf "  -> Running %s (%s)..." "$target" "$name"
     t0=$(date +%s%N)
@@ -212,7 +212,8 @@ measure_proc() {
         if [ "$stack_taken" -eq 0 ]; then
             ps -L -p "$pid" -o lwp,stat,wchan:24,comm >"$BARE_DIR/${wid}-threads.txt" 2>/dev/null || true
             if [ "$depth" = "full" ] && [ -n "$T_STACK" ]; then
-                timeout 15 $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 || true
+                timeout 15 $T_STACK report -p "$pid" >"$BARE_DIR/${wid}-stack.txt" 2>&1 &
+                s_pid=$!
             fi
             stack_taken=1
         fi
@@ -252,6 +253,7 @@ measure_proc() {
     t1=$(date +%s%N)
     if [ -n "$c_pid" ]; then kill -INT "$c_pid" 2>/dev/null || true; wait "$c_pid" 2>/dev/null || true; fi
     if [ -n "$g_pid" ]; then kill -INT "$g_pid" 2>/dev/null || true; wait "$g_pid" 2>/dev/null || true; fi
+    if [ -n "$s_pid" ]; then wait "$s_pid" 2>/dev/null || true; fi
 
     if [ "$timed_out" -eq 1 ]; then
         if [ "$rc" -ne 0 ] && [ "$rc" -ne 143 ] && [ "$rc" -ne 137 ]; then
@@ -430,7 +432,7 @@ mkdir -p "$CP_DIR/store" "$CP_DIR/state" "$CP_DIR/out"
 python3 - <<PY
 import os
 p = "$CP_DIR/vol.raw"
-pattern = b"Windows\\System32\\ntoskrnl.exe - Corpus payload 0123456789ABCDEF\n"
+pattern = b"Windows\\\\System32\\\\ntoskrnl.exe - Corpus payload 0123456789ABCDEF\n"
 block_text = (pattern * ((65536 // len(pattern)) + 1))[:65536]
 block_zero = b"\x00" * 65536
 with open(p, "wb") as f:

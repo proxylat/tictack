@@ -2,7 +2,7 @@ using TicTack;
 
 namespace Corpus;
 
-// Item 5: info dossier. Fake-runner pins for both output shapes +
+// info dossier. Fake-runner pins for both output shapes +
 // sidecar handling; one wimlib-shaped live parse comes from the convert
 // E2E (WimConvertTests), so no separate E2E here.
 
