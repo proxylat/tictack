@@ -75,6 +75,7 @@ if ($hasWpr) {
         & $wprExe @wprArgs
     }
     $wprStarted = ($LASTEXITCODE -eq 0)
+    if (-not $wprStarted) { Write-Warning "wpr -start failed (exit $LASTEXITCODE); ETW capture disabled." }
     $ErrorActionPreference = $prevEap
 }
 
@@ -100,8 +101,12 @@ try {
     if (Get-Command diskspd.exe -ErrorAction SilentlyContinue) {
         $spdDir = Join-Path $OutDir 'diskspd-tmp'
         New-Item -ItemType Directory -Force -Path $spdDir | Out-Null
-        & diskspd.exe -c256M -b64K -w100 -d10 -o8 -t2 -W0 "$spdDir\io.dat" > (Join-Path $bareDir 'diskspd.log') 2>&1
+        $spdLog = Join-Path $bareDir 'diskspd.log'
+        & diskspd.exe -c256M -b64K -w100 -d10 -o8 -t2 -W0 "$spdDir\io.dat" > $spdLog 2>&1
+        if ($LASTEXITCODE -ne 0) { Write-Warning "diskspd.exe failed (exit $LASTEXITCODE; see $spdLog)" }
         Remove-Item -LiteralPath $spdDir -Recurse -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host 'SKIP: diskspd.exe not found.'
     }
 
     # 1) JIT ($OutDir\jit) + NativeAOT ($OutDir\aot) passes
@@ -123,8 +128,11 @@ try {
         $rmp = Join-Path $OutDir 'lab.rmp'
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & $rammapExe $rmp /accepteula *> $null
+        $rmpExit = $LASTEXITCODE
         $ErrorActionPreference = $prev
-        if (Test-Path $rmp) {
+        if ($rmpExit -ne 0 -or -not (Test-Path $rmp)) {
+            Write-Warning "RAMMap capture failed (exit $rmpExit)"
+        } else {
             & python (Join-Path $PSScriptRoot 'scrub.py') $rmp --no-pause
             if (Test-Path "$rmp.redacted") {
                 & python (Join-Path $PSScriptRoot 'mem_to_csv.py') "$rmp.redacted" --no-pause
@@ -148,26 +156,32 @@ finally {
         $pmCsv = Join-Path $OutDir 'procmon.csv'
         if (Test-Path $pmPml) {
             & $pmExe /AcceptEula /Quiet /Minimized /OpenLog $pmPml /SaveAs $pmCsv
-            if (Test-Path $pmCsv) {
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $pmCsv)) {
+                Write-Warning "Procmon /SaveAs failed (exit $LASTEXITCODE); leaving $pmPml for inspection"
+            } else {
                 & python (Join-Path $PSScriptRoot 'scrub.py') $pmCsv --no-pause
                 Remove-Item -LiteralPath $pmCsv -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $pmPml -Force -ErrorAction SilentlyContinue
+                Get-ChildItem $OutDir -Filter 'procmon-*.pml' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
             }
-            Remove-Item -LiteralPath $pmPml -Force -ErrorAction SilentlyContinue
-            Get-ChildItem $OutDir -Filter 'procmon-*.pml' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         }
     }
 
     if ($hasWpr -and $wprStarted) {
         $etl = Join-Path $OutDir 'lab.etl'
         & $wprExe -stop $etl -skipPdbGen -compress
+        if ($LASTEXITCODE -ne 0) { Write-Warning "wpr -stop failed (exit $LASTEXITCODE)" }
         $wpaOut = Join-Path $OutDir 'wpa_csv'
         New-Item -ItemType Directory -Force -Path $wpaOut | Out-Null
         $wpaProf = Join-Path $PSScriptRoot 'Profilers.wpaProfile'
         if ((Test-Path $wpaExp) -and (Test-Path $wpaProf) -and (Test-Path $etl)) {
-            & $wpaExp -i $etl -symbols -profile $wpaProf -outputfolder $wpaOut -prefix 'lab_'
-            Get-ChildItem $wpaOut -Filter *.csv | Where-Object { $_.Name -notlike '*_redacted.csv' } | ForEach-Object {
-                & python (Join-Path $PSScriptRoot 'scrub.py') $_.FullName --no-pause
-                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            & $wpaExp -i $etl -symbols -ignorelostevents -profile $wpaProf -outputfolder $wpaOut -prefix 'lab_'
+            if ($LASTEXITCODE -ne 0) { Write-Warning "wpaexporter exited $LASTEXITCODE" }
+            $csvs = @(Get-ChildItem $wpaOut -Filter *.csv | Where-Object { $_.Name -notlike '*_redacted.csv' })
+            if ($csvs.Count -eq 0) { Write-Warning "wpaexporter emitted 0 CSV files from $etl" }
+            foreach ($csv in $csvs) {
+                & python (Join-Path $PSScriptRoot 'scrub.py') $csv.FullName --no-pause
+                Remove-Item -LiteralPath $csv.FullName -Force -ErrorAction SilentlyContinue
             }
         }
         if (Test-Path $etl) {

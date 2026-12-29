@@ -242,7 +242,9 @@ namespace Corpus
                 var digest = Convert.FromHexString(entry.DigestHex);
                 if (_index.TryGet(digest, out var row))
                 {
-                    pending.Add((entry.DigestHex, entry.Size, Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes));
+                    var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                    var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                    pending.Add((entry.DigestHex, entry.Size, packPath, row.PackOffset, storedBytes));
                 }
                 else
                 {

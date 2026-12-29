@@ -96,6 +96,7 @@ try {
     Write-Host '=== Enabling AppVerif (Handles Heaps Locks Memory TLS) ==='
     & $appverif -delete logs -for $targets | Out-Null
     & $appverif -enable Handles Heaps Locks Memory TLS -for $targets | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "appverif -enable failed with exit code $LASTEXITCODE" }
 
     Write-Host "=== Running TicTackSv --once ($FileCount files) under AppVerif ==="
     & $ttExe --config $ttCfg --once
@@ -111,13 +112,16 @@ try {
     foreach ($t in $targets) {
         $xmlPath = Join-Path $OutDir ("appverif-$t.xml")
         if (Test-Path $xmlPath) { Remove-Item -Force $xmlPath }
-        & $appverif -export log -for $t -with "to=$xmlPath" 2>&1 | Out-Null
+        $expOut = & $appverif -export log -for $t -with "to=$xmlPath" 2>&1
+        $expExit = $LASTEXITCODE
         if (Test-Path $xmlPath) {
             [xml]$doc = Get-Content $xmlPath
             $entries = $doc.SelectNodes('//*[local-name()="logEntry"]')
             $count = if ($entries) { $entries.Count } else { 0 }
             Write-Host ("  {0}: {1} verifier stop(s)" -f $t, $count)
             $stops += $count
+        } elseif ($expExit -ne 0) {
+            throw ("appverif -export log failed for {0} (exit {1}): {2}" -f $t, $expExit, ($expOut -join ' '))
         } else {
             Write-Host ("  {0}: 0 verifier stop(s) (no log emitted)" -f $t)
         }

@@ -290,6 +290,98 @@ public sealed class OvfVmdkTests : IDisposable
         Assert.Equal("D:", DiskCapture.NormalizeDrive(" d:/ "));
     }
 
+    private sealed class HeaderOnlyStream(byte[] header, long virtualLength) : Stream
+    {
+        private long _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => virtualLength;
+        public override long Position { get => _pos; set => _pos = value; }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var avail = (int)Math.Max(0, Math.Min(count, header.Length - _pos));
+            if (avail > 0)
+            {
+                Buffer.BlockCopy(header, (int)_pos, buffer, offset, avail);
+                _pos += avail;
+                return avail;
+            }
+            var zero = (int)Math.Max(0, Math.Min(count, virtualLength - _pos));
+            Array.Clear(buffer, offset, zero);
+            _pos += zero;
+            return zero;
+        }
+        public override long Seek(long offset, SeekOrigin origin) =>
+            _pos = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => _pos + offset, SeekOrigin.End => virtualLength + offset, _ => throw new ArgumentOutOfRangeException(nameof(origin)) };
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void BuildTarHeader_SupportsUstarAndGnuBase256Over8GiB()
+    {
+        const long smallSize = 0x1_FFFF_FFFFL;
+        var ustarHdr = OvaWriter.BuildTarHeader("disk.vmdk", smallSize, TarEntryFormat.Ustar, 1700000000);
+        using (var ms = new HeaderOnlyStream(ustarHdr, 512 + ((smallSize + 511) / 512) * 512 + 1024))
+        using (var tar = new TarReader(ms))
+        {
+            var entry = tar.GetNextEntry();
+            Assert.NotNull(entry);
+            Assert.Equal(TarEntryFormat.Ustar, entry.Format);
+            Assert.Equal("disk.vmdk", entry.Name);
+            Assert.Equal(smallSize, entry.Length);
+        }
+
+        const long over8GiB = 0x2_0000_0001L;
+        var gnuHdr = OvaWriter.BuildTarHeader("disk.vmdk", over8GiB, TarEntryFormat.Gnu, 1700000000);
+        using (var ms = new HeaderOnlyStream(gnuHdr, 512 + ((over8GiB + 511) / 512) * 512 + 1024))
+        using (var tar = new TarReader(ms))
+        {
+            var entry = tar.GetNextEntry();
+            Assert.NotNull(entry);
+            Assert.Equal(TarEntryFormat.Gnu, entry.Format);
+            Assert.Equal("disk.vmdk", entry.Name);
+            Assert.Equal(over8GiB, entry.Length);
+        }
+    }
+
+    [Fact]
+    public void ExportOva_WritesNoStageDirAndProducesValidXmlAndManifest()
+    {
+        var original = MakeTestVolume();
+        var outDir = Path.Combine(_dir, "ova-single-pass");
+        Directory.CreateDirectory(outDir);
+        var ovaPath = Path.Combine(outDir, "single.ova");
+        OvfExporter.ExportOva(ovaPath, "single", original.Length, s => s.Write(original));
+        Assert.Equal(new[] { "single.ova" }, Array.ConvertAll(Directory.GetFileSystemEntries(outDir), Path.GetFileName));
+
+        using var fs = File.OpenRead(ovaPath);
+        using var tar = new TarReader(fs);
+        var ovfEntry = tar.GetNextEntry()!;
+        Assert.Equal("single.ovf", ovfEntry.Name);
+        Assert.Equal(0, ovfEntry.Length % 512);
+        using var ovfBuf = new MemoryStream();
+        ovfEntry.DataStream!.CopyTo(ovfBuf);
+        var ovfBytes = ovfBuf.ToArray();
+        var doc = XDocument.Parse(Encoding.UTF8.GetString(ovfBytes));
+        XNamespace ovfNs = "http://schemas.dmtf.org/ovf/envelope/1";
+        var vmdkSizeAttr = (string)doc.Root!.Element(ovfNs + "References")!.Element(ovfNs + "File")!.Attribute(ovfNs + "size")!;
+
+        var mfEntry = tar.GetNextEntry()!;
+        using var mfReader = new StreamReader(mfEntry.DataStream!, Encoding.UTF8);
+        var mfLines = mfReader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var vmdkEntry = tar.GetNextEntry()!;
+        Assert.Equal(vmdkEntry.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), vmdkSizeAttr);
+        Assert.Equal($"SHA256(single.ovf)= {Convert.ToHexString(SHA256.HashData(ovfBytes)).ToLowerInvariant()}", mfLines[0]);
+
+        var longName = new string('a', 97) + ".ova";
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            OvfExporter.ExportOva(Path.Combine(_dir, longName), "x", 65536, _ => { }));
+        Assert.Contains("100-byte TAR header limit", ex.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AlignedCapacity_ZeroOrNegative_Throws()
     {

@@ -53,4 +53,44 @@ namespace Corpus.Tests
             Assert.Empty(PartitionTable.ParseEntries(buf, 1));
         }
     }
+
+    public sealed class StoreExportSecurityTests
+    {
+        [Fact]
+        public void ExportToStream_RejectsPackPathTraversalFromIndex()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "corpus-sec-export-" + Guid.NewGuid().ToString("n"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var storeRoot = Path.Combine(dir, "store");
+                var dbPath = Path.Combine(dir, "chunks.db");
+                var volPath = Path.Combine(dir, "vol.img");
+                var payload = new byte[128 * 1024];
+                new Random(42).NextBytes(payload);
+                File.WriteAllBytes(volPath, payload);
+
+                using (var store = new Store(storeRoot, dbPath, 1, 1, new TestLogger()))
+                using (var src = new FileBlockSource(volPath))
+                    store.Image(src, "sec");
+
+                using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}"))
+                {
+                    conn.Open();
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = "UPDATE chunks SET pack = '../outside.pack'";
+                    cmd.ExecuteNonQuery();
+                }
+
+                using var store2 = new Store(storeRoot, dbPath, 1, 1, new TestLogger());
+                using var ms = new MemoryStream();
+                var ex = Assert.Throws<InvalidDataException>(() => store2.ExportToStream(1, ms));
+                Assert.Contains("pack", ex.Message, StringComparison.OrdinalIgnoreCase);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+    }
 }

@@ -57,7 +57,7 @@ report_subcheck() {
     print_subbox "$C_RED" "FAIL" "$name" " (exit ${rc})" "$log_file" "(no output — exit ${rc})"
     return 0
   fi
-  if [ -s "$log_file" ] && grep -qE '(^|[[:space:]])(WARN:|WARN[[:space:]]|warning\[)' "$log_file" 2>/dev/null; then
+  if [ -s "$log_file" ] && grep -qE '(^|[[:space:]])(WARN:|WARN[[:space:]]|Warning:|warning\[|\[WRN\]|\[SKIP\]|Skipped:[[:space:]]*[1-9])' "$log_file" 2>/dev/null; then
     SUB_WARN=$((SUB_WARN + 1))
     print_subbox "$C_YELLOW" "WARN" "$name" "" "$log_file" "(warning — exit 0)"
     return 0
@@ -137,10 +137,7 @@ if [ "$RUN_MODE" != "perf" ]; then
     semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem \
       --timeout 15 --timeout-threshold 0 \
       --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli \
-      --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint-grpc.runtime-req-file-taint-grpc \
       --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint.runtime-req-file-taint \
-      --exclude-rule csharp.httplistener.path-traversal.runtime-taint.runtime-taint \
-      --exclude-rule csharp.dotnet-core.xpath-injection.xpath-taint.xpath-taint \
       --error src corpus
   ) >"$LOG_DIR/semgrep.log" 2>&1 &
   pid_sg=$!
@@ -199,7 +196,7 @@ if [ "$rc_perf" -ne 0 ]; then
   SUB_FAIL=$((SUB_FAIL + 1))
   print_subbox "$C_RED" "FAIL" "perf-delta" " (exit ${rc_perf})" "$LOG_DIR/perf.log" "(no output — exit ${rc_perf})"
   exit 1
-elif grep -qE '(^|[[:space:]])WARN\b' "$LOG_DIR/perf.log" 2>/dev/null; then
+elif grep -qE '(^|[[:space:]])(WARN\b|Warning:|\[WRN\]|SKIP:)' "$LOG_DIR/perf.log" 2>/dev/null; then
   SUB_WARN=$((SUB_WARN + 1))
   print_subbox "$C_YELLOW" "WARN" "perf-delta" "" "$LOG_DIR/perf.log" "(warning — exit 0)"
 else

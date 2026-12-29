@@ -52,7 +52,7 @@ public sealed class CliDispatchTests
         Assert.Equal(1, await RunMain("--config=" + missing, "--validate"));
     }
 
-    [Fact(Skip = "Quarantined: hangs on pre-existing HEAD deadlock (initial-sync stuck in WEL re-acquire + teardown WhenAll); needs clean-room repro with isolated PIDs. Fix (a) bounds it to 60s logged failure.")]
+    [Fact]
     public async Task Rescan_MoveDonorMiss_CopiesNewFile()
     {
         var root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
@@ -64,14 +64,17 @@ public sealed class CliDispatchTests
         var copy = new RecordingAction(new CopyAction(new FileAccessor()));
         var log = new RecordingLogger();
         var cfg = new SourceConfig { Path = src, Destination = dst, DebounceSeconds = 0 };
-        using var db = new StateDb(Path.Combine(root, "state.db"));
-        using var pipeline = new SyncPipeline(cfg, monitor, new SizeComparer(), copy,
-            new RecordingAction(new RenameAction()), new ExponentialBackoffRetry(1, 0, 1),
-            new RecordingValidator(new SizeValidator()), new NoVersioning(),
-            new RecordingDeletion(new MirrorDeletion()), log, db);
-        pipeline.Start();
         try
         {
+            using var db = new StateDb(Path.Combine(root, "state.db"));
+            using var pipeline = new SyncPipeline(cfg, monitor, new SizeComparer(), copy,
+                new RecordingAction(new RenameAction()), new ExponentialBackoffRetry(1, 0, 1),
+                new RecordingValidator(new SizeValidator()), new NoVersioning(),
+                new RecordingDeletion(new MirrorDeletion()), log, db);
+            pipeline.Start();
+            // Wait for initial sync to finish so RequestRescanAsync is not dropped as overlapping.
+            Assert.True(SpinWait.SpinUntil(() => log.Messages.Any(m => m.Contains("Sync complete:")), TimeSpan.FromSeconds(15)));
+
             var a = Path.Combine(src, "a.txt");
             File.WriteAllText(a, "aaa");
             monitor.Fire(ChangeType.Created, a);
@@ -94,5 +97,15 @@ public sealed class CliDispatchTests
         {
             try { Directory.Delete(root, true); } catch { }
         }
+    }
+
+    [Fact]
+    public void SrcLock_AcquireShared_MissingDirectory_FailsFast()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), "tictack-missing-" + Guid.NewGuid().ToString("n"), ".tictack.lock");
+        var log = new RecordingLogger();
+        using var lk = new SrcLock(missing, log, retryTimeout: null, mode: LockMode.Shared);
+        Assert.False(lk.IsHeld);
+        Assert.Contains(log.Messages, m => m.Contains("Lock init failed:"));
     }
 }

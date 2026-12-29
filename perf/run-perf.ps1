@@ -111,6 +111,10 @@ $b2Exit = $LASTEXITCODE
 $b2 | Out-File -LiteralPath (Join-Path $bareDir 'build-corpus.log')
 if ($b2Exit -ne 0) { throw "Corpus.csproj build failed (exit $b2Exit; see $(Join-Path $bareDir 'build-corpus.log'))" }
 $warnCount = @($b1 + $b2 | Where-Object { $_ -match ': warning [A-Z]{2,}\d+' }).Count
+if ($warnCount -gt 0) {
+    Write-Warning "$warnCount compiler warning(s) during Release build:"
+    $b1 + $b2 | Where-Object { $_ -match ': warning [A-Z]{2,}\d+' } | ForEach-Object { Write-Warning $_ }
+}
 
 $jitExe = Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe'
 $cpExe = Join-Path $repoRoot 'corpus\bin\Release\net11.0-windows\Corpus.exe'
@@ -146,6 +150,12 @@ if ($Mode -ne 'lab') {
         & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $jitBareDir 'corpus-perf-tests.log')
         if ($LASTEXITCODE -ne 0) { $testsFailed++ }
     }
+    foreach ($tlog in @((Join-Path $jitBareDir 'tictack-perf-tests.log'), (Join-Path $jitBareDir 'corpus-perf-tests.log'))) {
+        if (Test-Path $tlog) {
+            Select-String -LiteralPath $tlog -Pattern 'Passed!|Failed!|\[FAIL\]|\[SKIP\]' | ForEach-Object { Write-Host $_.Line }
+        }
+    }
+    if ($testsFailed -gt 0) { Write-Warning "$testsFailed Category=Perf test command(s) failed (see $jitBareDir\*-perf-tests.log)" }
 }
 
 $workloads = New-Object System.Collections.Generic.List[object]
@@ -219,8 +229,17 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
         }
     }
     $sw.Stop()
+    $outLog = Join-Path $bareDir "$wid.stdout.log"
+    $errLog = Join-Path $bareDir "$wid.stderr.log"
     if ($timeoutSec -eq 0 -and $p.ExitCode -ne 0) {
+        if (Test-Path $errLog) { Get-Content $errLog -Tail 30 | ForEach-Object { Write-Warning $_ } }
+        if (Test-Path $outLog) { Get-Content $outLog -Tail 30 | ForEach-Object { Write-Warning $_ } }
         throw "Workload $wid ($target/$name) exited with code $($p.ExitCode)"
+    }
+    foreach ($wlog in @($outLog, $errLog)) {
+        if (Test-Path $wlog) {
+            Select-String -LiteralPath $wlog -Pattern '\[WRN\]|\[ERR\]' | Select-Object -First 10 | ForEach-Object { Write-Warning $_.Line }
+        }
     }
     $c1 = [uint64]0; $cyclesDelta = $null
     try { if ($hasC0 -and [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c1)) { $cyclesDelta = [long]($c1 - $c0) } } catch { }
@@ -234,22 +253,31 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
     if ($cProc) { try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
     if ($gProc) { try { Stop-Process -Id $gProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
 
-    # Prune empty/error-only artifacts
+    # Prune empty/error-only artifacts (report warning first)
     if (Test-Path $countersFile) {
         try {
             $cj = Get-Content -Raw $countersFile | ConvertFrom-Json
-            if (-not $cj.Events -or $cj.Events.Count -eq 0) { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
-        } catch { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
+            if (-not $cj.Events -or $cj.Events.Count -eq 0) {
+                Write-Warning "$wid dotnet-counters captured 0 events (pruned)"
+                Remove-Item -Force $countersFile -ErrorAction SilentlyContinue
+            }
+        } catch {
+            Write-Warning "$wid dotnet-counters output invalid JSON (pruned)"
+            Remove-Item -Force $countersFile -ErrorAction SilentlyContinue
+        }
     }
     if ((Test-Path $gcstatsFile) -and -not (Select-String -LiteralPath $gcstatsFile -Pattern '^_______#' -Quiet)) {
+        Write-Warning "$wid dotnet-gcstats produced no table (pruned)"
         Remove-Item -Force $gcstatsFile -ErrorAction SilentlyContinue
     }
     $stPath = Join-Path $bareDir "$wid-stack.txt"
     if ((Test-Path $stPath) -and (Select-String -LiteralPath $stPath -Pattern '^\[ERROR\]|Unable to connect|ServerErrorException|ServerNotAvailableException' -Quiet)) {
+        Write-Warning "$wid dotnet-stack capture failed (pruned)"
         Remove-Item -Force $stPath -ErrorAction SilentlyContinue
     }
     $psPath = Join-Path $bareDir "$wid-pstacks.txt"
     if ((Test-Path $psPath) -and (Select-String -LiteralPath $psPath -Pattern '^Error:|Access to the path|unauthorized operation|Unhandled exception|not running' -Quiet)) {
+        Write-Warning "$wid pstacks capture failed (pruned)"
         Remove-Item -Force $psPath -ErrorAction SilentlyContinue
     }
     foreach ($f in @("$wid.stdout.log", "$wid.stderr.log", "$wid-pstacks.txt", "$wid-stack.txt", "$wid-threads.txt", "$wid-base.gcdump")) {

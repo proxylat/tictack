@@ -37,16 +37,20 @@ fi
 
 if [ "$(id -u)" -eq 0 ] && command -v dotnet-trace >/dev/null 2>&1; then
     echo "Capturing unified Linux kernel+CLR trace (dotnet-trace collect-linux)..."
-    dotnet-trace collect-linux --duration 00:00:10 -o "$OUT_DIR/bare/kuni.nettrace" \
-        -- dotnet "$REPO_ROOT/src/bin/Release/net11.0-windows/TicTackSv.dll" --help >/dev/null 2>&1 || true
+    if ! dotnet-trace collect-linux --duration 00:00:10 -o "$OUT_DIR/bare/kuni.nettrace" \
+        -- dotnet "$REPO_ROOT/src/bin/Release/net11.0-windows/TicTackSv.dll" --help >"$OUT_DIR/bare/dotnet-trace.log" 2>&1; then
+        echo "WARN: dotnet-trace collect-linux failed (see $OUT_DIR/bare/dotnet-trace.log)" >&2
+    fi
 else
     echo "SKIP: dotnet-trace collect-linux (requires root and dotnet-trace installed)."
 fi
 
 if command -v fio >/dev/null 2>&1; then
     mkdir -p "$OUT_DIR/fio-tmp"
-    fio --name=tictack-floor --directory="$OUT_DIR/fio-tmp" --rw=write --size=64m --fsync=1 \
-        --output-format=json --output="$OUT_DIR/fio.json" >/dev/null 2>&1 || true
+    if ! fio --name=tictack-floor --directory="$OUT_DIR/fio-tmp" --rw=write --size=64m --fsync=1 \
+        --output-format=json --output="$OUT_DIR/fio.json" >"$OUT_DIR/bare/fio.log" 2>&1; then
+        echo "WARN: fio baseline failed (see $OUT_DIR/bare/fio.log)" >&2
+    fi
     rm -rf "$OUT_DIR/fio-tmp"
 else
     echo "SKIP: fio not installed."
@@ -54,11 +58,17 @@ fi
 
 if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(command -v bpftrace)" 2>/dev/null | grep -q cap_bpf; }; then
     mkdir -p "$OUT_DIR/bare"
+    set +e
     timeout --preserve-status -s INT 10 bpftrace -e '
         tracepoint:syscalls:sys_enter_fsync { @s[tid] = nsecs; }
         tracepoint:syscalls:sys_exit_fsync /@s[tid]/ { @fsync_us = hist((nsecs - @s[tid]) / 1000); delete(@s[tid]); }
         tracepoint:sched:sched_switch { if (args->prev_state != 0) { @offcpu[args->prev_comm] = count(); } }
-    ' >"$OUT_DIR/bare/bpftrace.log" 2>&1 || true
+    ' >"$OUT_DIR/bare/bpftrace.log" 2>&1
+    bpf_rc=$?
+    set -e
+    if [ "$bpf_rc" -ne 0 ] && [ "$bpf_rc" -ne 130 ]; then
+        echo "WARN: bpftrace exited $bpf_rc (see $OUT_DIR/bare/bpftrace.log)" >&2
+    fi
 else
     echo "SKIP: bpftrace (requires root or cap_bpf on bpftrace binary)."
 fi

@@ -194,6 +194,7 @@ namespace TicTack
                 _log.Error("Could not acquire sync lock; pipeline will not start: " + _config.Destination);
                 _lock.Dispose();
                 _lock = null;
+                _started = false;
                 _startRetryTimer = new Timer(_ => RetryStart(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
                 return;
             }

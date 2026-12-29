@@ -151,6 +151,7 @@ namespace TicTack
         {
             var waited = false;
             var attempt = 0;
+            var collisions = 0;
             while (true)
             {
                 if (LiveExclusive(staleAfter, out var holder))
@@ -161,18 +162,8 @@ namespace TicTack
                     continue;
                 }
                 var roster = NewRosterPath();
-                try
-                {
-                    using (var stream = new FileStream(roster, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-                    using (var writer = new StreamWriter(stream))
-                        writer.Write(_identity);
-                    File.SetLastWriteTimeUtc(roster, DateTime.UtcNow);
-                }
-                catch (IOException)
-                {
-                    // Guid collision (or a torn delete); mint another name.
+                if (!TryWriteRosterFile(roster, ref collisions))
                     continue;
-                }
                 // Lost the race: an exclusive holder appeared between the
                 // check and our create. Yield and retry.
                 if (LiveExclusive(staleAfter, out var raceHolder))
@@ -184,6 +175,25 @@ namespace TicTack
                     continue;
                 }
                 return roster;
+            }
+        }
+
+        private bool TryWriteRosterFile(string roster, ref int collisions)
+        {
+            try
+            {
+                using (var stream = new FileStream(roster, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+                using (var writer = new StreamWriter(stream))
+                    writer.Write(_identity);
+                File.SetLastWriteTimeUtc(roster, DateTime.UtcNow);
+                return true;
+            }
+            catch (IOException)
+            {
+                // Only retry on genuine CreateNew name collision; missing dir, ENOSPC, or
+                // disconnected volume must fail immediately instead of spinning forever.
+                if (!File.Exists(roster) || ++collisions > 8) throw;
+                return false;
             }
         }
 

@@ -103,7 +103,6 @@ namespace TicTack
         static extern int Close(int fd);
 
         const int O_RDONLY = 0;
-        const int O_DIRECTORY = 0x10000;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool DeviceIoControl(IntPtr hDevice, uint dwIoControlCode,

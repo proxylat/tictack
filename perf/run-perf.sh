@@ -101,6 +101,10 @@ build_release_bins() {
     fi
     WARN_COUNT=$(cat "$build_log_dir/build-tictack.log" "$build_log_dir/build-corpus.log" 2>/dev/null | grep -cE ': warning [A-Z]{2,}[0-9]+' || true)
     WARN_COUNT=${WARN_COUNT:-0}
+    if [ "$WARN_COUNT" -gt 0 ]; then
+        echo "WARN: $WARN_COUNT compiler warning(s) during Release build:" >&2
+        grep -E ': warning [A-Z]{2,}[0-9]+' "$build_log_dir/build-tictack.log" "$build_log_dir/build-corpus.log" 2>/dev/null >&2 || true
+    fi
 
     AOT_BIN=""
     if [ -x "$REPO_ROOT/service/linux/TicTackSv" ]; then
@@ -128,6 +132,10 @@ run_perf_tests() {
         "$DOTNET" test "$REPO_ROOT/tests/TicTack.Tests.csproj" -c Release --no-restore --filter "Category=Perf&Category!=Windows" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >>"$BARE_DIR/tictack-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
         restore_proj "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" >"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
         "$DOTNET" test "$REPO_ROOT/corpus/tests/Corpus.Tests.csproj" -c Release --no-restore --filter "Category=Perf" --logger "console;verbosity=detailed" -- xunit.parallelizeTestCollections=false >>"$BARE_DIR/corpus-perf-tests.log" 2>&1 || TESTS_FAILED=$((TESTS_FAILED + 1))
+        grep -E 'Passed!|Failed!|\[FAIL\]|\[SKIP\]' "$BARE_DIR/tictack-perf-tests.log" "$BARE_DIR/corpus-perf-tests.log" 2>/dev/null || true
+        if [ "$TESTS_FAILED" -gt 0 ]; then
+            echo "WARN: $TESTS_FAILED Category=Perf test command(s) failed (see $BARE_DIR/*-perf-tests.log)" >&2
+        fi
     fi
 
     python3 - <<PY >"$BARE_DIR/quality.json"
@@ -269,24 +277,36 @@ measure_proc() {
         return 1
     fi
 
+    if [ -s "$logf" ] && grep -qE '\[WRN\]|\[ERR\]' "$logf"; then
+        echo "" >&2
+        grep -E '\[WRN\]|\[ERR\]' "$logf" | head -n 10 >&2 || true
+    fi
+
     for gdf in base after; do
         if [ -s "$BARE_DIR/${wid}-${gdf}.gcdump" ] && [ -n "$T_GCDUMP" ]; then
-            $T_GCDUMP report "$BARE_DIR/${wid}-${gdf}.gcdump" >"$BARE_DIR/${wid}-gcdump-${gdf}.txt" 2>&1 || true
+            $T_GCDUMP report "$BARE_DIR/${wid}-${gdf}.gcdump" >"$BARE_DIR/${wid}-gcdump-${gdf}.txt" 2>&1 || echo "WARN: dotnet-gcdump report failed for $wid-$gdf" >&2
         fi
     done
 
-    # Prune 0-byte, banner-only, or error-only diagnostic artifacts.
+    # Prune 0-byte, banner-only, or error-only diagnostic artifacts (report warning first).
     if [ -f "$BARE_DIR/${wid}-counters.json" ]; then
-        python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get('Events') else 1)" "$BARE_DIR/${wid}-counters.json" 2>/dev/null \
-            || rm -f "$BARE_DIR/${wid}-counters.json"
+        if ! python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get('Events') else 1)" "$BARE_DIR/${wid}-counters.json" 2>/dev/null; then
+            echo "WARN: $wid dotnet-counters captured 0 events (pruned)" >&2
+            rm -f "$BARE_DIR/${wid}-counters.json"
+        fi
     fi
     if [ -f "$BARE_DIR/${wid}-gcstats.txt" ]; then
-        grep -q '^_______#' "$BARE_DIR/${wid}-gcstats.txt" 2>/dev/null || rm -f "$BARE_DIR/${wid}-gcstats.txt"
+        if ! grep -q '^_______#' "$BARE_DIR/${wid}-gcstats.txt" 2>/dev/null; then
+            echo "WARN: $wid dotnet-gcstats produced no table (pruned)" >&2
+            rm -f "$BARE_DIR/${wid}-gcstats.txt"
+        fi
     fi
     if [ -f "$BARE_DIR/${wid}-stack.txt" ] && grep -qiE '^\[ERROR\]|Unable to connect|No matching process|ServerErrorException|ServerNotAvailableException' "$BARE_DIR/${wid}-stack.txt"; then
+        echo "WARN: $wid dotnet-stack capture failed (pruned)" >&2
         rm -f "$BARE_DIR/${wid}-stack.txt"
     fi
     if [ -f "$BARE_DIR/${wid}-pstacks.txt" ] && grep -qiE '^Error:|Access to the path|unauthorized operation|Unhandled exception|Could not attach|not running' "$BARE_DIR/${wid}-pstacks.txt"; then
+        echo "WARN: $wid pstacks capture failed (pruned)" >&2
         rm -f "$BARE_DIR/${wid}-pstacks.txt"
     fi
     for f in "$BARE_DIR/${wid}.log" "$BARE_DIR/${wid}-pstacks.txt" "$BARE_DIR/${wid}-stack.txt" "$BARE_DIR/${wid}-threads.txt" "$BARE_DIR/${wid}-gcdump-base.txt" "$BARE_DIR/${wid}-gcdump-after.txt" "$BARE_DIR/${wid}-base.gcdump" "$BARE_DIR/${wid}-after.gcdump"; do

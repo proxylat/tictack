@@ -288,34 +288,11 @@ namespace Corpus
             var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
             try
             {
-                return ExportOvaCore(ovaPath, vmName, volumeLength, writeContent, profile);
+                return OvaWriter.Export(ovaPath, vmName, volumeLength, writeContent, profile);
             }
             finally
             {
                 if (sw != null) CorpusEventSource.Log.ExportCompleted(sw.Elapsed.TotalMilliseconds);
-            }
-        }
-
-        private static OvfExportResult ExportOvaCore(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, OvfVmProfile profile)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(ovaPath);
-            ArgumentNullException.ThrowIfNull(writeContent);
-            ArgumentNullException.ThrowIfNull(profile);
-            var fullOva = Path.GetFullPath(ovaPath);
-            var dir = Path.GetDirectoryName(fullOva) ?? ".";
-            Directory.CreateDirectory(dir);
-            var stem = SanitizeStem(Path.GetFileNameWithoutExtension(fullOva) is { Length: > 0 } s ? s : vmName);
-            var stage = Path.Combine(dir, ".corpus-ova-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stage);
-            try
-            {
-                var ovf = ExportOvf(Path.Combine(stage, stem + ".ovf"), stem, volumeLength, writeContent, profile);
-                PackOvaArchive(fullOva, ovf.OvfPath, ovf.ManifestPath, ovf.VmdkPath);
-                return ovf;
-            }
-            finally
-            {
-                try { Directory.Delete(stage, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }
 
@@ -497,21 +474,7 @@ namespace Corpus
             return MftExclusionResolver.TryCreate(device, excludeNames, log);
         }
 
-        // OVF 1.1 §5.1 uses POSIX ustar TAR (<= 8 GiB per file) in strict order:
-        // .ovf, .mf, .vmdk; use GNU base-256 size encoding for > 8 GiB VMDKs
-        // (VMware ovftool rejects PAX extended headers on large OVA members).
-        private static void PackOvaArchive(string ovaPath, string ovfPath, string mfPath, string vmdkPath)
-        {
-            var format = new FileInfo(vmdkPath).Length > 0x1_FFFF_FFFFL ? TarEntryFormat.Gnu : TarEntryFormat.Ustar;
-            using var fs = new FileStream(ovaPath, FileMode.Create, FileAccess.Write, FileShare.Read, IoBufferBytes, FileOptions.SequentialScan);
-            using var tar = new TarWriter(fs, format, leaveOpen: true);
-            tar.WriteEntry(ovfPath, Path.GetFileName(ovfPath));
-            tar.WriteEntry(mfPath, Path.GetFileName(mfPath));
-            tar.WriteEntry(vmdkPath, Path.GetFileName(vmdkPath));
-            fs.Flush(true);
-        }
-
-        private static string BuildManifest(params (string FileName, string Sha256Hex)[] entries)
+        internal static string BuildManifest(params (string FileName, string Sha256Hex)[] entries)
         {
             var sb = new StringBuilder();
             foreach (var (name, hex) in entries)
@@ -519,7 +482,7 @@ namespace Corpus
             return sb.ToString();
         }
 
-        private static string SanitizeStem(string? name)
+        internal static string SanitizeStem(string? name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return "corpus-disk";
