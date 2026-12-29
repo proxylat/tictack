@@ -445,14 +445,18 @@ namespace Corpus
         {
             if (!File.Exists(childPath))
                 throw new SingleFileSourceNotFoundException(childPath);
+            List<string> embeddedParentLocators;
             using (var child = new DiskImageFile(childPath, FileAccess.Read, false))
             {
                 if (!child.NeedsParent)
                     throw new DifferencingVhdxException($"verify refuses {childPath}: not a differencing VHDX (point --parent verification at the child, not the full)");
+                embeddedParentLocators = new List<string>(child.GetParentLocations());
             }
             var sidecar = SidecarPath(childPath);
             if (!File.Exists(sidecar))
                 throw new DifferencingVhdxException($"verify refuses {childPath}: provenance record {sidecar} is missing — parent identity cannot be checked");
+            if (new FileInfo(sidecar).Length > 16 * 1024 * 1024)
+                throw new DifferencingVhdxException($"verify refuses {childPath}: provenance record {sidecar} exceeds 16 MiB cap");
             DifferencingParentRecord? record;
             try
             {
@@ -464,6 +468,7 @@ namespace Corpus
             }
             if (record == null)
                 throw new DifferencingVhdxException($"verify refuses {childPath}: provenance record {sidecar} is empty");
+            VerifyParentLocatorMatches(childPath, embeddedParentLocators, record.ParentPath);
             if (!File.Exists(record.ParentPath))
                 throw new DifferencingOrphanException(childPath, record.ParentPath);
             var info = new FileInfo(record.ParentPath);
@@ -481,6 +486,26 @@ namespace Corpus
             return record;
         }
 
+        private static void VerifyParentLocatorMatches(string childPath, List<string> embeddedParentLocators, string sidecarParentPath)
+        {
+            if (embeddedParentLocators == null || embeddedParentLocators.Count == 0)
+                throw new DifferencingVhdxException($"verify refuses {childPath}: VHDX header has no embedded parent locator");
+            var expectedFull = Path.GetFullPath(sidecarParentPath);
+            var childDir = Path.GetDirectoryName(Path.GetFullPath(childPath)) ?? string.Empty;
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var rawLoc in embeddedParentLocators)
+            {
+                if (string.IsNullOrWhiteSpace(rawLoc)) continue;
+                var candidate = Path.IsPathRooted(rawLoc)
+                    ? Path.GetFullPath(rawLoc)
+                    : Path.GetFullPath(Path.Combine(childDir, rawLoc));
+                if (string.Equals(candidate, expectedFull, cmp))
+                    return;
+            }
+            throw new DifferencingVhdxException(
+                $"verify refuses {childPath}: VHDX embedded parent locator does not match provenance sidecar parent '{sidecarParentPath}'");
+        }
+
         private static long CompareDirtyRangesWithSource(string childPath, IBlockSource source, DifferencingParentRecord record)
         {
             using var disk = new Disk(childPath, FileAccess.Read);
@@ -490,9 +515,13 @@ namespace Corpus
             var runs = TakeSparseRuns(source, record.ParentPath);
             var bufA = new byte[IoBufferBytes];
             var bufB = new byte[IoBufferBytes];
+            if (record.ChunkBytes <= 0)
+                throw new DifferencingVhdxException($"verify refuses {childPath}: invalid ChunkBytes {record.ChunkBytes}");
             var compared = 0L;
             foreach (var index in record.DirtyChunks)
             {
+                if (index < 0)
+                    throw new DifferencingVhdxException($"verify refuses {childPath}: negative dirty chunk index {index}");
                 var offset = index * (long)record.ChunkBytes;
                 var length = Math.Min((long)record.ChunkBytes, source.Length - offset);
                 try

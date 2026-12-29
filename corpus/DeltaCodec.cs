@@ -116,7 +116,9 @@ namespace Corpus
                 PackBlob blob;
                 try
                 {
-                    blob = PackReader.ReadBlob(Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes);
+                    var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                    var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                    blob = PackReader.ReadBlob(packPath, row.PackOffset, storedBytes);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {

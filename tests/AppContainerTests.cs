@@ -12,7 +12,7 @@ namespace TicTack
         {
             Assert.Equal("TicTack.default", AppContainer.BuildProfileName(null));
             Assert.Equal("TicTack.default", AppContainer.BuildProfileName("   "));
-            Assert.Equal("TicTack.restic_cloud_1", AppContainer.BuildProfileName("restic cloud/1"));
+            Assert.StartsWith("TicTack.restic_cloud_1.", AppContainer.BuildProfileName("restic cloud/1"), StringComparison.Ordinal);
             var longName = new string('a', 100);
             Assert.Equal(64, AppContainer.BuildProfileName(longName).Length);
         }

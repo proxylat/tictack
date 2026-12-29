@@ -123,6 +123,7 @@ namespace TicTack
                 var n = 0;
                 foreach (var v in ordered)
                 {
+                    if (!v.HasTimestamp || v.Pinned) continue;
                     if (n >= KeepLast.Value) break;
                     if (!keep.ContainsKey(v.Path)) keep[v.Path] = "keep-last";
                     n++;
@@ -131,7 +132,7 @@ namespace TicTack
 
             if (KeepWithin != null)
             {
-                var cutoff = now - KeepWithin.Value;
+                var cutoff = KeepWithin.Value.Ticks >= now.Ticks ? DateTime.MinValue : now - KeepWithin.Value;
                 foreach (var v in ordered)
                     if (v.HasTimestamp && v.Timestamp >= cutoff && !keep.ContainsKey(v.Path))
                         keep[v.Path] = "keep-within";
@@ -226,30 +227,43 @@ namespace TicTack
             try { return File.Exists(PinPath(versionPath)); } catch { return false; }
         }
 
+        private string ResolveVersionDir(string destPath)
+        {
+            var dir = Path.GetDirectoryName(destPath);
+            var rawParent = Path.GetDirectoryName(_versionBase.TrimEnd('\\', '/'));
+            var syncRoot = !string.IsNullOrEmpty(rawParent) && rawParent != "/" && rawParent != "\\" ? rawParent : null;
+            string relDir;
+            if (dir != null && syncRoot != null && PathUtil.TryRelative(dir, syncRoot, out var fromSync))
+                relDir = fromSync;
+            else if (dir != null && PathUtil.TryRelative(dir, _destBase, out var fromDest))
+                relDir = fromDest;
+            else
+                relDir = "";
+            return string.IsNullOrEmpty(relDir) ? _versionBase : Path.Combine(_versionBase, relDir);
+        }
+
         public Task<ActionResult> ArchivePreviousVersionAsync(string destPath, CancellationToken ct)
         {
-            if (!File.Exists(PathUtil.EnsureExtended(destPath))) return Task.FromResult(ActionResult.Ok());
+            var destExt = PathUtil.EnsureExtended(destPath);
+            if (!File.Exists(destExt)) return Task.FromResult(ActionResult.Ok());
 
             try
             {
                 ct.ThrowIfCancellationRequested();
+                if ((File.GetAttributes(destExt) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    return Task.FromResult(ActionResult.Fail("Refusing to version reparse point: " + destPath));
+                if (Directory.Exists(_versionBase) && (File.GetAttributes(PathUtil.EnsureExtended(_versionBase)) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    return Task.FromResult(ActionResult.Fail("Refusing to write into reparse point version root: " + _versionBase));
+
                 var ts = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture);
                 var name = Path.GetFileNameWithoutExtension(destPath);
                 var ext = Path.GetExtension(destPath);
-                var dir = Path.GetDirectoryName(destPath);
-                var syncRoot = Path.GetDirectoryName(_versionBase.TrimEnd('\\', '/'));
-                string relDir;
-                if (dir != null && syncRoot != null && PathUtil.TryRelative(dir, syncRoot, out var fromSync))
-                    relDir = fromSync;
-                else if (dir != null && PathUtil.TryRelative(dir, _destBase, out var fromDest))
-                    relDir = fromDest;
-                else
-                    relDir = "";
-                var verDir = string.IsNullOrEmpty(relDir) ? _versionBase : Path.Combine(_versionBase, relDir);
+                var verDir = ResolveVersionDir(destPath);
                 var verFile = Path.Combine(verDir, name + "_" + ts + "_" + Guid.NewGuid().ToString("N") + ext);
                 var temp = verFile + ".tictack.tmp";
 
-                Directory.CreateDirectory(verDir);
+                if (!DurableIo.EnsureDirectoryDurable(verDir, _versionBase))
+                    throw new IOException("Could not fsync version directory" + CopyAction.DirSyncDetail());
                 try
                 {
                     // Hash WHILE copying: the streamed bytes are exactly what
@@ -268,12 +282,10 @@ namespace TicTack
                     // by construction (flushed above, renamed below).
                     if (!string.Equals(streamHash, FileHasher.ComputeHex(destPath, null), StringComparison.Ordinal))
                         throw new IOException("Version validation failed: " + destPath);
-                    File.Move(temp, verFile);
-                    // Barrier for the version commit (same Pillai surface as
-                    // the copy path). Silent best-effort: a lost version
-                    // entry just re-archives next run; no logger is wired
-                    // through this strategy, and the data itself is flushed.
-                    CopyAction.FlushDirectory(verDir);
+                    DurableIo.CommitTempFile(temp, verFile, overwrite: false);
+                    // Fail closed: caller must not overwrite destPath before the version entry is durable.
+                    if (!CopyAction.FlushDirectory(verDir))
+                        throw new IOException("Could not fsync version directory" + CopyAction.DirSyncDetail());
                 }
                 finally
                 {
@@ -304,7 +316,8 @@ namespace TicTack
                     continue;
                 if (!TryParseStamp(Path.GetFileName(f), out var stamp, out var orig))
                     continue; // someone else's group or foreign file: not ours
-                if (!orig.Equals(originalName, StringComparison.Ordinal))
+                var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (!orig.Equals(originalName, cmp))
                     continue;
                 group.Add(new VersionFile(f, stamp, true, IsPinned(f)));
             }

@@ -35,8 +35,13 @@ namespace TicTack
             public uint StateMask;
         }
 
+        private const uint LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = 0x00001000;
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool SetDllDirectoryW(string lpPathName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetDefaultDllDirectories(uint directoryFlags);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool HeapSetInformation(IntPtr heapHandle, int heapInformationClass, IntPtr heapInformation, nuint heapInformationLength);
@@ -79,7 +84,7 @@ namespace TicTack
                     ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
                     StateMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
                 };
-                var proc = System.Diagnostics.Process.GetCurrentProcess();
+                using var proc = System.Diagnostics.Process.GetCurrentProcess();
                 _ = SetProcessInformation(proc.Handle, ProcessPowerThrottling, ref state, Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
                 // Background mode lowers CPU, I/O, and memory priority so sync I/O never starves foreground apps or VMs.
                 if (SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN))
@@ -121,36 +126,39 @@ namespace TicTack
         {
             try
             {
-                _ = SetDllDirectoryW("");
-                _ = HeapSetInformation(IntPtr.Zero, 1 /* HeapEnableTerminationOnCorruption */, IntPtr.Zero, 0);
+                var applied = new System.Collections.Generic.List<string>(8);
+                var skipped = new System.Collections.Generic.List<string>(4);
+                void Track(string name, bool ok) => (ok ? applied : skipped).Add(name);
+
+                Track("DllDir", SetDllDirectoryW("") && SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS));
+                Track("HeapTerminate", HeapSetInformation(IntPtr.Zero, 1 /* HeapEnableTerminationOnCorruption */, IntPtr.Zero, 0));
 
                 uint aslrFlags = 0x1 | 0x2 | 0x4; // BottomUp | ForceRelocate | HighEntropy
-                _ = SetProcessMitigationPolicy(ProcessASLRPolicy, ref aslrFlags, sizeof(uint));
+                Track("ASLR", SetProcessMitigationPolicy(ProcessASLRPolicy, ref aslrFlags, sizeof(uint)));
 
                 uint handleFlags = 0x1 | 0x2; // RaiseExceptionOnInvalidHandleReference | HandleExceptionsPermanentlyEnabled
-                _ = SetProcessMitigationPolicy(ProcessStrictHandleCheckPolicy, ref handleFlags, sizeof(uint));
+                Track("StrictHandle", SetProcessMitigationPolicy(ProcessStrictHandleCheckPolicy, ref handleFlags, sizeof(uint)));
 
                 uint imageFlags = ImageLoadNoRemoteImages | ImageLoadNoLowMandatoryLabel | ImageLoadPreferSystem32;
-                _ = SetProcessMitigationPolicy(ProcessImageLoadPolicy, ref imageFlags, sizeof(uint));
+                Track("ImageLoad", SetProcessMitigationPolicy(ProcessImageLoadPolicy, ref imageFlags, sizeof(uint)));
 
                 uint extFlags = 1;
-                _ = SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, ref extFlags, sizeof(uint));
+                Track("ExtensionPoint", SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, ref extFlags, sizeof(uint)));
 
                 if (blockChildProcesses)
                 {
                     uint childFlags = 1;
-                    _ = SetProcessMitigationPolicy(ProcessChildProcessPolicy, ref childFlags, sizeof(uint));
+                    Track("NoChildProcess", SetProcessMitigationPolicy(ProcessChildProcessPolicy, ref childFlags, sizeof(uint)));
                 }
 
-                bool acgApplied = false;
                 if (!RuntimeFeature.IsDynamicCodeSupported)
                 {
                     uint dynFlags = 1;
-                    acgApplied = SetProcessMitigationPolicy(ProcessDynamicCodePolicy, ref dynFlags, sizeof(uint));
+                    Track("ACG", SetProcessMitigationPolicy(ProcessDynamicCodePolicy, ref dynFlags, sizeof(uint)));
                 }
-                log.Debug("Process mitigations applied (DllDir, HeapTerminate, ASLR, StrictHandle, ImageLoad, ExtensionPoint"
-                    + (blockChildProcesses ? ", NoChildProcess" : "")
-                    + (acgApplied ? ", ACG" : "") + ").");
+                log.Debug("Process mitigations applied (" + string.Join(", ", applied) + ").");
+                if (skipped.Count > 0)
+                    log.Warn("Process mitigations unavailable (" + string.Join(", ", skipped) + ").");
             }
             catch (Exception ex)
             {
@@ -164,6 +172,8 @@ namespace TicTack
             {
                 if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0)
                     log.Debug("Process dumpable disabled (PR_SET_DUMPABLE=0).");
+                else
+                    log.Warn("Process dumpable disable failed (errno " + Marshal.GetLastWin32Error() + ").");
             }
             catch (Exception ex)
             {

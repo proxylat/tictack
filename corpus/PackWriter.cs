@@ -181,10 +181,15 @@ namespace Corpus
             }
         }
 
+        public const int MaxPackBlobBytes = 256 * 1024 * 1024;
+        private const uint MaxIndexEntries = 4_000_000;
+
         private static PackBlob ReadBlobCore(string packPath, long offset, int storedBytes)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             ArgumentOutOfRangeException.ThrowIfNegative(storedBytes);
+            if (storedBytes > MaxPackBlobBytes)
+                throw new InvalidDataException($"pack blob storedBytes {storedBytes} exceeds cap {MaxPackBlobBytes}");
             using (var stream = new FileStream(packPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 stream.Seek(offset, SeekOrigin.Begin);
@@ -254,7 +259,10 @@ namespace Corpus
 
             long indexOffset = (long)BinaryPrimitives.ReadUInt64LittleEndian(trailer);
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(trailer.Slice(8));
-            if (indexOffset < 0 || indexOffset + (long)count * 49L > stream.Length - 16)
+            if (count > MaxIndexEntries
+                || indexOffset < 0
+                || indexOffset > stream.Length - 16
+                || (long)count * 49L > (stream.Length - 16) - indexOffset)
                 throw new InvalidDataException("Corrupt CPK1 index bounds in pack: " + packPath);
 
             stream.Seek(indexOffset, SeekOrigin.Begin);
@@ -271,6 +279,33 @@ namespace Corpus
                 rows.Add((digest, offset, stored, plain));
             }
             return rows;
+        }
+    }
+
+    internal static class PackPathGuard
+    {
+        public static string ResolveContained(string packsDir, string packName)
+        {
+            if (string.IsNullOrWhiteSpace(packName)
+                || packName.Contains('/')
+                || packName.Contains('\\')
+                || packName.Contains('\0')
+                || packName.Contains("..", StringComparison.Ordinal)
+                || Path.IsPathRooted(packName))
+                throw new InvalidDataException($"unsafe pack name in chunk index: '{packName}'");
+            var root = Path.GetFullPath(packsDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(Path.Combine(packsDir, packName));
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!full.StartsWith(root, cmp))
+                throw new InvalidDataException($"pack path escapes packs directory: '{packName}'");
+            return full;
+        }
+
+        public static int CheckedStoredBytes(long storedBytes)
+        {
+            if (storedBytes < 0 || storedBytes > PackReader.MaxPackBlobBytes)
+                throw new InvalidDataException($"chunk stored_bytes out of range: {storedBytes}");
+            return (int)storedBytes;
         }
     }
 }

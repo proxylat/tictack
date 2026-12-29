@@ -119,17 +119,17 @@ namespace Corpus
             foreach (var hex in hexes)
             {
                 var digest = Convert.FromHexString(hex);
-                if (dstIdx.TryGet(digest, out var dstRow) && File.Exists(Path.Combine(toPacks, dstRow.Pack)))
-                    continue;
+                if (dstIdx.TryGet(digest, out var dstRow))
+                {
+                    var dstPackPath = PackPathGuard.ResolveContained(toPacks, dstRow.Pack);
+                    if (File.Exists(dstPackPath))
+                        continue;
+                }
                 if (srcIdx.TryGet(digest, out var srcRow))
                 {
+                    _ = PackPathGuard.ResolveContained(fromPacks, srcRow.Pack);
                     neededPacks.Add(srcRow.Pack);
                     pending.Add(srcRow);
-                    if (pending.Count >= IndexBatch)
-                    {
-                        dstIdx.UpsertBatch(pending);
-                        pending.Clear();
-                    }
                     continue;
                 }
                 if (File.Exists(Path.Combine(fromLanding, hex + ".chunk")))
@@ -139,9 +139,14 @@ namespace Corpus
                 }
                 throw new InvalidDataException($"chunk {hex} missing from source index {fromDb} (optimize the source store first?)");
             }
+            // Crash-safe order: copy all packs and landing chunks BEFORE inserting rows into dstIdx.
             var (packsCopied, packBytes) = CopyPacks(fromPacks, toPacks, neededPacks, log);
             CopyLanding(fromLanding, toLanding, landing);
-            dstIdx.UpsertBatch(pending);
+            for (int off = 0; off < pending.Count; off += IndexBatch)
+            {
+                var slice = pending.GetRange(off, Math.Min(IndexBatch, pending.Count - off));
+                dstIdx.UpsertBatch(slice);
+            }
             return (packsCopied, packBytes, landing.Count);
         }
 
@@ -163,9 +168,12 @@ namespace Corpus
             if (!opts.IncludeChain)
                 return new List<int> { opts.Snapshot };
             var chain = new List<int>();
+            var visited = new HashSet<int>();
             var cur = opts.Snapshot;
             while (true)
             {
+                if (!visited.Add(cur))
+                    throw new InvalidDataException($"cyclic ParentGeneration chain detected at snapshot gen {cur}");
                 if (!byGen.TryGetValue(cur, out var file))
                     throw new InvalidDataException($"snapshot gen {cur} (ancestor of gen {opts.Snapshot}) missing in {fromManifests}");
                 var m = ManifestStore.Load(Path.Combine(fromManifests, file), key);
@@ -234,25 +242,38 @@ namespace Corpus
             return key;
         }
 
+        private static void CopyPackAtomic(string src, string dst)
+        {
+            var tmp = dst + "." + Guid.NewGuid().ToString("n") + ".tmp";
+            try
+            {
+                File.Copy(src, tmp);
+                File.Move(tmp, dst);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                throw;
+            }
+        }
+
         private static (int Count, long Bytes) CopyPacks(string fromPacks, string toPacks, SortedSet<string> needed, ILogger log)
         {
             var count = 0;
             long bytes = 0;
             foreach (var pack in needed)
             {
-                var src = Path.Combine(fromPacks, pack);
+                var src = PackPathGuard.ResolveContained(fromPacks, pack);
                 if (!File.Exists(src))
                     throw new InvalidDataException($"source pack missing: {src} (source store corrupt?)");
-                var dst = Path.Combine(toPacks, pack);
+                var dst = PackPathGuard.ResolveContained(toPacks, pack);
                 if (File.Exists(dst))
                 {
                     if (new FileInfo(src).Length != new FileInfo(dst).Length)
                         throw new InvalidDataException($"pack {pack} exists in dest with a different size (refusing to overwrite)");
                     continue;
                 }
-                var tmp = dst + "." + Guid.NewGuid().ToString("n") + ".tmp";
-                File.Copy(src, tmp);
-                File.Move(tmp, dst);
+                CopyPackAtomic(src, dst);
                 count++;
                 bytes += new FileInfo(dst).Length;
                 log.Info($"copied pack {pack}");

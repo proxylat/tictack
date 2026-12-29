@@ -42,8 +42,12 @@ namespace TicTack
             return StateCacheKb > 0 ? StateCacheKb : 500;
         }
         // The deferred hold store deletes its own files when the last hold clears (and honors external deletion as cancel).
-        private static string ConnectionString(string dbPath, SqliteSchema schema) =>
-            "Data Source=" + dbPath + (schema == SqliteSchema.Deferred ? ";Pooling=False" : string.Empty);
+        internal static string ConnectionString(string dbPath, SqliteSchema schema) =>
+            new SqliteConnectionStringBuilder
+            {
+                DataSource = dbPath,
+                Pooling = schema != SqliteSchema.Deferred
+            }.ConnectionString;
         private const string StateSql = @"CREATE TABLE IF NOT EXISTS state (
                 path TEXT PRIMARY KEY,
                 size INTEGER NOT NULL,

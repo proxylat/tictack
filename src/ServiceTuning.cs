@@ -15,6 +15,17 @@ namespace TicTack
     // Windows-only; Linux is a no-op.
     public static class ServiceTuning
     {
+        internal static bool IsValidServiceName(string? name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 64) return false;
+            foreach (var c in name)
+            {
+                if (!char.IsAsciiLetterOrDigit(c) && c != '_' && c != '-')
+                    return false;
+            }
+            return true;
+        }
+
         public static void Apply(TicTackConfig cfg, ILogger log, string serviceName)
         {
             if (OperatingSystem.IsLinux())
@@ -23,6 +34,11 @@ namespace TicTack
                 return;
             }
             if (!OperatingSystem.IsWindows()) return;
+            if (!IsValidServiceName(serviceName))
+            {
+                log.Warn("ServiceTuning skipped: invalid service_name '" + serviceName + "'");
+                return;
+            }
             ApplyPreshutdown(cfg, log, serviceName);
             ApplyPipeTimeout(cfg, log, serviceName);
             ApplyRequiredPrivileges(cfg, log, serviceName);
@@ -113,11 +129,12 @@ namespace TicTack
         private static void ApplyPipeTimeout(TicTackConfig cfg, ILogger log, string serviceName)
         {
             if (!cfg.ServicesPipeTimeoutMs.HasValue) return;
+            if (!IsValidServiceName(serviceName)) return;
             try
             {
-                using var key = Registry.LocalMachine.CreateSubKey(
-                    @"SYSTEM\CurrentControlSet\Services\" + serviceName, true);
-                if (key == null) { log.Warn("ServicesPipeTimeoutMs skipped: cannot open service key"); return; }
+                // Windows SCM reads ServicesPipeTimeout globally from HKLM\SYSTEM\CurrentControlSet\Control.
+                using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control", writable: true);
+                if (key == null) { log.Warn("ServicesPipeTimeoutMs skipped: cannot open Control key"); return; }
                 key.SetValue("ServicesPipeTimeout", cfg.ServicesPipeTimeoutMs.Value, RegistryValueKind.DWord);
                 log.Debug("ServicesPipeTimeoutMs set to " + cfg.ServicesPipeTimeoutMs.Value);
             }
@@ -129,7 +146,11 @@ namespace TicTack
             if (!cfg.CpuPriorityClass.HasValue && !cfg.IoPriority.HasValue
                 && !cfg.PagePriority.HasValue) return;
             string exe;
-            try { exe = Path.GetFileName(Process.GetCurrentProcess().MainModule?.FileName ?? ""); }
+            try
+            {
+                using var proc = Process.GetCurrentProcess();
+                exe = Path.GetFileName(proc.MainModule?.FileName ?? "");
+            }
             catch { exe = ""; }
             if (string.IsNullOrEmpty(exe)) exe = "TicTackSv.exe";
             try

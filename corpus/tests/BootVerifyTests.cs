@@ -177,4 +177,15 @@ public sealed class BootVerifyTests : IDisposable
     {
         Assert.Equal(expected, WindowsHyperVRunner.FirstBeatLine(stdout));
     }
+
+    [Fact]
+    public void BuildVerifyFsScript_UsesReadOnlyChkdskWithoutVssScan()
+    {
+        var ps = WindowsHyperVRunner.BuildVerifyFsScript("D:\\boot.vhdx");
+        Assert.Contains("-ReadOnly", ps);
+        Assert.Contains("& chkdsk $dl 2>&1", ps);
+        Assert.DoesNotContain("/scan", ps, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" /f", ps, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("if ($LASTEXITCODE -ne 0)", ps);
+    }
 }

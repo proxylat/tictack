@@ -26,7 +26,7 @@ public class ServiceTests
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(destination);
         File.WriteAllText(Path.Combine(source, "service.txt"), "service");
-        File.WriteAllText(config, "sources:\n  - path: '" + source + "'\n    destination: '" + destination + "'\nlogging:\n  path: '" + Path.Combine(root, "tictack.log") + "'\n");
+        File.WriteAllText(config, "sources:\n  - path: '" + source + "'\n    destination: '" + destination + "'\nlogging:\n  path: '" + Path.Combine(root, "tictack.log") + "'\n  os_notifications: false\n  os_prompts: false\n");
 
         try
         {

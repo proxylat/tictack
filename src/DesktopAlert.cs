@@ -47,37 +47,65 @@ namespace TicTack
             _timeoutSeconds = Math.Max(0, timeoutSeconds);
         }
 
-        public static void Write(string level, string message, Exception? ex = null)
+        internal static void SetPath(string? path) => _alertPath = path;
+
+        private static bool TryAcquireAlertSlot(out DateTime now)
         {
-            var now = DateTime.Now;
+            now = DateTime.Now;
             lock (Lock)
             {
-                if ((now - _lastAlert).TotalSeconds < 30) return;
+                if ((now - _lastAlert).TotalSeconds < 30) return false;
                 _lastAlert = now;
+                return true;
             }
-
-            WriteAlertFile(level, message, ex, now);
-            if (_osNotifications)
-                SendOsNotification("TicTack " + level, message, level);
         }
+
+        private static void EmitAlert(string title, string fileLevel, string fileMessage, string notifyMessage, string notifyLevel, Exception? ex)
+        {
+            if (!TryAcquireAlertSlot(out var now)) return;
+            WriteAlertFile(fileLevel, fileMessage, ex, now);
+            if (_osNotifications)
+                SendOsNotification(title, notifyMessage, notifyLevel);
+        }
+
+        public static void Write(string level, string message, Exception? ex = null) =>
+            EmitAlert("TicTack " + level, level, message, message, level, ex);
 
         public static void Notify(string title, string message, string level = "WARN")
         {
-            WriteAlertFile(level, title + ": " + message, null, DateTime.Now);
-            if (_osNotifications)
-                SendOsNotification(title, message, level);
+            var safeLevel = SanitizeLevel(level);
+            EmitAlert(title, safeLevel, title + ": " + message, message, safeLevel, null);
         }
 
-        private static bool IsOsAlertSuppressed() =>
-            string.Equals(Environment.GetEnvironmentVariable("TICTACK_DISABLE_ALERTS"), "1", StringComparison.Ordinal);
+        internal static string SanitizeLevel(string? level) =>
+            level?.ToUpperInvariant() switch
+            {
+                "INFO" => "INFO",
+                "WARN" => "WARN",
+                "ERROR" => "ERROR",
+                _ => "WARN"
+            };
 
         public static bool PromptYesNo(string title, string message, bool defaultOnTimeout = false)
         {
             if (_cmdPrompts && Environment.UserInteractive && !Console.IsInputRedirected)
                 return PromptConsole(title, message, defaultOnTimeout);
-            if (_osPrompts && !IsOsAlertSuppressed())
+            if (_osPrompts && Environment.UserInteractive && !Console.IsInputRedirected)
                 return PromptOsDialog(title, message, defaultOnTimeout);
             return defaultOnTimeout;
+        }
+
+        internal static FileStream CreateOwnerOnlyFile(string path)
+        {
+            var opts = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+            };
+            if (OperatingSystem.IsLinux())
+                opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return new FileStream(path, opts);
         }
 
         private static void WriteAlertFile(string level, string message, Exception? ex, DateTime now)
@@ -90,17 +118,20 @@ namespace TicTack
                 if (!Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
 
+                var safeLevel = SanitizeLevel(level);
                 var ts = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                var path = Path.Combine(dir, "TicTack-" + level + "-" + ts + ".txt");
-                using var w = new StreamWriter(path);
-                w.WriteLine("TicTack " + level + " — " + now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+                var suffix = Guid.NewGuid().ToString("N").Substring(0, 6);
+                var path = Path.Combine(dir, "TicTack-" + safeLevel + "-" + ts + "-" + suffix + ".txt");
+                using var fs = CreateOwnerOnlyFile(path);
+                using var w = new StreamWriter(fs, System.Text.Encoding.UTF8);
+                w.WriteLine("TicTack " + safeLevel + " — " + now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                 w.WriteLine(new string('-', 50));
                 w.WriteLine(message);
                 if (ex != null)
                 {
                     w.WriteLine();
                     w.WriteLine("Exception:");
-                    w.WriteLine(ex.ToString());
+                    w.WriteLine(ex.Message);
                 }
             }
             catch { }
@@ -112,12 +143,11 @@ namespace TicTack
 
         private static void SendOsNotification(string title, string message, string level)
         {
-            if (IsOsAlertSuppressed()) return;
             try
             {
                 if (OperatingSystem.IsWindows())
                 {
-                    if (Environment.UserInteractive && TrySendWindowsToast(title, message, _timeoutSeconds))
+                    if (Environment.UserInteractive && WindowsToast.TrySend(title, message, _timeoutSeconds))
                         return;
                     var sessionId = WTSGetActiveConsoleSessionId();
                     if (sessionId == 0xFFFFFFFF) return;
@@ -156,24 +186,38 @@ namespace TicTack
             }
         }
 
+        private static string? ResolveFixedBinary(params string[] candidates)
+        {
+            foreach (var c in candidates)
+            {
+                if (File.Exists(c)) return c;
+            }
+            return null;
+        }
+
         private static void StartNotifySend(string? runAsUser, string? dbusAddr, string title, string message)
         {
+            var notifyBin = ResolveFixedBinary("/usr/bin/notify-send", "/bin/notify-send");
+            if (notifyBin == null) return;
             var psi = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true };
             if (runAsUser != null && dbusAddr != null && !string.Equals(runAsUser, Environment.UserName, StringComparison.Ordinal))
             {
                 if (!string.Equals(Environment.UserName, "root", StringComparison.Ordinal))
                     return;
-                psi.FileName = "runuser";
+                var runuserBin = ResolveFixedBinary("/usr/sbin/runuser", "/sbin/runuser");
+                var envBin = ResolveFixedBinary("/usr/bin/env", "/bin/env");
+                if (runuserBin == null || envBin == null) return;
+                psi.FileName = runuserBin;
                 psi.ArgumentList.Add("-u");
                 psi.ArgumentList.Add(runAsUser);
                 psi.ArgumentList.Add("--");
-                psi.ArgumentList.Add("env");
+                psi.ArgumentList.Add(envBin);
                 psi.ArgumentList.Add("DBUS_SESSION_BUS_ADDRESS=" + dbusAddr);
-                psi.ArgumentList.Add("notify-send");
+                psi.ArgumentList.Add(notifyBin);
             }
             else
             {
-                psi.FileName = "notify-send";
+                psi.FileName = notifyBin;
                 if (dbusAddr != null)
                     psi.Environment["DBUS_SESSION_BUS_ADDRESS"] = dbusAddr;
             }
@@ -182,6 +226,7 @@ namespace TicTack
                 psi.ArgumentList.Add("--urgency=critical");
             else
                 psi.ArgumentList.Add("--expire-time=" + (_timeoutSeconds * 1000).ToString(CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add("--");
             psi.ArgumentList.Add(title);
             psi.ArgumentList.Add(message);
             using var proc = Process.Start(psi);
@@ -199,107 +244,10 @@ namespace TicTack
             return null;
         }
 
-        internal static string EscapeXml(string s) =>
-            (s ?? string.Empty)
-                .Replace("&", "&amp;", StringComparison.Ordinal)
-                .Replace("<", "&lt;", StringComparison.Ordinal)
-                .Replace(">", "&gt;", StringComparison.Ordinal)
-                .Replace("\"", "&quot;", StringComparison.Ordinal)
-                .Replace("'", "&apos;", StringComparison.Ordinal);
+        internal static string EscapeXml(string s) => WindowsToast.EscapeXml(s);
 
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr OpenSCManagerW(string? lpMachineName, string? lpDatabaseName, uint dwDesiredAccess);
-
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr OpenServiceW(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool QueryServiceStatus(IntPtr hService, out ServiceStatus lpServiceStatus);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CloseServiceHandle(IntPtr hSCObject);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ServiceStatus
-        {
-            public uint dwServiceType;
-            public uint dwCurrentState;
-            public uint dwControlsAccepted;
-            public uint dwWin32ExitCode;
-            public uint dwServiceSpecificExitCode;
-            public uint dwCheckPoint;
-            public uint dwWaitHint;
-        }
-
-        private static bool IsWpnServiceRunning()
-        {
-            if (!OperatingSystem.IsWindows()) return false;
-            var scm = OpenSCManagerW(null, null, 0x0001); // SC_MANAGER_CONNECT
-            if (scm == IntPtr.Zero) return false;
-            try
-            {
-                var svc = OpenServiceW(scm, "WpnService", 0x0004); // SERVICE_QUERY_STATUS
-                if (svc == IntPtr.Zero) return false;
-                try
-                {
-                    return QueryServiceStatus(svc, out var st) && st.dwCurrentState == 4; // SERVICE_RUNNING
-                }
-                finally { CloseServiceHandle(svc); }
-            }
-            catch { return false; }
-            finally { CloseServiceHandle(scm); }
-        }
-
-        internal static ProcessStartInfo CreateToastStartInfo(string title, string message, int timeoutSeconds)
-        {
-            var safeTitle = EscapeXml(title);
-            var safeMsg = EscapeXml(message);
-            var xml = $"<toast><visual><binding template='ToastText02'><text id='1'>{safeTitle}</text><text id='2'>{safeMsg}</text></binding></visual></toast>";
-            var exp = timeoutSeconds > 0
-                ? $"$t.ExpirationTime = [DateTimeOffset]::Now.AddSeconds({timeoutSeconds});"
-                : string.Empty;
-            var script =
-                "$reg = 'HKCU:\\Software\\Classes\\AppUserModelId\\TicTack';" +
-                "if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null; Set-ItemProperty -Path $reg -Name DisplayName -Value 'TicTack' };" +
-                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;" +
-                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;" +
-                "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;" +
-                "$x.LoadXml($env:TICTACK_TOAST_XML);" +
-                "$t = New-Object Windows.UI.Notifications.ToastNotification $x;" +
-                exp +
-                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('TicTack').Show($t);";
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true
-            };
-            psi.Environment["TICTACK_TOAST_XML"] = xml;
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-NonInteractive");
-            psi.ArgumentList.Add("-WindowStyle");
-            psi.ArgumentList.Add("Hidden");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(script);
-            return psi;
-        }
-
-        private static bool TrySendWindowsToast(string title, string message, int timeoutSeconds)
-        {
-            if (!IsWpnServiceRunning()) return false;
-            try
-            {
-                var psi = CreateToastStartInfo(title, message, timeoutSeconds);
-                using var proc = Process.Start(psi);
-                if (proc == null) return false;
-                return proc.WaitForExit(5000) && proc.ExitCode == 0;
-            }
-            catch { return false; }
-        }
+        internal static ProcessStartInfo CreateToastStartInfo(string title, string message, int timeoutSeconds) =>
+            WindowsToast.CreateToastStartInfo(title, message, timeoutSeconds);
 
         private static bool PromptConsole(string title, string message, bool defaultOnTimeout)
         {
@@ -322,31 +270,40 @@ namespace TicTack
             try
             {
                 if (OperatingSystem.IsWindows())
-                {
-                    var sessionId = WTSGetActiveConsoleSessionId();
-                    if (sessionId == 0xFFFFFFFF) return defaultOnTimeout;
-                    if (WTSSendMessageW((IntPtr)WtsCurrentServerHandle, sessionId,
-                        title, title.Length * 2, message, message.Length * 2,
-                        MbYesNo | MbIconQuestion, _timeoutSeconds, out var resp, bWait: true))
-                        return resp == IdYes;
-                    return defaultOnTimeout;
-                }
+                    return PromptWindowsDialog(title, message, defaultOnTimeout);
                 if (OperatingSystem.IsLinux())
-                {
-                    var psi = new ProcessStartInfo { FileName = "zenity", UseShellExecute = false, CreateNoWindow = true };
-                    psi.ArgumentList.Add("--question");
-                    psi.ArgumentList.Add("--title=" + title);
-                    psi.ArgumentList.Add("--text=" + message);
-                    if (_timeoutSeconds > 0)
-                        psi.ArgumentList.Add("--timeout=" + _timeoutSeconds.ToString(CultureInfo.InvariantCulture));
-                    using var proc = Process.Start(psi);
-                    if (proc == null) return defaultOnTimeout;
-                    proc.WaitForExit(_timeoutSeconds > 0 ? (_timeoutSeconds + 5) * 1000 : 300_000);
-                    return proc.HasExited && proc.ExitCode == 0;
-                }
+                    return PromptLinuxZenity(title, message, defaultOnTimeout);
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
             return defaultOnTimeout;
+        }
+
+        private static bool PromptWindowsDialog(string title, string message, bool defaultOnTimeout)
+        {
+            var sessionId = WTSGetActiveConsoleSessionId();
+            if (sessionId == 0xFFFFFFFF) return defaultOnTimeout;
+            if (WTSSendMessageW((IntPtr)WtsCurrentServerHandle, sessionId,
+                title, title.Length * 2, message, message.Length * 2,
+                MbYesNo | MbIconQuestion, _timeoutSeconds, out var resp, bWait: true))
+                return resp == IdYes;
+            return defaultOnTimeout;
+        }
+
+        private static bool PromptLinuxZenity(string title, string message, bool defaultOnTimeout)
+        {
+            var zenityBin = ResolveFixedBinary("/usr/bin/zenity", "/bin/zenity");
+            if (zenityBin == null) return defaultOnTimeout;
+            var psi = new ProcessStartInfo { FileName = zenityBin, UseShellExecute = false, CreateNoWindow = true };
+            psi.ArgumentList.Add("--question");
+            psi.ArgumentList.Add("--no-markup");
+            psi.ArgumentList.Add("--title=" + title);
+            psi.ArgumentList.Add("--text=" + message);
+            if (_timeoutSeconds > 0)
+                psi.ArgumentList.Add("--timeout=" + _timeoutSeconds.ToString(CultureInfo.InvariantCulture));
+            using var proc = Process.Start(psi);
+            if (proc == null) return defaultOnTimeout;
+            proc.WaitForExit(_timeoutSeconds > 0 ? (_timeoutSeconds + 5) * 1000 : 300_000);
+            return proc.HasExited && proc.ExitCode == 0;
         }
     }
 }

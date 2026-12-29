@@ -57,10 +57,27 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 link_one() {
-    src=$1
+    src=$(realpath -e -- "$1") || {
+        echo "ERROR: cannot resolve path: $1" >&2
+        return 1
+    }
     base=$(basename "$src")
+    if PATH=$SYSPATH command -v "$base" >/dev/null 2>&1; then
+        echo "Already resolvable on the service PATH: $base -> $(PATH=$SYSPATH command -v "$base")"
+        return 0
+    fi
+    # Verify target and parent directory are root-owned and not group/other writable.
+    parent=$(dirname "$src")
+    for check in "$src" "$parent"; do
+        owner=$(stat -c '%u' "$check" 2>/dev/null || echo 1)
+        perms=$(stat -c '%a' "$check" 2>/dev/null || echo 777)
+        if [ "$owner" -ne 0 ] || [ $((8#$perms & 8#022)) -ne 0 ]; then
+            echo "ERROR: refusing to link non-root or group/other-writable path into /usr/local/bin: $check (uid=$owner mode=$perms)" >&2
+            return 1
+        fi
+    done
     dest=/usr/local/bin/$base
-    if [ -e "$dest" ] && { [ ! -L "$dest" ] || [ "$(readlink "$dest")" != "$src" ]; }; then
+    if [ -e "$dest" ] && { [ ! -L "$dest" ] || [ "$(readlink -f "$dest")" != "$src" ]; }; then
         echo "ERROR: $dest already exists and points elsewhere, refusing to overwrite." >&2
         return 1
     fi

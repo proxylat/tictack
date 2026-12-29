@@ -57,11 +57,12 @@ namespace Corpus
         private readonly int _chunkMib;
         private readonly int _zstdLevel;
         private readonly string? _encryptHook;
+        private readonly string? _decryptHook;
         private readonly IDeltaCodec? _deltaCodec;
         private readonly int _eccOverheadPercent;
         private readonly bool _wormMode;
 
-        public StoreOptimizer(string storeRoot, string dbPath, CorpusRetentionConfig retention, ILogger log, int chunkMib, int zstdLevel, string? encryptHook = null, IDeltaCodec? deltaCodec = null, int eccOverheadPercent = 0, bool wormMode = false)
+        public StoreOptimizer(string storeRoot, string dbPath, CorpusRetentionConfig retention, ILogger log, int chunkMib, int zstdLevel, string? encryptHook = null, IDeltaCodec? deltaCodec = null, int eccOverheadPercent = 0, bool wormMode = false, string? decryptHook = null)
         {
             ArgumentNullException.ThrowIfNull(storeRoot);
             ArgumentNullException.ThrowIfNull(dbPath);
@@ -78,6 +79,7 @@ namespace Corpus
             _chunkMib = chunkMib;
             _zstdLevel = zstdLevel;
             _encryptHook = string.IsNullOrWhiteSpace(encryptHook) ? null : encryptHook;
+            _decryptHook = string.IsNullOrWhiteSpace(decryptHook) ? null : decryptHook;
             _deltaCodec = deltaCodec;
             _eccOverheadPercent = eccOverheadPercent;
             _wormMode = wormMode;
@@ -194,6 +196,7 @@ namespace Corpus
             if (packs.Count == 0)
                 return;
             using var conn = SqliteBootstrap.Open(_dbPath, SqliteSchema.Corpus);
+            using var packCache = new PackReadCache(_decryptHook);
             foreach (var oldPath in packs)
             {
                 var rows = PackRows(conn, Path.GetFileName(oldPath));
@@ -207,14 +210,15 @@ namespace Corpus
                 }
                 if (liveRows.Count == 0)
                     continue; // fully dead pack: GC drops those, not us
-                if (liveRows.Count == rows.Count && IsDense(oldPath, liveRows))
+                var readablePath = packCache.Resolve(oldPath);
+                if (liveRows.Count == rows.Count && IsDense(readablePath, liveRows))
                     continue; // already dense — untouched
                 var blobs = new List<(ChunkRow Row, PackBlob Blob)>(liveRows.Count);
                 foreach (var row in liveRows)
                 {
                     if (row.StoredBytes > int.MaxValue || row.SizeBytes > int.MaxValue)
                         throw new InvalidDataException($"optimize-to-fit: chunk {ChunkId.ToHex(row.Digest)} in '{oldPath}' has implausible sizes (stored {row.StoredBytes}, plain {row.SizeBytes})");
-                    blobs.Add((row, PackReader.ReadBlob(oldPath, row.PackOffset, (int)row.StoredBytes)));
+                    blobs.Add((row, PackReader.ReadBlob(readablePath, row.PackOffset, (int)row.StoredBytes)));
                 }
                 // Live bytes fit one pack: they are a subset of the old pack.
                 // Dead-but-indexed rows (impossible right after the pre-sweep,
@@ -289,7 +293,7 @@ namespace Corpus
         private void VerifyAll()
         {
             var failed = new List<int>();
-            using (var store = new Store(_storeRoot, _dbPath, _chunkMib, _zstdLevel, _log, _encryptHook, _deltaCodec))
+            using (var store = new Store(_storeRoot, _dbPath, _chunkMib, _zstdLevel, _log, _encryptHook, _deltaCodec, decryptHook: _decryptHook))
             {
                 foreach (var (gen, _) in ManifestStore.List(_manifestsDir))
                 {

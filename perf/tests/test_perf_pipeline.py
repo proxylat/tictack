@@ -88,42 +88,54 @@ class PerfPipelineTests(unittest.TestCase):
     def test_ripwire_warn_only(self):
         self.assertEqual(delta.classify("warn_no_increase", 0.0, 3.0, "ci"), "WARN")
 
+    def test_quality_none_ripwire_renders_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "meta.json").write_text(json.dumps({"os": "linux", "mode": "lab", "cpus": 4}))
+            (d / "quality.json").write_text(json.dumps({
+                "build_warnings": 0, "tests_failed": 0,
+                "semgrep_findings": None, "ast_grep_findings": None, "ripwire_gating": None,
+            }))
+            (d / "workloads.json").write_text("[]")
+            md, _ = summarize.build_summary(d)
+            self.assertIn("ripwire --quality-delta gating", md)
+            self.assertIn("| None | SKIP |", md)
+            self.assertNotIn("| None | PASS |", md)
+
     def test_new_metrics_ci_tiers(self):
-        self.assertEqual(delta.classify("cpu_pct", 10.0, 14.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("cpu_pct", 10.0, 16.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("cpu_pct", 10.0, 26.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "ci"), "WARN")
-        self.assertEqual(delta.classify("cpu_pct_load", 42.97, 97.16, "lab"), "REGR")
-        self.assertEqual(delta.classify("working_set", 100.0, 120.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("working_set", 100.0, 130.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("working_set", 100.0, 180.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("io_rate", 50.0, 80.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("io_bytes", 1000.0, 1150.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("io_bytes", 1000.0, 1250.0, "ci"), "REGR")
         mb = 1024 * 1024
-        self.assertEqual(delta.classify("hard_fault", 4 * mb, 7 * mb, "ci"), "PASS")
-        self.assertEqual(delta.classify("hard_fault", 4 * mb, 9 * mb, "ci"), "WARN")
-        self.assertEqual(delta.classify("hard_fault", 4 * mb, 21 * mb, "ci"), "REGR")
+        cases = [
+            ("cpu_pct", 10.0, 14.0, "ci", "PASS"),
+            ("cpu_pct", 10.0, 16.0, "ci", "WARN"),
+            ("cpu_pct", 10.0, 26.0, "ci", "REGR"),
+            ("cpu_pct_load", 42.97, 97.16, "ci", "WARN"),
+            ("cpu_pct_load", 42.97, 97.16, "lab", "REGR"),
+            ("working_set", 100.0, 120.0, "ci", "PASS"),
+            ("working_set", 100.0, 130.0, "ci", "WARN"),
+            ("working_set", 100.0, 180.0, "ci", "REGR"),
+            ("io_rate", 50.0, 80.0, "ci", "WARN"),
+            ("io_bytes", 1000.0, 1150.0, "ci", "WARN"),
+            ("io_bytes", 1000.0, 1250.0, "ci", "REGR"),
+            ("hard_fault", 4 * mb, 7 * mb, "ci", "PASS"),
+            ("hard_fault", 4 * mb, 9 * mb, "ci", "WARN"),
+            ("hard_fault", 4 * mb, 21 * mb, "ci", "REGR"),
+        ]
+        for kind, base, cur, mode, want in cases:
+            self.assertEqual(delta.classify(kind, base, cur, mode), want)
 
     def test_zero_baseline_applies_thresholds(self):
         mb = 1024 * 1024
-        self.assertEqual(delta.classify("alloc", 0.0, 0.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("alloc", 0.0, 64.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("alloc", 0.0, 64.0, "lab"), "REGR")
-        self.assertEqual(delta.classify("hard_fault", 0.0, 1 * mb, "ci"), "PASS")
-        self.assertEqual(delta.classify("hard_fault", 0.0, 5 * mb, "ci"), "WARN")
-        self.assertEqual(delta.classify("hard_fault", 0.0, 20 * mb, "ci"), "REGR")
-        self.assertEqual(delta.classify("hard_fault", 0.0, 1.0, "lab"), "REGR")
-        self.assertEqual(delta.classify("cpu_pct", 0.0, 2.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("cpu_pct", 0.0, 6.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("cpu_pct", 0.0, 16.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("latency", 0.0, 100.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("latency", 0.0, 300.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("latency", 0.0, 1100.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("memory", 0.0, 20.0, "ci"), "PASS")
-        self.assertEqual(delta.classify("memory", 0.0, 30.0, "ci"), "WARN")
-        self.assertEqual(delta.classify("memory", 0.0, 60.0, "ci"), "REGR")
-        self.assertEqual(delta.classify("io_bytes", 0.0, 1024.0, "ci"), "REGR")
+        cases = [
+            ("alloc", 0.0, "ci", "PASS"), ("alloc", 64.0, "ci", "REGR"), ("alloc", 64.0, "lab", "REGR"),
+            ("hard_fault", 1 * mb, "ci", "PASS"), ("hard_fault", 5 * mb, "ci", "WARN"),
+            ("hard_fault", 20 * mb, "ci", "REGR"), ("hard_fault", 1.0, "lab", "REGR"),
+            ("cpu_pct", 2.0, "ci", "PASS"), ("cpu_pct", 6.0, "ci", "WARN"), ("cpu_pct", 16.0, "ci", "REGR"),
+            ("latency", 100.0, "ci", "PASS"), ("latency", 300.0, "ci", "WARN"), ("latency", 1100.0, "ci", "REGR"),
+            ("memory", 20.0, "ci", "PASS"), ("memory", 30.0, "ci", "WARN"), ("memory", 60.0, "ci", "REGR"),
+            ("io_bytes", 1024.0, "ci", "REGR"),
+        ]
+        for kind, cur, mode, want in cases:
+            self.assertEqual(delta.classify(kind, 0.0, cur, mode), want)
 
     def test_scrub_redacts_user_paths_and_unrelated_procs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -145,6 +157,40 @@ class PerfPipelineTests(unittest.TestCase):
             self.assertIn("TicTackSv.exe", out)
             self.assertIn("[REDACTED]\\file.dat", out)
             self.assertIn("C:\\Windows\\System32\\ntoskrnl.exe", out)
+
+    def test_aot_vs_jit_baseline_skips_ratchet_silently(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            base_obj = {
+                "meta": {"runtime": "jit"},
+                "unit_metrics": [{"suite": "u", "name": "a_alloc_bytes", "unit": "bytes", "value": 100.0}],
+                "workloads": [{"id": "tt-cold", "target": "TicTackSv", "name": "cold", "phase": "load",
+                               "stats": {"med_ms": 500.0}, "telemetry": {}}],
+            }
+            cur_obj = {
+                "meta": {"runtime": "aot"},
+                "unit_metrics": [],
+                "workloads": [{"id": "tt-cold", "target": "TicTackSv", "name": "cold", "phase": "load",
+                               "stats": {"med_ms": 100.0}, "telemetry": {}}],
+            }
+            ok, reason = delta.can_auto_ratchet(cur_obj, base_obj)
+            self.assertFalse(ok)
+            self.assertEqual(reason, "")
+
+            base_p = d / "base.json"
+            cur_p = d / "cur.json"
+            base_orig = json.dumps(base_obj)
+            base_p.write_text(base_orig, encoding="utf-8")
+            cur_p.write_text(json.dumps(cur_obj), encoding="utf-8")
+            err = io.StringIO()
+            with patch.dict("os.environ", {"CI": "", "GITHUB_ACTIONS": ""}), redirect_stdout(io.StringIO()), redirect_stderr(err):
+                delta.main([str(cur_p), str(base_p), "--mode", "ci"])
+            self.assertEqual(err.getvalue(), "")
+            self.assertEqual(base_p.read_text(encoding="utf-8"), base_orig)
 
 
 if __name__ == "__main__":

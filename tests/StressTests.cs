@@ -532,24 +532,16 @@ public class StressTests
     public async Task CopyAction_LeftoverTmp_CleanedUp()
     {
         var dir = TestDir();
-        var srcDir = Path.Combine(dir, "src");
-        var dstDir = Path.Combine(dir, "dst");
-        Directory.CreateDirectory(srcDir);
-        Directory.CreateDirectory(dstDir);
+        var (srcDir, dstDir) = (Path.Combine(dir, "src"), Path.Combine(dir, "dst"));
+        Directory.CreateDirectory(srcDir); Directory.CreateDirectory(dstDir);
         try
         {
-            var src = Path.Combine(srcDir, "file.txt");
+            var (src, dst) = (Path.Combine(srcDir, "file.txt"), Path.Combine(dstDir, "file.txt"));
             File.WriteAllText(src, "hello");
-            var dst = Path.Combine(dstDir, "file.txt");
             File.WriteAllText(dst + ".tictack.tmp", "partial garbage");
-
-            var action = new CopyAction(new FileAccessor());
-            var args = new FileActionArgs(
-                new FileChangedEventArgs(ChangeType.Created, src), srcDir, dstDir);
-            var result = await action.ExecuteAsync(args, CancellationToken.None);
-
+            var result = await new CopyAction(new FileAccessor()).ExecuteAsync(
+                new FileActionArgs(new FileChangedEventArgs(ChangeType.Created, src), srcDir, dstDir), CancellationToken.None);
             Assert.True(result.Success);
-            Assert.True(File.Exists(dst));
             Assert.Equal("hello", File.ReadAllText(dst));
             Assert.False(File.Exists(dst + ".tictack.tmp"), "tmp file should be cleaned up");
         }

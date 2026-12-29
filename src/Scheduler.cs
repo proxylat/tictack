@@ -787,6 +787,14 @@ namespace TicTack
                     StartWatchGroup(group.Key, monGroup.Key ?? _monitorConfig, monGroup.ToList());
         }
 
+        private static void AttachGapHandlers(IFileMonitor monitor, List<IFileMonitor>? compositeMembers, EventHandler handler)
+        {
+            if (monitor is IGapSource directGap) directGap.GapDetected += handler;
+            if (compositeMembers == null) return;
+            foreach (var m in compositeMembers)
+                if (m is IGapSource memberGap) memberGap.GapDetected += handler;
+        }
+
         private void StartWatchGroup(string path, MonitorConfig monCfg, List<(JobEntry Job, WatchTarget Target)> members)
         {
             var timers = new Dictionary<WatchTarget, Timer>();
@@ -822,15 +830,19 @@ namespace TicTack
                     finally { Interlocked.Exchange(ref gapScanActive, 0); }
                 });
             }
-            if (monitor is IGapSource directGap) directGap.GapDetected += HandleGap;
-            if (compositeMembers != null)
-            {
-                foreach (var m in compositeMembers)
-                    if (m is IGapSource memberGap) memberGap.GapDetected += HandleGap;
-            }
+            AttachGapHandlers(monitor, compositeMembers, HandleGap);
 
-            monitor.Start();
-            _watchMonitors.Add(monitor);
+            try
+            {
+                monitor.Start();
+                _watchMonitors.Add(monitor);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Watch monitor failed to start for '{path}': {ex.Message}");
+                monitor.Dispose();
+                return;
+            }
 
             if (!OperatingSystem.IsWindows() && watchDb != null)
             {
@@ -1118,14 +1130,12 @@ namespace TicTack
                 }
                 if (ContainsPlaceholder(cfg, "{files}"))
                 {
-                    relManifest = Path.Combine(Path.GetTempPath(), "tictack-files-" + Guid.NewGuid().ToString("n") + ".txt");
-                    File.WriteAllLines(relManifest, filesList);
+                    relManifest = WritePrivateTempLines("tictack-files-", filesList);
                 }
                 if (ContainsPlaceholder(cfg, "{files_abs}"))
                 {
-                    absManifest = Path.Combine(Path.GetTempPath(), "tictack-files-abs-" + Guid.NewGuid().ToString("n") + ".txt");
                     var absLines = !string.IsNullOrEmpty(effectiveWatchPath) ? filesList.Select(f => Path.Combine(effectiveWatchPath, f)) : filesList;
-                    File.WriteAllLines(absManifest, absLines);
+                    absManifest = WritePrivateTempLines("tictack-files-abs-", absLines);
                 }
                 await RunJobBodyAsync(job, effectiveWatchPath, watchPath, filesList, relManifest, absManifest, ct).ConfigureAwait(false);
             }
@@ -1228,19 +1238,28 @@ namespace TicTack
             || (cfg.PostCommand != null && cfg.PostCommand.Contains(token, StringComparison.Ordinal))
             || (cfg.OnFailure != null && cfg.OnFailure.Contains(token, StringComparison.Ordinal));
 
+        private static string WritePrivateTempLines(string prefix, IEnumerable<string> lines)
+        {
+            var path = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("n") + ".txt");
+            using var fs = DesktopAlert.CreateOwnerOnlyFile(path);
+            using var sw = new StreamWriter(fs, System.Text.Encoding.UTF8);
+            foreach (var line in lines) sw.WriteLine(line);
+            return path;
+        }
+
         private async Task RunJobBodyAsync(JobEntry job, string? effectiveWatchPath, string? storeWatchPath, string[] filesList, string? relManifest, string? absManifest, CancellationToken ct)
         {
             var cfg = job.Config;
             var wd = cfg.WorkingDir ?? AppDomain.CurrentDomain.BaseDirectory;
-            var timeoutMs = job.TimeoutMinutes * 60000;
+            var timeoutMs = Math.Clamp(job.TimeoutMinutes, 1, 35_000) * 60000;
             var low = job.EcoQos;
             string Sub(string cmd)
             {
                 var s = job.Kind == JobKind.Watch && !string.IsNullOrEmpty(effectiveWatchPath)
-                    ? cmd.Replace("{source}", "\"" + effectiveWatchPath + "\"")
+                    ? cmd.Replace("{source}", ProcessRunner.QuoteArg(effectiveWatchPath))
                     : (_sourcePaths != null ? cmd.Replace("{source}", _sourcePaths) : cmd);
-                if (relManifest != null) s = s.Replace("{files}", relManifest);
-                if (absManifest != null) s = s.Replace("{files_abs}", absManifest);
+                if (relManifest != null) s = s.Replace("{files}", ProcessRunner.QuoteArg(relManifest));
+                if (absManifest != null) s = s.Replace("{files_abs}", ProcessRunner.QuoteArg(absManifest));
                 return s;
             }
 
@@ -1331,7 +1350,7 @@ namespace TicTack
             _log.Info("Running job '" + job.Config.Name + "' on-failure: " + hook);
             // No recursion: a failing pager is logged, never re-paged.
             var (exit, _, err, timedOut) = await ProcessRunner.RunAsync(
-                hook, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
+                hook, wd, redirect: true, timeoutMs, low, job.Sandbox, job.SandboxLevel, job.Config.Name, ct).ConfigureAwait(false);
             if (timedOut) _log.Error(TimeoutMessage(job.Config.Name + " on-failure", job.TimeoutMinutes));
             else if (exit != 0) _log.Error("Job '" + job.Config.Name + "' on-failure exited " + exit + ": " + err);
             else _log.Info("Job '" + job.Config.Name + "' on-failure completed");
@@ -1543,7 +1562,7 @@ namespace TicTack
             var pre = sub(cfg.PreCommand);
             _log.Info("Running job '" + cfg.Name + "' pre-command: " + pre);
             var (preExit, _, preErr, preTimedOut) = await ProcessRunner.RunAsync(
-                pre, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
+                pre, wd, redirect: true, timeoutMs, low, job.Sandbox, job.SandboxLevel, cfg.Name, ct).ConfigureAwait(false);
             if (preTimedOut || preExit != 0)
             {
                 _log.Error(preTimedOut
@@ -1563,7 +1582,7 @@ namespace TicTack
             var post = sub(cfg.PostCommand);
             _log.Info("Running job '" + cfg.Name + "' post-command: " + post);
             var (postExit, _, postErr, postTimedOut) = await ProcessRunner.RunAsync(
-                post, wd, redirect: true, timeoutMs, low, ct: ct).ConfigureAwait(false);
+                post, wd, redirect: true, timeoutMs, low, job.Sandbox, job.SandboxLevel, cfg.Name, ct).ConfigureAwait(false);
             if (postTimedOut) _log.Error(TimeoutMessage(cfg.Name + " post-command", job.TimeoutMinutes));
             else if (postExit != 0) _log.Error("Job '" + cfg.Name + "' post-command exited " + postExit + ": " + postErr);
             else _log.Info("Job '" + cfg.Name + "' post-command completed");

@@ -167,7 +167,7 @@ namespace Corpus
             handle = null;
             try
             {
-                handle = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1, FileOptions.WriteThrough);
+                handle = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1);
                 using (var writer = new StreamWriter(handle, leaveOpen: true))
                     writer.Write(identity);
                 handle.Flush(true);
@@ -198,8 +198,9 @@ namespace Corpus
                 // The holder keeps Write access, so readers must share Write
                 // (SrcLock rule — default readers get a sharing violation).
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var reader = new StreamReader(stream);
-                return reader.ReadToEnd();
+                var buf = new byte[4096];
+                int n = stream.Read(buf, 0, buf.Length);
+                return System.Text.Encoding.UTF8.GetString(buf, 0, n);
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }

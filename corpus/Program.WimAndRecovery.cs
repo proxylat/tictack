@@ -291,6 +291,22 @@ namespace Corpus
             return 0;
         }
 
+        private static bool HasPsQuote(string? s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (var ch in s)
+                if (ch is '\'' or '\u2018' or '\u2019' or '\u201a' or '\u201b' or '\0' or '\r' or '\n')
+                    return true;
+            return false;
+        }
+
+        private static bool TryParsePositiveInt(string? raw, int fallback, out int value)
+        {
+            value = fallback;
+            return string.IsNullOrEmpty(raw)
+                || (int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value) && value > 0);
+        }
+
         // boot a VHDX in Hyper-V and poll the heartbeat
         // IC to healthy (first boot takes minutes — the runner polls every
         // 15s to the timeout). No vSwitch: the verify VM stays offline.
@@ -301,23 +317,19 @@ namespace Corpus
                 log.Error("--boot-verify requires --vhdx <path> (export one first)");
                 return 1;
             }
-            var timeout = 300;
-            if (!string.IsNullOrEmpty(timeoutFlag) && (!int.TryParse(timeoutFlag, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out timeout) || timeout <= 0))
+            if (!TryParsePositiveInt(timeoutFlag, 300, out var timeout))
             {
                 log.Error("--timeout-seconds must be a positive integer (got: " + timeoutFlag + ")");
                 return 1;
             }
-            var memoryMb = 2048;
-            if (!string.IsNullOrEmpty(memoryFlag) && (!int.TryParse(memoryFlag, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out memoryMb) || memoryMb <= 0))
+            if (!TryParsePositiveInt(memoryFlag, 2048, out var memoryMb))
             {
                 log.Error("--memory-mb must be a positive integer (got: " + memoryFlag + ")");
                 return 1;
             }
-            // Both values land single-quoted in a PowerShell command: a raw
-            // quote would break out, so refuse it here (trust boundary).
-            if ((vhdx != null && vhdx.Contains('\'')) || (vmName != null && vmName.Contains('\'')))
+            if (HasPsQuote(vhdx) || HasPsQuote(vmName))
             {
-                log.Error("--vhdx/--vm-name must not contain single quotes");
+                log.Error("--vhdx/--vm-name must not contain single quotes or control characters");
                 return 1;
             }
             if (!OperatingSystem.IsWindows())
@@ -326,7 +338,7 @@ namespace Corpus
                 return 1;
             }
             return BootVerifyOrchestrator.Verify(
-                new BootVerifyOptions(vhdx!, vmName ?? "corpus-bootverify", timeout, memoryMb, generation, checkFs),
+                new BootVerifyOptions(vhdx, vmName ?? "corpus-bootverify", timeout, memoryMb, generation, checkFs),
                 new WindowsHyperVRunner(log, timeout, memoryMb), log);
         }
 

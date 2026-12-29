@@ -45,7 +45,8 @@ namespace TicTack
             {
                 var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
                 var rule = new FileSystemAccessRule(users,
-                    FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles,
+                    FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+                    | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership,
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                     PropagationFlags.None, AccessControlType.Deny);
                 var dir = new DirectoryInfo(destination);
@@ -64,15 +65,16 @@ namespace TicTack
             try
             {
                 var mode = File.GetUnixFileMode(destination);
-                var stripped = mode & ~(UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);
+                var stripped = mode & ~(UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                    | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
                 if (stripped != mode)
                 {
                     File.SetUnixFileMode(destination, stripped);
-                    log.Info("Destination protected: group/other write stripped (service root unaffected): " + destination);
+                    log.Info("Destination protected: group/other access stripped (mode 0700): " + destination);
                 }
                 else
                 {
-                    log.Info("Destination already group/other write-free: " + destination);
+                    log.Info("Destination already owner-only: " + destination);
                 }
             }
             catch (Exception ex) { log.Warn("Destination protection failed, continuing unprotected: " + ex.Message); }

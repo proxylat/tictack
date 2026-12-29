@@ -1,6 +1,6 @@
 # sync-once-and-durability
 
-Verify copy architecture, one-shot mirroring (`--once`), verification modes (`date_and_size` / `hash`), durability modes (`full`, `write-through`, `fdatasync`, `rename-only`), and crash-safe atomic replacement.
+Verify copy architecture, one-shot mirroring (`--once`), verification modes (`date_and_size` / `hash`), durability modes (`full`, `fdatasync`, `rename-only`; `write-through` is rejected as an invalid config value), and crash-safe atomic replacement.
 
 ## Steps
 

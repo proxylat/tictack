@@ -10,11 +10,6 @@ namespace TicTack
         private const int TokenIntegrityLevel = 25;
         private const uint SE_GROUP_INTEGRITY = 0x00000020;
         private const uint SECURITY_MANDATORY_LOW_RID = 0x00001000;
-        private const int JobObjectBasicUIRestrictions = 4;
-        private const int JobObjectExtendedLimitInformation = 9;
-        private const uint JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008;
-        private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
-        private const uint JOB_OBJECT_UILIMIT_ALL = 0x000000FF;
 
         private const int PR_SET_NO_NEW_PRIVS = 38;
         private const int RLIMIT_NPROC = 6;
@@ -49,48 +44,6 @@ namespace TicTack
         {
             public ulong AllowedAccess;
             public int ParentFd;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
-        {
-            public long PerProcessUserTimeLimit;
-            public long PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public nuint MinimumWorkingSetSize;
-            public nuint MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public nuint Affinity;
-            public uint PriorityClass;
-            public uint SchedulingClass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct IO_COUNTERS
-        {
-            public ulong ReadOperationCount;
-            public ulong WriteOperationCount;
-            public ulong OtherOperationCount;
-            public ulong ReadTransferCount;
-            public ulong WriteTransferCount;
-            public ulong OtherTransferCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        {
-            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
-            public IO_COUNTERS IoInfo;
-            public nuint ProcessMemoryLimit;
-            public nuint JobMemoryLimit;
-            public nuint PeakProcessMemoryUsed;
-            public nuint PeakJobMemoryUsed;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JOBOBJECT_BASIC_UI_RESTRICTIONS
-        {
-            public uint UIRestrictionsClass;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -144,18 +97,6 @@ namespace TicTack
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr hObject);
 
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(IntPtr hJob, int jobObjectInfoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo, int cbJobObjectInfoLength);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(IntPtr hJob, int jobObjectInfoClass, ref JOBOBJECT_BASIC_UI_RESTRICTIONS lpJobObjectInfo, int cbJobObjectInfoLength);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
-
         [DllImport("libc", SetLastError = true)]
         private static extern int prctl(int option, ulong arg2, ulong arg3, ulong arg4, ulong arg5);
 
@@ -192,12 +133,11 @@ namespace TicTack
             try
             {
                 var currentProc = new IntPtr(-1); // GetCurrentProcess() pseudo-handle: valid even after lowering integrity.
-                bool useLow = !string.Equals(sandboxLevel, "restricted", StringComparison.OrdinalIgnoreCase);
-                uint access = TOKEN_ADJUST_PRIVILEGES | (useLow ? TOKEN_ADJUST_DEFAULT : 0);
+                uint access = TOKEN_ADJUST_PRIVILEGES | TOKEN_ADJUST_DEFAULT;
                 if (!OpenProcessToken(currentProc, access, out var tok))
                     throw new InvalidOperationException("OpenProcessToken failed (win32 " + Marshal.GetLastWin32Error() + ")");
 
-                bool integrityOk = true;
+                bool integrityOk;
                 try
                 {
                     if (!AdjustTokenPrivileges(tok, true, IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero)
@@ -205,40 +145,18 @@ namespace TicTack
                     {
                         throw new InvalidOperationException("AdjustTokenPrivileges failed (win32 " + Marshal.GetLastWin32Error() + ")");
                     }
-                    if (useLow)
-                        integrityOk = ApplyLowIntegrity(tok, log);
+                    // Always lower integrity to Low (including "restricted" level) so the token never stays at Medium/High/SYSTEM.
+                    integrityOk = ApplyLowIntegrity(tok, log);
                 }
                 finally
                 {
                     CloseHandle(tok);
                 }
 
-                var job = CreateJobObjectW(IntPtr.Zero, null);
+                var job = ChildJobSandbox.Assign(currentProc, activeProcessLimit: 1);
                 if (job == IntPtr.Zero)
-                    throw new InvalidOperationException("CreateJobObjectW failed (win32 " + Marshal.GetLastWin32Error() + ")");
-
-                var ex = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-                ex.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                ex.BasicLimitInformation.ActiveProcessLimit = 1;
-                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref ex, Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
-                {
-                    CloseHandle(job);
-                    throw new InvalidOperationException("SetInformationJobObject(ExtendedLimit) failed.");
-                }
-
-                var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL };
-                if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, ref ui, Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>()))
-                {
-                    CloseHandle(job);
-                    throw new InvalidOperationException("SetInformationJobObject(UIRestrictions) failed.");
-                }
-
-                if (!AssignProcessToJobObject(job, currentProc))
-                {
-                    CloseHandle(job);
-                    throw new InvalidOperationException("AssignProcessToJobObject failed (win32 " + Marshal.GetLastWin32Error() + ")");
-                }
-                log.Info($"Remote agent Windows sandbox applied (level={(useLow ? "low" : "restricted")}, privileges stripped, JobObject active-process=1).");
+                    throw new InvalidOperationException("JobObject sandbox assignment failed.");
+                log.Info($"Remote agent Windows sandbox applied (level={sandboxLevel}, low-integrity, privileges stripped, JobObject active-process=1).");
                 return integrityOk;
             }
             catch (Exception ex)
@@ -276,38 +194,11 @@ namespace TicTack
             }
         }
 
-        // Per-child sandbox JobObject for scheduled jobs (sandbox: true).
-        public static IntPtr CreateChildJob(System.Diagnostics.Process proc)
-        {
-            if (!OperatingSystem.IsWindows()) return IntPtr.Zero;
-            var job = CreateJobObjectW(IntPtr.Zero, null);
-            if (job == IntPtr.Zero) return IntPtr.Zero;
-            var ex = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            ex.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref ex, Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
-            {
-                _ = CloseHandle(job);
-                return IntPtr.Zero;
-            }
-            var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL };
-            if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, ref ui, Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>()))
-            {
-                _ = CloseHandle(job);
-                return IntPtr.Zero;
-            }
-            if (!AssignProcessToJobObject(job, proc.Handle))
-            {
-                _ = CloseHandle(job);
-                return IntPtr.Zero;
-            }
-            return job;
-        }
+        public static IntPtr CreateChildJob(System.Diagnostics.Process proc) =>
+            ChildJobSandbox.Assign(proc.Handle);
 
-        public static void CloseChildJob(IntPtr job)
-        {
-            if (job != IntPtr.Zero && OperatingSystem.IsWindows())
-                _ = CloseHandle(job);
-        }
+        public static void CloseChildJob(IntPtr job) =>
+            ChildJobSandbox.Close(job);
 
         private static bool ApplyLinux(ILogger log, string? rootPath)
         {
@@ -331,8 +222,16 @@ namespace TicTack
             }
         }
 
+        private const ulong LANDLOCK_CREATE_RULESET_VERSION = 1UL << 0;
+        private const ulong LANDLOCK_ACCESS_FS_REFER = 1UL << 13;
+        private const ulong LANDLOCK_ACCESS_FS_TRUNCATE = 1UL << 14;
+        private const ulong LANDLOCK_ACCESS_FS_IOCTL_DEV = 1UL << 15;
+
         private static bool TryApplyLandlock(string rootPath)
         {
+            int abi = (int)syscall(SYS_landlock_create_ruleset, IntPtr.Zero, 0, (int)LANDLOCK_CREATE_RULESET_VERSION);
+            if (abi < 1) return false;
+
             ulong readOnly = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
             ulong handled = readOnly
                 | LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE
@@ -341,6 +240,9 @@ namespace TicTack
                 | LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_SOCK
                 | LANDLOCK_ACCESS_FS_MAKE_FIFO | LANDLOCK_ACCESS_FS_MAKE_BLOCK
                 | LANDLOCK_ACCESS_FS_MAKE_SYM;
+            if (abi >= 2) handled |= LANDLOCK_ACCESS_FS_REFER;
+            if (abi >= 3) handled |= LANDLOCK_ACCESS_FS_TRUNCATE;
+            if (abi >= 5) handled |= LANDLOCK_ACCESS_FS_IOCTL_DEV;
 
             var rsAttr = new LandlockRulesetAttr { HandledAccessFs = handled };
             int rsFd;
@@ -354,8 +256,8 @@ namespace TicTack
             {
                 if (!AddLandlockReadPath(rsFd, rootPath, readOnly))
                     return false;
-                // Allow reading system CA/SSL dirs if present so SslStream can initialize.
-                AddLandlockReadPath(rsFd, "/etc/ssl", readOnly);
+                // Allow reading public CA certs only (never /etc/ssl/private).
+                AddLandlockReadPath(rsFd, "/etc/ssl/certs", readOnly);
                 AddLandlockReadPath(rsFd, "/usr/share/ca-certificates", readOnly);
                 return syscall(SYS_landlock_restrict_self, rsFd, 0) == 0;
             }

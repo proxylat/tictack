@@ -19,6 +19,7 @@ namespace TicTack
         private readonly Func<string, SearchOption, IEnumerable<string>> _enumerateFiles;
         private readonly Func<string, SearchOption, IEnumerable<string>> _enumerateDirectories;
         private readonly TrackedDeleter _deleter;
+        private readonly Func<string, Task<bool>>? _replayMove;
 
         public ParityScanner(
             SourceConfig config,
@@ -27,7 +28,8 @@ namespace TicTack
             Func<string, SearchOption, IEnumerable<string>> enumerateFiles,
             Func<string, SearchOption, IEnumerable<string>> enumerateDirectories,
             TrackedDeleter deleter,
-            ILogger log)
+            ILogger log,
+            Func<string, Task<bool>>? replayMove = null)
         {
             _config = config;
             _filter = filter;
@@ -36,6 +38,7 @@ namespace TicTack
             _enumerateDirectories = enumerateDirectories;
             _deleter = deleter;
             _log = log;
+            _replayMove = replayMove;
         }
 
         public async Task EnforceAsync(CancellationToken ct)
@@ -52,7 +55,11 @@ namespace TicTack
                 {
                     if (ct.IsCancellationRequested) return;
                     if (_filter != null && !_filter.ShouldProcess(f)) continue;
-                    sourcePaths.Add(PathUtil.Relative(f, _config.Path));
+                    var rel = PathUtil.Relative(f, _config.Path);
+                    sourcePaths.Add(rel);
+                    // Move whose event was dropped: relocate the destination copy before the old path looks stale.
+                    if (_replayMove != null && !File.Exists(Path.Combine(_config.Destination, rel)))
+                        await _replayMove(f);
                 }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException || ex is DirectoryNotFoundException)

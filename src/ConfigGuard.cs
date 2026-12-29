@@ -24,13 +24,16 @@ namespace TicTack
 
             try
             {
-                string? issue = OperatingSystem.IsWindows()
-                    ? CheckWindows(path, checkRead)
-                    : OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
+                var attrs = File.GetAttributes(path);
+                string? issue = (attrs & FileAttributes.ReparsePoint) != FileAttributes.None
+                    ? "path is a symlink or reparse point"
+                    : OperatingSystem.IsWindows()
+                        ? CheckWindows(path, checkRead)
+                        : OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
 #pragma warning disable CA1416 // Single-platform TFM (net11.0-windows): analyzer cannot narrow Unix guard
-                        ? CheckUnix(path, checkRead)
+                            ? CheckUnix(path, checkRead)
 #pragma warning restore CA1416
-                        : null;
+                            : null;
 
                 if (issue == null) return true;
                 var msg = $"{label} '{path}' has overly permissive permissions ({issue}).";
@@ -55,30 +58,46 @@ namespace TicTack
         }
 
         [SupportedOSPlatform("windows")]
-        private static string? CheckWindows(string path, bool checkRead)
+        private static bool HasDisallowedAce(FileSystemSecurity acl, FileSystemRights badRights, SecurityIdentifier[] blocked)
         {
-            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
-            var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
-            var acl = new FileInfo(path).GetAccessControl();
             var rules = acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
-
-            var badRights = FileSystemRights.WriteData | FileSystemRights.AppendData
-                | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes
-                | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
-            if (checkRead)
-                badRights |= FileSystemRights.ReadData;
-
             foreach (FileSystemAccessRule rule in rules)
             {
                 if (rule.AccessControlType != AccessControlType.Allow) continue;
-                if (!rule.IdentityReference.Equals(users)
-                    && !rule.IdentityReference.Equals(everyone)
-                    && !rule.IdentityReference.Equals(authUsers)) continue;
-                if ((rule.FileSystemRights & badRights) != default)
-                    return checkRead ? "Users/Everyone have read or write access" : "Users/Everyone have write access";
+                if ((rule.FileSystemRights & badRights) == default) continue;
+                foreach (var sid in blocked)
+                {
+                    if (rule.IdentityReference.Equals(sid))
+                        return true;
+                }
             }
-            return null;
+            return false;
+        }
+
+        [SupportedOSPlatform("windows")]
+        private static string? CheckWindows(string path, bool checkRead)
+        {
+            var blocked = new[]
+            {
+                new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            };
+            var badRights = FileSystemRights.WriteData | FileSystemRights.AppendData
+                | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes
+                | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership
+                | FileSystemRights.Delete | (checkRead ? FileSystemRights.ReadData : default);
+            if (HasDisallowedAce(new FileInfo(path).GetAccessControl(), badRights, blocked))
+                return checkRead ? "Users/Everyone have read or write access" : "Users/Everyone have write or delete access";
+
+            var parentDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (string.IsNullOrEmpty(parentDir) || !Directory.Exists(parentDir))
+                return null;
+            var dirBad = FileSystemRights.CreateFiles | FileSystemRights.DeleteSubdirectoriesAndFiles
+                | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+            return HasDisallowedAce(new DirectoryInfo(parentDir).GetAccessControl(), dirBad, blocked)
+                ? "parent directory is writable by Users/Everyone"
+                : null;
         }
 
         [SupportedOSPlatform("linux")]

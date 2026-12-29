@@ -607,7 +607,7 @@ def build_summary(run_dir):
         ["ast-grep scan (rules/)", str(quality.get("ast_grep_findings", "n/a")),
          "SKIP" if quality.get("ast_grep_findings") is None else ("PASS" if quality.get("ast_grep_findings") == 0 else "FAIL")],
         ["ripwire --quality-delta gating", str(quality.get("ripwire_gating", "n/a")),
-         "PASS" if quality.get("ripwire_gating") in (0, "0", None) else "WARN"],
+         "SKIP" if quality.get("ripwire_gating") is None else ("PASS" if quality.get("ripwire_gating") in (0, "0") else "WARN")],
     ]
 
     header = (

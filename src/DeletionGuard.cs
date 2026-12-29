@@ -20,7 +20,11 @@ namespace TicTack
         private readonly ILogger _log;
         private readonly Action _onDefer;
         private readonly ChurnMonitor? _churn;
+        private static readonly StringComparison PathComparison =
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         private readonly List<PendingDeletion> _pendingDeletions = new List<PendingDeletion>();
+        private readonly HashSet<string> _suppressedPaths = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
         public DeletionGuard(
             SourceConfig config,
@@ -42,11 +46,26 @@ namespace TicTack
 
         public void Add(PendingDeletion deletion)
         {
+            if (_suppressedPaths.Remove(deletion.Path))
+                return;
             _pendingDeletions.Add(deletion);
+        }
+
+        public bool CancelPath(string sourcePath)
+        {
+            return _pendingDeletions.RemoveAll(d => string.Equals(d.Path, sourcePath, PathComparison)) > 0;
+        }
+
+        // Cancels a queued deletion or suppresses a trailing Deleted event for a path already replayed as a move.
+        public void SuppressPath(string sourcePath)
+        {
+            if (!CancelPath(sourcePath))
+                _suppressedPaths.Add(sourcePath);
         }
 
         public async Task FlushAsync(CancellationToken ct)
         {
+            _suppressedPaths.Clear();
             if (_pendingDeletions.Count == 0) return;
 
             // Churn freeze: leave items queued, retry on the next flush.
@@ -100,21 +119,22 @@ namespace TicTack
             return (batch.Count, totalSize);
         }
 
-        // Best-effort baseline. A dead StateDb fails the percent guard closed.
+        // Best-effort baseline. A dead StateDb fails the percent guard closed;
+        // when StateDb is unconfigured, warn once and skip only the percent check.
         private async Task<(long StateCount, bool CountKnown)> BaselineAsync()
         {
-            long stateCount = 0;
-            var countKnown = true;
-            if (_stateDb != null)
+            if (_stateDb == null)
             {
-                try { stateCount = await _stateDb.CountAsync(); }
-                catch (Exception ex)
-                {
-                    countKnown = false;
-                    _log.Error("StateDb count failed, percent delete guard cannot be evaluated: " + ex.Message);
-                }
+                if (_config.Sync != null && _config.Sync.DeleteThresholdPercent > 0)
+                    _log.Warn("Delete guard: StateDb is not configured; percent delete threshold cannot be evaluated.");
+                return (0, true);
             }
-            return (stateCount, countKnown);
+            try { return (await _stateDb.CountAsync(), true); }
+            catch (Exception ex)
+            {
+                _log.Error("StateDb count failed, percent delete guard cannot be evaluated: " + ex.Message);
+                return (0, false);
+            }
         }
 
         // Count/size/percent guards. Returns true with a reason when held.
@@ -157,13 +177,17 @@ namespace TicTack
             // known state means dead rows — fail closed, cleanup reasoning
             // cannot apply). Otherwise the batch falls through to the hold.
             var localityPct = _config.Sync != null ? _config.Sync.BulkCleanupPercent : 0;
-            if (localityPct > 0 && countKnown && totalCount <= stateCount && totalCount >= 10)
+            // Never bypass DeleteThresholdSizeGb via bulk-cleanup locality.
+            bool exceedsSizeCap = _config.Sync?.DeleteThresholdSizeGb is > 0
+                && totalSize >= _config.Sync.DeleteThresholdSizeGb.Value * 1024L * 1024L * 1024L;
+            if (!exceedsSizeCap && localityPct > 0 && countKnown && totalCount <= stateCount && totalCount >= 10)
             {
                 var locality = LocalityShare(batch);
                 if (locality.Share * 100 >= localityPct)
                 {
+                    var safeDir = (locality.Dir ?? string.Empty).Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
                     _log.Warn("Delete guard: " + reason + " — but "
-                        + (locality.Share * 100).ToString("F0", CultureInfo.InvariantCulture) + "% of the batch is under '" + locality.Dir
+                        + (locality.Share * 100).ToString("F0", CultureInfo.InvariantCulture) + "% of the batch is under '" + safeDir
                         + "', treating as folder cleanup, proceeding.");
                     await RunDeletesAsync(batch, totalSize, null, ct);
                     return true;

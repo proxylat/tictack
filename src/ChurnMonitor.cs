@@ -111,10 +111,7 @@ namespace TicTack
         {
             try
             {
-                var dir = Path.GetDirectoryName(_markerPath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-                File.WriteAllText(_markerPath,
+                DurableIo.WriteAtomicText(_markerPath,
                     "Spike guard tripped at " + now.ToString("O") + ": "
                     + bytes + " bytes, " + files + " files, " + renames + " renames in window. "
                     + "Delete this file to resume syncing.");

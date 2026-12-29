@@ -43,6 +43,8 @@ namespace Corpus
         public long DiskSizeBytes { get; set; }
         public int SectorSizeBytes { get; set; } = 512;
         public string Style { get; set; } = "gpt";
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? StorageController { get; set; }
         public IList<PartitionRecord> Partitions { get; set; } = new List<PartitionRecord>();
         public string Hmac { get; set; } = "";
     }

@@ -601,7 +601,7 @@ public sealed class GcTests : IDisposable
             "chunk_mib: 1\n" +
             "retention:\n  keep_last: 1\n" + // non-empty plan over the seeded gens
             "compression:\n  level: 3\n" +
-            "logging:\n  level: info\n  path: '" + Path.Combine(_dir, "corpus.log") + "'\n  console: " + (console ? "true" : "false") + "\n");
+            "logging:\n  level: info\n  path: '" + Path.Combine(_dir, "corpus.log") + "'\n  console: " + (console ? "true" : "false") + "\n  os_notifications: false\n  os_prompts: false\n");
         return cfg;
     }
 

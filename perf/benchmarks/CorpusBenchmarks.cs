@@ -7,8 +7,7 @@ using Corpus;
 namespace TicTack.Benchmarks;
 
 [MemoryDiagnoser]
-[ShortRunJob]
-public sealed class CorpusBenchmarks : IDisposable
+public class CorpusBenchmarks : IDisposable
 {
     private byte[] _textChunk = null!;
     private byte[] _baseChunk = null!;
@@ -54,5 +53,9 @@ public sealed class CorpusBenchmarks : IDisposable
         return count;
     }
 
-    public void Dispose() => _delta?.Dispose();
+    public void Dispose()
+    {
+        _delta?.Dispose();
+        GC.SuppressFinalize(this);
+    }
 }

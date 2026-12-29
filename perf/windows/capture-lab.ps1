@@ -1,9 +1,10 @@
 <#
 Windows Private Lab Collector (PowerShell 5.1 compatible):
   Defaults ON: WPR (General/Verbose/File + TicTack.wprp!TicTackEvents) + wpaexporter (10 CSVs)
-    + Procmon (procmon.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
-    + BOTH JIT and NativeAOT TicTack runs.
-  Optional: -WithBattleTest (live C: VSS -> VHDX/OVA/WIM -> Hyper-V Gen 2 boot), -KeepEtl (for etw-mcp).
+    + Procmon (procmon.pmc or tic.pmc) + PerfView (/GCCollectOnly) + BenchmarkDotNet + plugintool + RAMMap
+    + AppVerif (if installed) + BOTH JIT ($OutDir\jit) and NativeAOT ($OutDir\aot) TicTack runs
+    + 8-stage W11 battle test (deletes each large image immediately after verification, keeping results/logs).
+  Optional: -KeepEtl (for etw-mcp).
 #>
 [CmdletBinding()]
 param(
@@ -12,15 +13,10 @@ param(
     [string]$ToolsDir = $env:TICTACK_TOOLS_DIR,
     [string]$BattleWorkDir = $env:CORPUS_BATTLE_DIR,
     [string]$WprProfile = '',
-    [switch]$WithBattleTest,
-    [switch]$KeepEtl
+    [switch]$KeepEtl,
+    [switch]$SkipBattleTest
 )
 $ErrorActionPreference = 'Stop'
-
-# Auto-enable elevated Windows tests when running as Administrator.
-if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    $env:TICTACK_ELEVATED_TESTS = '1'
-}
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -36,13 +32,18 @@ $hasWpr = [bool]($wprExe -and (Test-Path $wprExe))
 $wpaExp = "$env:ProgramFiles\Windows Kits\10\Windows Performance Toolkit\wpaexporter.exe"
 if (-not (Test-Path $wpaExp)) { $wpaExp = "${env:ProgramFiles(x86)}\Windows Kits\10\Windows Performance Toolkit\wpaexporter.exe" }
 
+if (-not $ToolsDir -and (Test-Path 'D:\TOOLS-TESTS')) { $ToolsDir = 'D:\TOOLS-TESTS' }
 $pmExe = if ($ToolsDir) { Join-Path $ToolsDir 'Procmon.exe' } else { '' }
 if (-not $pmExe -or -not (Test-Path $pmExe)) { $c = Get-Command Procmon64.exe,Procmon.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $pmExe = $c.Source } else { $pmExe = '' } }
-$pmConfig = if ($ToolsDir) { Join-Path $ToolsDir 'procmon.pmc' } else { '' }
+$pmConfig = ''
+if ($ToolsDir) {
+    $pmConfig = @('procmon.pmc', 'tic.pmc') | ForEach-Object { Join-Path $ToolsDir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
 $rammapExe = if ($ToolsDir) { Join-Path $ToolsDir 'RAMMap\RAMMap.exe' } else { '' }
 if (-not $rammapExe -or -not (Test-Path $rammapExe)) { $c = Get-Command RAMMap64.exe,RAMMap.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $rammapExe = $c.Source } else { $rammapExe = '' } }
 $perfViewExe = if ($ToolsDir) { Join-Path $ToolsDir 'PerfView.exe' } else { '' }
 if (-not $perfViewExe -or -not (Test-Path $perfViewExe)) { $c = Get-Command PerfView.exe -ErrorAction SilentlyContinue; if ($c) { $perfViewExe = $c.Source } else { $perfViewExe = '' } }
+if (-not $perfViewExe) { Write-Host 'SKIP: PerfView.exe not found (GCCollectOnly trace disabled).' }
 
 $defaultWprp = Join-Path $PSScriptRoot 'TicTack.wprp'
 $wprTmp = Join-Path $OutDir 'wpr-tmp'
@@ -103,26 +104,20 @@ try {
         Remove-Item -LiteralPath $spdDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 1) JIT pass (TicTack + Corpus, with dotnet-dump + dotnet-symbol)
-    $pubArgs = @{ Mode = $Mode; OutDir = $OutDir; SkipTests = $true; WithDump = $true }
-    & (Join-Path $repoRoot 'perf\run-perf.ps1') @pubArgs
+    # 1) JIT ($OutDir\jit) + NativeAOT ($OutDir\aot) passes
+    & (Join-Path $repoRoot 'perf\run-perf.ps1') -Mode $Mode -OutDir $OutDir -Baseline (Join-Path $repoRoot 'perf\baselines\lab-w11.json')
+    if ($LASTEXITCODE -ne 0) { throw "run-perf.ps1 failed (exit $LASTEXITCODE)" }
 
-    # 2) NativeAOT pass (TicTackSv.exe --aot with EventSourceSupport=true + cdb.exe dump)
-    $aotDir = Join-Path $OutDir 'aot-bin'
-    $aotOut = Join-Path $OutDir 'aot'
+    # 2) BenchmarkDotNet microbenchmarks
+    $bdnLog = Join-Path $bareDir 'bdn.log'
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & dotnet publish (Join-Path $repoRoot 'src\TicTack.csproj') -p:PublishProfile=Aot -o $aotDir -v q --nologo > (Join-Path $bareDir 'build-tictack-aot.log') 2>&1
+    & dotnet run -c Release --project (Join-Path $repoRoot 'perf\benchmarks\TicTack.Benchmarks.csproj') -- --artifacts (Join-Path $bareDir 'bdn') --filter '*FilterBenchmarks*' '*CorpusBenchmarks*' > $bdnLog 2>&1
+    $bdnExit = $LASTEXITCODE
     $ErrorActionPreference = $prev
-    $aotExe = Join-Path $aotDir 'TicTackSv.exe'
-    if (Test-Path $aotExe) {
-        $aotArgs = @{ Mode = $Mode; OutDir = $aotOut; SkipTests = $true; AotExe = $aotExe; WithDump = $true }
-        & (Join-Path $repoRoot 'perf\run-perf.ps1') @aotArgs
+    if ($bdnExit -ne 0) { throw "BenchmarkDotNet failed (exit $bdnExit; see $bdnLog)" }
+    if ((Select-String -LiteralPath $bdnLog -Pattern 'returned 0 benchmarks|Declaring type must be unsealed|ValidationError' -Quiet)) {
+        throw "BenchmarkDotNet had zero matches or validation errors (see $bdnLog)"
     }
-
-    # 3) BenchmarkDotNet microbenchmarks
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & dotnet run -c Release --project (Join-Path $repoRoot 'perf\benchmarks\TicTack.Benchmarks.csproj') -- --filter '*FilterBenchmarks*|*CorpusBenchmarks*' > (Join-Path $bareDir 'bdn.log') 2>&1
-    $ErrorActionPreference = $prev
 
     if ($rammapExe -and (Test-Path $rammapExe)) {
         $rmp = Join-Path $OutDir 'lab.rmp'
@@ -193,12 +188,35 @@ finally {
     $ErrorActionPreference = $prevEap
 }
 
-if ($WithBattleTest) {
+$appVerifExe = Join-Path $env:SystemRoot 'System32\appverif.exe'
+$appVerifScript = Join-Path $PSScriptRoot 'run-appverif.ps1'
+if ((Test-Path $appVerifExe) -and (Test-Path $appVerifScript) -and
+    (Test-Path (Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe')) -and
+    (Test-Path (Join-Path $repoRoot 'corpus\bin\Release\net11.0-windows\Corpus.exe'))) {
+    & $appVerifScript -RepoRoot $repoRoot -OutDir (Join-Path $OutDir 'appverif')
+    if ($LASTEXITCODE -ne 0) { throw "run-appverif.ps1 failed (exit $LASTEXITCODE)" }
+}
+
+if ($SkipBattleTest) {
+    Write-Host 'SKIP: battle-test-w11.ps1 skipped via -SkipBattleTest.'
+} else {
     $btDir = if ($BattleWorkDir) { $BattleWorkDir } else { Join-Path $OutDir 'battle-test' }
     New-Item -ItemType Directory -Force -Path $btDir | Out-Null
-    & dotnet publish (Join-Path $repoRoot 'corpus\Corpus.csproj') -c Release -r win-x64 --self-contained -o $btDir -v q --nologo
+    $cpLock = Join-Path $repoRoot 'corpus\packages.lock.json'
+    $cpLockBak = Join-Path $OutDir 'corpus.packages.lock.json.bak'
+    if (Test-Path $cpLock) { Copy-Item -LiteralPath $cpLock -Destination $cpLockBak -Force }
+    try {
+        & dotnet publish (Join-Path $repoRoot 'corpus\Corpus.csproj') -c Release -r win-x64 --self-contained -o $btDir -v q --nologo
+        if ($LASTEXITCODE -ne 0) { throw "Corpus publish for battle test failed (exit $LASTEXITCODE)" }
+    } finally {
+        if (Test-Path $cpLockBak) {
+            Copy-Item -LiteralPath $cpLockBak -Destination $cpLock -Force
+            Remove-Item -LiteralPath $cpLockBak -Force -ErrorAction SilentlyContinue
+        }
+    }
     $btSw = [Diagnostics.Stopwatch]::StartNew()
-    & (Join-Path $repoRoot 'corpus\tests\scripts\battle-test-w11.ps1') -CorpusExe "$btDir\Corpus.exe" -WorkDir $btDir
+    & (Join-Path $repoRoot 'corpus\tests\scripts\battle-test-w11.ps1') -WorkDir $btDir
+    if ($LASTEXITCODE -ne 0) { throw "battle-test-w11.ps1 failed (exit $LASTEXITCODE)" }
     $btSw.Stop()
     @(@{
         id = 'w11-battle'; target = 'Corpus'; name = 'w11-full-vss-vhdx-ova-wim-restore-hyperv-boot';
@@ -206,6 +224,3 @@ if ($WithBattleTest) {
         samples_ms = @([math]::Round($btSw.Elapsed.TotalMilliseconds, 2))
     }) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutDir 'battle-test-w11-timings.json')
 }
-
-& python (Join-Path $repoRoot 'perf\summarize.py') $OutDir
-& python (Join-Path $repoRoot 'perf\delta.py') (Join-Path $OutDir 'perf-summary.json') (Join-Path $repoRoot 'perf\baselines\lab-w11.json') --mode lab --auto-ratchet

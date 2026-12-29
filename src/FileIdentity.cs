@@ -33,7 +33,7 @@ namespace TicTack
             ctimeTicks = 0;
             var handle = CreateFile(PathUtil.EnsureExtended(path), FileReadAttributes,
                 FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero,
-                OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+                OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
             if (handle == InvalidHandle) return false;
             try
             {
@@ -42,25 +42,21 @@ namespace TicTack
                 if (index == 0) return false;
                 if (!GetFileInformationByHandleEx(handle, FileBasicInfoClass, out var basic, FileBasicInfoSize))
                     return false;
-                fileId = "W" + index.ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
+                fileId = "W" + info.VolumeSerialNumber.ToString("x8", System.Globalization.CultureInfo.InvariantCulture)
+                    + "-" + index.ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
                 ctimeTicks = basic.ChangeTime;
                 return true;
             }
             finally { CloseHandle(handle); }
         }
 
-        // Linux: (device, inode) + ctime. glibc stat layout; anything else
-        // (musl, macOS) is caught by the size cross-check below, which
-        // rejects the result instead of trusting shifted fields.
+        // Linux x86_64 glibc lstat layout; non-x64 or musl/macOS falls back safely.
         private static bool TryGetLinux(string path, out string? fileId, out long ctimeTicks)
         {
             fileId = null;
             ctimeTicks = 0;
-            if (stat(path, out var buf) != 0 || buf.Ino == 0) return false;
-            long length;
-            try { length = new FileInfo(path).Length; }
-            catch { return false; }
-            if (buf.Size != length) return false;
+            if (RuntimeInformation.ProcessArchitecture != Architecture.X64) return false;
+            if (lstat(path, out var buf) != 0 || buf.Ino == 0) return false;
             fileId = "L" + buf.Dev.ToString("x", System.Globalization.CultureInfo.InvariantCulture)
                 + "-" + buf.Ino.ToString("x", System.Globalization.CultureInfo.InvariantCulture);
             ctimeTicks = DateTime.UnixEpoch.Ticks + buf.CtimeSec * 10_000_000L + buf.CtimeNsec / 100L;
@@ -74,11 +70,12 @@ namespace TicTack
         private const uint FileShareDelete = 4;
         private const uint OpenExisting = 3;
         private const uint FileFlagBackupSemantics = 0x02000000;
+        private const uint FileFlagOpenReparsePoint = 0x00200000;
         private const int FileBasicInfoClass = 0;
         private const int FileBasicInfoSize = 40;
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ByHandleInfo
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        internal struct ByHandleInfo
         {
             public uint FileAttributes;
             public long CreationTime;
@@ -155,9 +152,9 @@ namespace TicTack
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool CloseHandle(IntPtr hObject);
 
-        // glibc only: the struct layout below is glibc's. musl/macOS have
+        // glibc only: the struct layout below is x86_64 glibc's. musl/macOS have
         // no libc.so.6, so the load fails and callers take the fallback.
         [DllImport("libc.so.6", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
-        private static extern int stat([MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, out StatBuffer buf);
+        private static extern int lstat([MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, out StatBuffer buf);
     }
 }

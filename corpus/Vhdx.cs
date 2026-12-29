@@ -19,9 +19,9 @@ namespace Corpus
         // DiscUtils would throw its own less obvious error.
         public static long AlignedCapacity(long volumeLength)
         {
-            if (volumeLength <= 0)
-                throw new InvalidDataException("cannot export an empty snapshot to VHDX");
-            return ((volumeLength + Align - 1) / Align) * Align;
+            if (volumeLength <= 0 || volumeLength > long.MaxValue - (Align - 1))
+                throw new InvalidDataException($"cannot export snapshot with invalid length {volumeLength} to VHDX");
+            return checked(((volumeLength + Align - 1) / Align) * Align);
         }
 
         public static void Export(string vhdxPath, long volumeLength, Action<Stream> writeContent)

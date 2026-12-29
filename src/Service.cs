@@ -28,7 +28,11 @@ namespace TicTack
             {
                 var early = Config.Load(configPath);
                 if (early != null && !string.IsNullOrWhiteSpace(early.ServiceName))
-                    name = early.ServiceName.Trim();
+                {
+                    var candidate = early.ServiceName.Trim();
+                    if (ServiceTuning.IsValidServiceName(candidate))
+                        name = candidate;
+                }
             }
             catch { }
             ServiceName = name;
@@ -41,15 +45,27 @@ namespace TicTack
         {
             try
             {
+                var preLog = new BootstrapLogger(console: false, eventLog: true, eventLogSource: ServiceName);
+                ProcessHardening.Apply(preLog);
+
                 var cfg = Config.Load(_configPath);
                 if (cfg == null)
                     throw new InvalidOperationException("Config not found: " + _configPath);
+                cfg.Logging ??= new LoggingConfig();
+
+                if (!ConfigGuard.CheckConfigFile(_configPath, preLog, cfg.StrictConfigPerms))
+                    throw new InvalidOperationException("Insecure config permissions under strict_config_perms");
+                if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, preLog, cfg.StrictConfigPerms))
+                    throw new InvalidOperationException("Insecure PSK file permissions under strict_config_perms");
 
                 // Buffer pre-mount startup/wait logs in RAM + EventLog so unresolved [Volume] paths
                 // never write into System32 while waiting for external/backup drives to mount.
                 var bootLog = new BootstrapLogger(console: cfg.Logging.Console, eventLog: true, eventLogSource: ServiceName);
                 if (!VolumeResolver.EnsureResolved(cfg, cfg.VolumeWaitMinutes, bootLog))
                     throw new InvalidOperationException("Volume(s) not available; see EventLog for labels.");
+
+                if (!Config.Validate(cfg, bootLog))
+                    throw new InvalidOperationException("Invalid configuration");
 
                 var logDir = Path.GetDirectoryName(Path.GetFullPath(_configPath)) ?? AppDomain.CurrentDomain.BaseDirectory;
                 var logPath = LoggingPaths.AnchorPath(
@@ -65,21 +81,13 @@ namespace TicTack
                     osPrompts: cfg.Logging.OsPrompts, alertTimeoutSeconds: cfg.Logging.AlertTimeoutSeconds ?? 15,
                     bootstrap: bootLog);
 
-                PowerGuard.Cleanup(cfg, _log);
-                DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, _log);
-
-                if (!Config.Validate(cfg, _log))
-                    throw new InvalidOperationException("Invalid configuration");
-                if (!ConfigGuard.CheckConfigFile(_configPath, _log, cfg.StrictConfigPerms))
-                    throw new InvalidOperationException("Insecure config permissions under strict_config_perms");
-                if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, _log, cfg.StrictConfigPerms))
-                    throw new InvalidOperationException("Insecure PSK file permissions under strict_config_perms");
-
-                ProcessHardening.Apply(_log);
                 if (cfg.EcoQos)
                     ProcessHardening.ApplyEcoQos(_log);
                 ApplyDelayedAutostart(cfg, _log);
                 ServiceTuning.Apply(cfg, _log, ServiceName);
+
+                PowerGuard.Cleanup(cfg, _log);
+                DiskCacheGuard.WarnIfWriteCacheEnabled(cfg, _log);
 
                 _log.Info("TicTack Service starting");
 
@@ -186,9 +194,10 @@ namespace TicTack
         // never a world-writable temp path.
         private void FailStart(Exception ex)
         {
+            var svcName = ServiceTuning.IsValidServiceName(ServiceName) ? ServiceName : "TicTackSv";
             try
             {
-                EventLog.WriteEntry("TicTackSv", "OnStart failed: " + ex.ToString(),
+                EventLog.WriteEntry(svcName, "OnStart failed: " + ex.Message,
                     EventLogEntryType.Error);
             }
             catch { }
@@ -198,8 +207,8 @@ namespace TicTack
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                     "TicTack", "logs");
                 Directory.CreateDirectory(logDir);
-                var crashLog = Path.Combine(logDir, "TicTackSv-crash.log");
-                File.WriteAllText(crashLog, DateTime.Now + " OnStart failed:\r\n" + ex);
+                var crashLog = Path.Combine(logDir, svcName + "-crash.log");
+                File.WriteAllText(crashLog, DateTime.Now + " OnStart failed:\r\n" + ex.Message);
             }
             catch { }
             try

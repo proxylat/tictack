@@ -27,17 +27,13 @@ namespace Corpus
         private static void RunFreezeHook(string command, string phase, ILogger log, bool throwOnFail)
         {
             log.Info($"consistency hook ({phase}): {command}");
-            var psi = OperatingSystem.IsWindows()
-                ? new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c " + command)
-                : new System.Diagnostics.ProcessStartInfo("/bin/sh", "-c \"" + command.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            using var proc = System.Diagnostics.Process.Start(psi)
-                ?? throw new InvalidOperationException($"{phase} hook failed to start");
-            proc.WaitForExit();
-            if (proc.ExitCode != 0)
+            var (exitCode, _, stderr, timedOut) = ProcessRunner.RunAsync(
+                command, Path.GetTempPath(), redirect: true, timeoutMs: 300_000).GetAwaiter().GetResult();
+            if (timedOut || exitCode != 0)
             {
-                var msg = $"{phase} hook exited with code {proc.ExitCode}";
+                var msg = timedOut
+                    ? $"{phase} hook timed out after 5 minutes"
+                    : $"{phase} hook exited with code {exitCode}: {stderr.Trim()}";
                 if (throwOnFail) throw new InvalidOperationException(msg);
                 log.Warn(msg);
             }
@@ -255,6 +251,9 @@ namespace Corpus
             "  --export-ovf (--snapshot <gen> | --layout <gen>) --out <file.ovf|dir> [--skip-recovery] [--zstd]  Export to OVF + VMDK + SHA-256 .mf",
             "  --export-ova (--snapshot <gen> | --layout <gen>) --out <file.ova> [--skip-recovery] [--zstd]  Export to single-file OVA (UEFI/GPT with --layout)",
             "  --image (--disk <N> | --volume <X:>) --to-vmdk|--to-ovf|--to-ova <path> [--skip-recovery] [--only-volumes C:] [--partitions 1,3] [--exclude <p>]... [--zstd]  Direct storeless VMDK/OVF/OVA export (bypasses chunk store)",
+            "      OVF/OVA flags: [--hw-version vmx-22] [--guest-os <id>] [--controller auto|nvme|ahci|sata|scsi|lsisas] [--target-vm vmware|vbox | --vbox]",
+            "                     [--cpus <N>] [--ram-mb <MB>] [--vram-mb <MB>] [--3d] [--net nat|bridged|hostonly|none] [--nic e1000e|vmxnet3]",
+            "                     [--no-sound] [--no-usb] [--tpm] [--secure-boot]",
             "      --clone-from <base.vhdx>  Reflink export: clone base (gen N-1 contents) + overwrite dirty ranges only (same-volume COW, else plain-copy WRN)",
             "  --image --volume <path|X:> --to-vhdx <file|dir> [--zstd] [--vhdx-writer <discutils|virtdisk>]  Single-file VHDX backup, no store (writer flag is temporary: A/B spike, loser deleted same day)",
             "      --skip-if-unchanged  Exit 0 with no new gen when the source matches the latest snapshot (volume+disk; --force-full wins; storeless --to-* refuses)",

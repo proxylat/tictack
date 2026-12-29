@@ -8,20 +8,31 @@ namespace TicTack
 {
     public class MirrorDeletion : IDeletionStrategy
     {
+        private static ActionResult DeleteEntryIfSafe(string ext, string destPath, bool isDir)
+        {
+            if ((File.GetAttributes(ext) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                return ActionResult.Fail((isDir ? "Refusing to delete reparse point directory: " : "Refusing to delete reparse point: ") + destPath);
+            if (isDir)
+                Directory.Delete(ext, true);
+            else
+            {
+                File.SetAttributes(ext, FileAttributes.Normal);
+                File.Delete(ext);
+            }
+            CopyAction.FlushDirectory(Path.GetDirectoryName(destPath));
+            return ActionResult.Ok();
+        }
+
         public Task<ActionResult> HandleDeletionAsync(string? sourcePath, string destPath, CancellationToken ct)
         {
             try
             {
                 ct.ThrowIfCancellationRequested();
-                if (File.Exists(destPath))
-                {
-                    File.SetAttributes(destPath, FileAttributes.Normal);
-                    File.Delete(destPath);
-                }
-                else if (Directory.Exists(destPath))
-                {
-                    Directory.Delete(destPath, true);
-                }
+                var ext = PathUtil.EnsureExtended(destPath);
+                if (File.Exists(ext))
+                    return Task.FromResult(DeleteEntryIfSafe(ext, destPath, isDir: false));
+                if (Directory.Exists(ext))
+                    return Task.FromResult(DeleteEntryIfSafe(ext, destPath, isDir: true));
                 return Task.FromResult(ActionResult.Ok());
             }
             catch (Exception ex) { return Task.FromResult(ActionResult.Fail(ex.Message)); }
@@ -39,33 +50,59 @@ namespace TicTack
             _destBase = destBase;
         }
 
-        static void ArchiveFile(string src, string archivePath)
+        static void ArchiveFile(string src, string archivePath, string archiveRoot)
         {
-            if ((File.GetAttributes(src) & FileAttributes.ReparsePoint) != FileAttributes.None)
+            var srcExt = PathUtil.EnsureExtended(src);
+            if ((File.GetAttributes(srcExt) & FileAttributes.ReparsePoint) != FileAttributes.None)
                 throw new IOException("Refusing to archive reparse point: " + src);
             var dir = Path.GetDirectoryName(archivePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (!string.IsNullOrEmpty(dir) && !DurableIo.EnsureDirectoryDurable(dir, archiveRoot))
+                throw new IOException("Could not fsync archive directory" + CopyAction.DirSyncDetail());
             var temp = archivePath + "." + Guid.NewGuid().ToString("N") + ".tictack.tmp";
             try
             {
-                using (var input = File.OpenRead(src))
-                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var input = File.OpenRead(srcExt))
+                using (var output = new FileStream(PathUtil.EnsureExtended(temp), FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     input.CopyTo(output);
                     output.Flush(true);
                 }
                 if (!FileHasher.SameContent(src, temp))
                     throw new IOException("Archive validation failed: " + src);
-                File.Move(temp, archivePath, true);
-                File.Delete(src);
-                // Ordering barrier (Pillai): the move and the unlink each
-                // change a directory entry; without a dir sync a crash
-                // resurrects the unlinked entry. Benign (next parity
-                // re-deletes), so best-effort — never fails the archive.
-                CopyAction.FlushDirectory(Path.GetDirectoryName(archivePath));
+                DurableIo.CommitTempFile(temp, archivePath, overwrite: true);
+                // Ordering barrier (Pillai): archive directory entry must be durable BEFORE src is unlinked,
+                // otherwise a power cut can lose both copies.
+                if (!CopyAction.FlushDirectory(dir))
+                    throw new IOException("Could not fsync archive directory" + CopyAction.DirSyncDetail());
+                File.Delete(srcExt);
                 CopyAction.FlushDirectory(Path.GetDirectoryName(src));
             }
-            finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+            finally { try { if (File.Exists(PathUtil.EnsureExtended(temp))) File.Delete(PathUtil.EnsureExtended(temp)); } catch { } }
+        }
+
+        private string RelFromSyncRoot(string p, string? syncRoot)
+        {
+            if (syncRoot != null && PathUtil.TryRelative(p, syncRoot, out var fromSync) && !string.IsNullOrEmpty(fromSync))
+                return fromSync;
+            if (PathUtil.TryRelative(p, _destBase, out var fromDest) && !string.IsNullOrEmpty(fromDest))
+                return fromDest;
+            throw new InvalidOperationException("Deletion target escapes sync/destination root: " + p);
+        }
+
+        private void ArchiveDirectory(string destPath, string destExt, string? syncRoot)
+        {
+            if ((File.GetAttributes(destExt) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                throw new IOException("Refusing to traverse reparse point directory: " + destPath);
+            var relDir = RelFromSyncRoot(destPath, syncRoot);
+            var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var f in Directory.EnumerateFiles(destExt, "*", enumOpts))
+            {
+                if (!PathUtil.TryRelative(f, destPath, out var fRel) && !PathUtil.TryRelative(f, destExt, out fRel))
+                    continue;
+                ArchiveFile(f, Path.Combine(_archiveBase, relDir, fRel), _archiveBase);
+            }
+            RemoveEmptyDirectories(destExt);
+            CopyAction.FlushDirectory(Path.GetDirectoryName(destPath));
         }
 
         public Task<ActionResult> HandleDeletionAsync(string? sourcePath, string destPath, CancellationToken ct)
@@ -73,39 +110,29 @@ namespace TicTack
             try
             {
                 ct.ThrowIfCancellationRequested();
-                var syncRoot = Path.GetDirectoryName(_archiveBase.TrimEnd('\\', '/'));
-                string RelFromSyncRoot(string p)
-                {
-                    if (syncRoot != null && PathUtil.TryRelative(p, syncRoot, out var fromSync))
-                        return fromSync;
-                    if (PathUtil.TryRelative(p, _destBase, out var fromDest))
-                        return fromDest;
-                    return "";
-                }
-
-                if (File.Exists(destPath))
-                {
-                    ArchiveFile(destPath, Path.Combine(_archiveBase, RelFromSyncRoot(destPath)));
-                }
-                else if (Directory.Exists(destPath))
-                {
-                    if ((File.GetAttributes(destPath) & FileAttributes.ReparsePoint) != FileAttributes.None)
-                        throw new IOException("Refusing to traverse reparse point directory: " + destPath);
-                    var relDir = RelFromSyncRoot(destPath);
-                    var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-                    foreach (var f in Directory.EnumerateFiles(destPath, "*", enumOpts))
-                    {
-                        var rel = Path.Combine(relDir, PathUtil.Relative(f, destPath));
-                        ArchiveFile(f, Path.Combine(_archiveBase, rel));
-                    }
-                    Directory.Delete(destPath, true);
-                    // Same barrier for the recursive delete above: without
-                    // it the whole removed tree can resurrect on crash.
-                    CopyAction.FlushDirectory(Path.GetDirectoryName(destPath));
-                }
+                var rawParent = Path.GetDirectoryName(_archiveBase.TrimEnd('\\', '/'));
+                var syncRoot = !string.IsNullOrEmpty(rawParent) && rawParent != "/" && rawParent != "\\" ? rawParent : null;
+                var destExt = PathUtil.EnsureExtended(destPath);
+                if (File.Exists(destExt))
+                    ArchiveFile(destPath, Path.Combine(_archiveBase, RelFromSyncRoot(destPath, syncRoot)), _archiveBase);
+                else if (Directory.Exists(destExt))
+                    ArchiveDirectory(destPath, destExt, syncRoot);
                 return Task.FromResult(ActionResult.Ok());
             }
             catch (Exception ex) { return Task.FromResult(ActionResult.Fail(ex.Message)); }
+        }
+
+        private static void RemoveEmptyDirectories(string root)
+        {
+            foreach (var sub in Directory.EnumerateDirectories(root))
+            {
+                if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    continue;
+                RemoveEmptyDirectories(sub);
+            }
+            using var entries = Directory.EnumerateFileSystemEntries(root).GetEnumerator();
+            if (!entries.MoveNext())
+                Directory.Delete(root, recursive: false);
         }
     }
 
@@ -138,6 +165,11 @@ namespace TicTack
         {
             if (string.IsNullOrEmpty(archiveDir) || !Directory.Exists(archiveDir))
                 return (0, 0, 0);
+            if ((File.GetAttributes(PathUtil.EnsureExtended(archiveDir)) & FileAttributes.ReparsePoint) != FileAttributes.None)
+            {
+                log.Warn("Archive retention refused: archive directory is a reparse point: " + archiveDir);
+                return (0, 0, 1);
+            }
             if (policy.IsEmpty)
             {
                 log.Info("Archive retention skipped (no policy configured): " + archiveDir);

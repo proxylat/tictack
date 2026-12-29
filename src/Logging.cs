@@ -376,8 +376,8 @@ namespace TicTack
         public DesktopAlertLogger(LogLevel minLevel = LogLevel.Warn, string? alertPath = null)
         {
             _minLevel = minLevel;
-            // Always configure (null resets): otherwise a stale static path from an earlier init would keep alerting after.
-            DesktopAlert.Configure(alertPath);
+            // Update only the alert path (null resets stale path) without clobbering OS notification/prompt toggles.
+            DesktopAlert.SetPath(alertPath);
         }
         public void Debug(string msg) { }
         public void Info(string msg) { }

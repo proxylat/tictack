@@ -23,6 +23,7 @@ namespace TicTack
         private readonly IPAddress? _allowIp;
         private readonly int _maxClients;
         private readonly bool _useTls;
+        private readonly RemoteTlsOptions _tlsOptions;
         private readonly byte[] _psk;
         private readonly ILogger _log;
         private readonly FileAccessor _accessor = new FileAccessor();
@@ -54,7 +55,8 @@ namespace TicTack
             int maxClients,
             bool useTls,
             byte[] psk,
-            ILogger log)
+            ILogger log,
+            RemoteTlsOptions tlsOptions = default)
         {
             if (string.IsNullOrWhiteSpace(root))
                 throw new ArgumentException("remote_sync.root is required.", nameof(root));
@@ -68,6 +70,7 @@ namespace TicTack
             _allowIp = string.IsNullOrWhiteSpace(allowIp) ? null : IPAddress.Parse(allowIp.Trim());
             _maxClients = Math.Max(1, maxClients);
             _useTls = useTls;
+            _tlsOptions = tlsOptions;
             _psk = psk;
             _log = log;
         }
@@ -78,7 +81,7 @@ namespace TicTack
             var (ip, port) = ParseEndpoint(_listen);
             if (_useTls)
             {
-                _cert = RemoteProto.CreateEphemeralCert();
+                _cert = RemoteProto.CreateEphemeralCert(_tlsOptions);
             }
             else if (!IPAddress.IsLoopback(ip))
             {
@@ -176,20 +179,37 @@ namespace TicTack
             return false;
         }
 
+        private static IPAddress NormalizePeerAddress(IPAddress addr)
+        {
+            if (addr.AddressFamily != AddressFamily.InterNetworkV6) return addr;
+            var bytes = addr.GetAddressBytes();
+            Array.Clear(bytes, 8, 8);
+            return new IPAddress(bytes);
+        }
+
+        private void PruneAuthFailures(DateTime now)
+        {
+            foreach (var kv in _authFailures)
+            {
+                if (kv.Value.BannedUntilUtc != DateTime.MinValue && kv.Value.BannedUntilUtc <= now)
+                    _authFailures.TryRemove(kv.Key, out _);
+            }
+            if (_authFailures.Count < 1024) return;
+            foreach (var kv in _authFailures)
+            {
+                if (kv.Value.BannedUntilUtc == DateTime.MinValue)
+                    _authFailures.TryRemove(kv.Key, out _);
+                if (_authFailures.Count < 768) break;
+            }
+        }
+
         private void RecordAuthFailure(IPAddress? addr)
         {
             if (addr == null) return;
+            addr = NormalizePeerAddress(addr);
             var now = DateTime.UtcNow;
             if (_authFailures.Count >= 1024)
-            {
-                foreach (var kv in _authFailures)
-                {
-                    if (kv.Value.BannedUntilUtc != DateTime.MinValue && kv.Value.BannedUntilUtc <= now)
-                        _authFailures.TryRemove(kv.Key, out _);
-                }
-                if (_authFailures.Count >= 1024)
-                    _authFailures.Clear();
-            }
+                PruneAuthFailures(now);
             _authFailures.AddOrUpdate(addr,
                 _ => (1, DateTime.MinValue),
                 (_, prev) =>
@@ -212,41 +232,55 @@ namespace TicTack
             sock.SendTimeout = 30000;
         }
 
+        private Stream HandshakeAndAuth(Socket sock, IPAddress? peerAddr, out Socket? rawSock)
+        {
+            rawSock = null;
+            var net = new NetworkStream(sock, ownsSocket: true);
+            Stream stream;
+            byte[]? channelBinding = null;
+            if (_useTls && _cert != null)
+            {
+                try
+                {
+                    stream = RemoteProto.WrapServerTls(net, _cert, _tlsOptions);
+                    channelBinding = RemoteProto.GetCertSpkiHash(_cert);
+                }
+                catch
+                {
+                    RecordAuthFailure(peerAddr);
+                    throw;
+                }
+            }
+            else
+            {
+                stream = net;
+                rawSock = sock;
+            }
+
+            try
+            {
+                RemoteProto.AuthServer(stream, rawSock, _psk, channelBinding);
+            }
+            catch (Exception ex) when (ex is AuthenticationException || ex is InvalidDataException)
+            {
+                RecordAuthFailure(peerAddr);
+                stream.Dispose();
+                throw;
+            }
+            return stream;
+        }
+
         private void HandleClient(int id, Socket sock, CancellationToken ct)
         {
             Stream? stream = null;
-            Socket? rawSock = null;
             IPAddress? peerAddr = (sock.RemoteEndPoint as IPEndPoint)?.Address;
             if (peerAddr != null && peerAddr.IsIPv4MappedToIPv6) peerAddr = peerAddr.MapToIPv4();
             try
             {
                 ConfigureClientSocket(sock);
-
-                var net = new NetworkStream(sock, ownsSocket: true);
-                byte[]? channelBinding = null;
-                if (_useTls && _cert != null)
-                {
-                    stream = RemoteProto.WrapServerTls(net, _cert);
-                    channelBinding = RemoteProto.GetCertSpkiHash(_cert);
-                }
-                else
-                {
-                    stream = net;
-                    rawSock = sock;
-                }
-
-                try
-                {
-                    RemoteProto.AuthServer(stream, rawSock, _psk, channelBinding);
-                }
-                catch (AuthenticationException)
-                {
-                    RecordAuthFailure(peerAddr);
-                    throw;
-                }
-
+                stream = HandshakeAndAuth(sock, peerAddr, out var rawSock);
                 sock.ReceiveTimeout = 60000;
-                ClientLoop(id, stream, rawSock, ct);
+                ClientLoop(id, sock, stream, rawSock, ct);
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
@@ -271,7 +305,7 @@ namespace TicTack
             }
         }
 
-        private void ClientLoop(int id, Stream stream, Socket? rawSock, CancellationToken ct)
+        private void ClientLoop(int id, Socket sock, Stream stream, Socket? rawSock, CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
@@ -279,7 +313,7 @@ namespace TicTack
                 switch ((RemoteOp)op)
                 {
                     case RemoteOp.List:
-                        HandleList(stream, rawSock);
+                        HandleList(stream, rawSock, ct);
                         break;
                     case RemoteOp.Stat:
                         HandleStat(stream, rawSock, payload);
@@ -288,20 +322,23 @@ namespace TicTack
                         HandleReadChunk(stream, rawSock, payload);
                         break;
                     case RemoteOp.ReadFile:
-                        HandleReadFile(stream, rawSock, payload);
+                        HandleReadFile(stream, rawSock, payload, ct);
                         break;
                     case RemoteOp.Hash:
-                        HandleHash(stream, rawSock, payload);
+                        HandleHash(stream, rawSock, payload, ct);
                         break;
                     case RemoteOp.HashPrefix:
-                        HandleHashPrefix(stream, rawSock, payload);
+                        HandleHashPrefix(stream, rawSock, payload, ct);
                         break;
                     case RemoteOp.Subscribe:
-                        _subscribers[id] = stream;
-                        _subscriberSocks[id] = rawSock;
                         sockKeepAlive(stream);
-                        RemoteProto.SendFrame(stream, rawSock, (uint)RemoteOp.Ok);
-                        WaitUntilClosed(ct);
+                        lock (_subSendLock)
+                        {
+                            RemoteProto.SendFrame(stream, rawSock, (uint)RemoteOp.Ok);
+                            _subscribers[id] = stream;
+                            _subscriberSocks[id] = rawSock;
+                        }
+                        WaitUntilClosed(sock, ct);
                         return;
                     default:
                         SendError(stream, rawSock, "Unsupported remote opcode.");
@@ -316,12 +353,20 @@ namespace TicTack
                 ns.Socket.ReceiveTimeout = Timeout.Infinite;
         }
 
-        private static void WaitUntilClosed(CancellationToken ct)
+        private static void WaitUntilClosed(Socket sock, CancellationToken ct)
         {
-            ct.WaitHandle.WaitOne();
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (sock.Poll(250_000, SelectMode.SelectRead) && sock.Available == 0)
+                        return;
+                }
+                catch { return; }
+            }
         }
 
-        private void HandleList(Stream stream, Socket? rawSock)
+        private void HandleList(Stream stream, Socket? rawSock, CancellationToken ct)
         {
             var buf = new MemoryStream(64 * 1024);
             var hdr = new byte[5];
@@ -428,11 +473,11 @@ namespace TicTack
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
 
-        private void HandleReadFile(Stream stream, Socket? rawSock, byte[] payload)
+        private void HandleReadFile(Stream stream, Socket? rawSock, byte[] payload, CancellationToken ct)
         {
             if (payload.Length < 10)
             {
@@ -456,35 +501,49 @@ namespace TicTack
             {
                 using var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull);
                 if (offset > 0) fs.Seek(offset, SeekOrigin.Begin);
-                while (true)
+                while (!ct.IsCancellationRequested)
                 {
                     int read = fs.Read(rented, 0, RemoteProto.MaxChunkBytes);
                     if (read <= 0) break;
                     RemoteProto.SendFrame(stream, rawSock, (uint)RemoteOp.Ok, part2: rented, part2Offset: 0, part2Count: read);
                 }
+                ct.ThrowIfCancellationRequested();
                 // Empty OP_OK frame marks EOF for the streaming transfer.
                 RemoteProto.SendFrame(stream, rawSock, (uint)RemoteOp.Ok);
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
 
-        private void HandleHash(Stream stream, Socket? rawSock, byte[] payload)
+        private void HandleHash(Stream stream, Socket? rawSock, byte[] payload, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             var rel = Encoding.UTF8.GetString(payload);
             var full = ResolveJailedPath(rel);
             string hex;
             using (var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull))
+            using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
-                hex = Convert.ToHexStringLower(SHA256.HashData(fs));
+                var buf = ArrayPool<byte>.Shared.Rent(81920);
+                try
+                {
+                    int r;
+                    while ((r = fs.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        sha.AppendData(buf, 0, r);
+                    }
+                    hex = Convert.ToHexStringLower(sha.GetHashAndReset());
+                }
+                finally { ArrayPool<byte>.Shared.Return(buf, clearArray: true); }
             }
             var bytes = Encoding.UTF8.GetBytes(hex);
             RemoteProto.SendFrame(stream, rawSock, (uint)RemoteOp.Ok, bytes);
         }
 
-        private void HandleHashPrefix(Stream stream, Socket? rawSock, byte[] payload)
+        private void HandleHashPrefix(Stream stream, Socket? rawSock, byte[] payload, CancellationToken ct)
         {
             if (payload.Length < 10)
             {
@@ -506,9 +565,15 @@ namespace TicTack
             try
             {
                 using var fs = FileAccessor.OpenReadWithinRoot(full, _rootFull);
+                if (prefixLen > fs.Length)
+                {
+                    SendError(stream, rawSock, "Source shorter than requested prefix.");
+                    return;
+                }
                 long remaining = prefixLen;
                 while (remaining > 0)
                 {
+                    ct.ThrowIfCancellationRequested();
                     int toRead = (int)Math.Min(buf.Length, remaining);
                     int r = fs.Read(buf, 0, toRead);
                     if (r <= 0) break;
@@ -525,7 +590,7 @@ namespace TicTack
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buf);
+                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             }
         }
 

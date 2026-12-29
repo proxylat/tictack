@@ -39,6 +39,13 @@ $cpStore = Join-Path $workDir 'corpus-store'
 if (Test-Path $workDir) { Remove-Item -Recurse -Force $workDir }
 New-Item -ItemType Directory -Force -Path $srcDir, $dstDir, $dbDir, $cpStore | Out-Null
 
+function Protect-ConfigAcl([string]$Path, [switch]$IsDir) {
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $grant = if ($IsDir) { "(OI)(CI)(F)" } else { "(F)" }
+    & icacls.exe $Path /inheritance:r /grant:r "*S-1-5-18:$grant" "*S-1-5-32-544:$grant" "*${sid}:$grant" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path (exit $LASTEXITCODE)" }
+}
+
 $rng = [Random]::new(42)
 $buf = New-Object byte[] 4096
 for ($i = 0; $i -lt $FileCount; $i++) {
@@ -59,6 +66,8 @@ logging:
   level: info
   path: '$(Join-Path $workDir 'tictack.log')'
   console: false
+  os_notifications: false
+  os_prompts: false
 "@ | Set-Content -Encoding UTF8 $ttCfg
 
 $cpCfg = Join-Path $workDir 'corpus.yaml'
@@ -73,7 +82,12 @@ logging:
   level: info
   path: '$(Join-Path $workDir 'corpus.log')'
   console: false
+  os_notifications: false
+  os_prompts: false
 "@ | Set-Content -Encoding UTF8 $cpCfg
+Protect-ConfigAcl -Path $workDir -IsDir
+Protect-ConfigAcl -Path $ttCfg
+Protect-ConfigAcl -Path $cpCfg
 
 $targets = @('TicTackSv.exe', 'Corpus.exe')
 $stops = 0

@@ -4,7 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
+using static TicTack.AppContainerNative;
 
 namespace TicTack
 {
@@ -13,213 +16,23 @@ namespace TicTack
     // STARTUPINFOEXW mitigation policies). Zero MpsSvc/ProfSvc dependency.
     internal static class AppContainer
     {
-        private const uint SE_GROUP_ENABLED = 0x00000004;
-        private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
-        private const uint TOKEN_QUERY = 0x0008;
-        private const int TokenIsAppContainer = 29;
-        private const int SE_FILE_OBJECT = 1;
-        private const uint DACL_SECURITY_INFORMATION = 0x00000004;
-        private const uint GRANT_ACCESS = 1;
-        private const uint SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3;
-        private const int TRUSTEE_IS_SID = 0;
-        private const int TRUSTEE_IS_WELL_KNOWN_GROUP = 5;
-        private const uint FILE_GENERIC_READ = 0x00120089;
-        private const uint FILE_GENERIC_WRITE = 0x00120116;
-        private const uint FILE_GENERIC_EXECUTE = 0x001200A0;
-        private const uint FILE_DELETE_CHILD = 0x00000040;
-        private const uint DELETE = 0x00010000;
-        private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
-        private const uint CREATE_NO_WINDOW = 0x08000000;
-        private const uint STARTF_USESTDHANDLES = 0x00000100;
-        private const uint HANDLE_FLAG_INHERIT = 0x00000001;
-        private const nuint PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY = 0x00020007;
-
-        // Baseline process mitigation flags (DEP, SEHOP, HeapTerminate,
-        // BottomUp/HighEntropy ASLR, StrictHandleChecks, ExtensionPointDisable,
-        // NoRemoteImageLoad, NoLowLabelImageLoad).
-        private const ulong MITIGATION_POLICY_0 =
-            0x00000001UL | // DEP_ENABLE
-            0x00000002UL | // DEP_ATL_THUNK_ENABLE
-            0x00000004UL | // SEHOP_ENABLE
-            (1UL << 12) |  // HEAP_TERMINATE_ALWAYS_ON
-            (1UL << 16) |  // BOTTOM_UP_ASLR_ALWAYS_ON
-            (1UL << 20) |  // HIGH_ENTROPY_ASLR_ALWAYS_ON
-            (1UL << 24) |  // STRICT_HANDLE_CHECKS_ALWAYS_ON
-            (1UL << 32) |  // EXTENSION_POINT_DISABLE_ALWAYS_ON
-            (1UL << 52) |  // IMAGE_LOAD_NO_REMOTE_ALWAYS_ON
-            (1UL << 56);   // IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SID_IDENTIFIER_AUTHORITY
-        {
-            public byte b0, b1, b2, b3, b4, b5;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SID_AND_ATTRIBUTES
-        {
-            public IntPtr Sid;
-            public uint Attributes;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SECURITY_CAPABILITIES
-        {
-            public IntPtr AppContainerSid;
-            public IntPtr Capabilities;
-            public uint CapabilityCount;
-            public uint Reserved;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct LUID
-        {
-            public uint LowPart;
-            public int HighPart;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct TOKEN_PRIVILEGES
-        {
-            public uint PrivilegeCount;
-            public LUID Luid;
-            public uint Attributes;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct TRUSTEE_W
-        {
-            public IntPtr pMultipleTrustee;
-            public int MultipleTrusteeOperation;
-            public int TrusteeForm;
-            public int TrusteeType;
-            public IntPtr ptstrName;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct EXPLICIT_ACCESS_W
-        {
-            public uint grfAccessPermissions;
-            public uint grfAccessMode;
-            public uint grfInheritance;
-            public TRUSTEE_W Trustee;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SECURITY_ATTRIBUTES
-        {
-            public int nLength;
-            public IntPtr lpSecurityDescriptor;
-            public int bInheritHandle;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct STARTUPINFOW
-        {
-            public int cb;
-            public IntPtr lpReserved;
-            public IntPtr lpDesktop;
-            public IntPtr lpTitle;
-            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
-            public short wShowWindow, cbReserved2;
-            public IntPtr lpReserved2;
-            public IntPtr hStdInput, hStdOutput, hStdError;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct STARTUPINFOEXW
-        {
-            public STARTUPINFOW StartupInfo;
-            public IntPtr lpAttributeList;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct PROCESS_INFORMATION
-        {
-            public IntPtr hProcess;
-            public IntPtr hThread;
-            public int dwProcessId;
-            public int dwThreadId;
-        }
-
-        [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
-        private static extern int DeriveAppContainerSidFromAppContainerName(string pszAppContainerName, out IntPtr ppsidAppContainerSid);
-
-        [DllImport("kernelbase.dll", SetLastError = true)]
-        private static extern bool CreateAppContainerToken(IntPtr tokenHandle, ref SECURITY_CAPABILITIES securityCapabilities, out IntPtr tokenOut);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool AllocateAndInitializeSid(
-            ref SID_IDENTIFIER_AUTHORITY pIdentifierAuthority, byte nSubAuthorityCount,
-            uint dwSubAuthority0, uint dwSubAuthority1, uint dwSubAuthority2, uint dwSubAuthority3,
-            uint dwSubAuthority4, uint dwSubAuthority5, uint dwSubAuthority6, uint dwSubAuthority7,
-            out IntPtr pSid);
-
-        [DllImport("advapi32.dll")]
-        private static extern IntPtr FreeSid(IntPtr pSid);
-
-        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool LookupPrivilegeValueW(string? lpSystemName, string lpName, out LUID lpLuid);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, bool disableAllPrivileges, ref TOKEN_PRIVILEGES newState, uint bufferLength, IntPtr previousState, IntPtr returnLength);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, out uint tokenInformation, int tokenInformationLength, out int returnLength);
-
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-        private static extern uint GetNamedSecurityInfoW(string pObjectName, int objectType, uint securityInfo, IntPtr ppsidOwner, IntPtr ppsidGroup, out IntPtr ppDacl, IntPtr ppSacl, out IntPtr ppSecurityDescriptor);
-
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-        private static extern uint SetEntriesInAclW(uint cCountOfExplicitEntries, ref EXPLICIT_ACCESS_W pListOfExplicitEntries, IntPtr oldAcl, out IntPtr newAcl);
-
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-        private static extern uint SetNamedSecurityInfoW(string pObjectName, int objectType, uint securityInfo, IntPtr psidOwner, IntPtr psidGroup, IntPtr pDacl, IntPtr pSacl);
-
-        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CreateProcessAsUserW(
-            IntPtr hToken, string? lpApplicationName, [In, Out] char[] lpCommandLine,
-            IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles,
-            uint dwCreationFlags, IntPtr lpEnvironment, string? lpCurrentDirectory,
-            ref STARTUPINFOEXW lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref nuint lpSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, nuint attribute, IntPtr lpValue, nuint cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
-
-        [DllImport("kernel32.dll")]
-        private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CreatePipe(out IntPtr hReadPipe, out IntPtr hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, uint nSize);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CloseHandle(IntPtr hObject);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr LocalFree(IntPtr hMem);
-
         public static string BuildProfileName(string? name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return "TicTack.default";
+            var hashBytes = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(name));
+            var suffix = Convert.ToHexString(hashBytes, 0, 6).ToLowerInvariant();
             var sb = new StringBuilder("TicTack.");
+            const int maxPrefix = 64 - 1 - 12; // reserve "." + 12-char hash suffix
             foreach (char ch in name)
             {
+                if (sb.Length >= maxPrefix) break;
                 if (char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_')
                     sb.Append(ch);
                 else
                     sb.Append('_');
-                if (sb.Length >= 64) break;
             }
+            sb.Append('.').Append(suffix);
             return sb.ToString();
         }
 
@@ -237,23 +50,20 @@ namespace TicTack
             }
         }
 
-        private static void GrantAcl(string path, IntPtr sid, bool writable)
+        private static bool ModifyAcl(string path, IntPtr sid, uint accessMode, uint permissions)
         {
-            if (string.IsNullOrWhiteSpace(path) || sid == IntPtr.Zero) return;
-            if (!Directory.Exists(path) && !File.Exists(path)) return;
+            if (string.IsNullOrWhiteSpace(path) || sid == IntPtr.Zero) return false;
+            if (!Directory.Exists(path) && !File.Exists(path)) return false;
             if (GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
                 IntPtr.Zero, IntPtr.Zero, out var oldDacl, IntPtr.Zero, out var sd) != 0)
-                return;
+                return false;
             try
             {
-                uint perms = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
-                if (writable)
-                    perms |= FILE_GENERIC_WRITE | FILE_DELETE_CHILD | DELETE;
                 var ea = new EXPLICIT_ACCESS_W
                 {
-                    grfAccessPermissions = perms,
-                    grfAccessMode = GRANT_ACCESS,
-                    grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+                    grfAccessPermissions = permissions,
+                    grfAccessMode = accessMode,
+                    grfInheritance = accessMode == GRANT_ACCESS ? SUB_CONTAINERS_AND_OBJECTS_INHERIT : 0,
                     Trustee = new TRUSTEE_W
                     {
                         TrusteeForm = TRUSTEE_IS_SID,
@@ -261,17 +71,16 @@ namespace TicTack
                         ptstrName = sid,
                     },
                 };
-                if (SetEntriesInAclW(1, ref ea, oldDacl, out var newDacl) == 0 && newDacl != IntPtr.Zero)
+                if (SetEntriesInAclW(1, ref ea, oldDacl, out var newDacl) != 0 || newDacl == IntPtr.Zero)
+                    return false;
+                try
                 {
-                    try
-                    {
-                        _ = SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
-                            IntPtr.Zero, IntPtr.Zero, newDacl, IntPtr.Zero);
-                    }
-                    finally
-                    {
-                        _ = LocalFree(newDacl);
-                    }
+                    return SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                        IntPtr.Zero, IntPtr.Zero, newDacl, IntPtr.Zero) == 0;
+                }
+                finally
+                {
+                    _ = LocalFree(newDacl);
                 }
             }
             finally
@@ -280,24 +89,111 @@ namespace TicTack
             }
         }
 
+        private static bool GrantAcl(string path, IntPtr sid, bool writable)
+        {
+            uint perms = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+            if (writable)
+                perms |= FILE_GENERIC_WRITE | FILE_DELETE_CHILD | DELETE;
+            return ModifyAcl(path, sid, GRANT_ACCESS, perms);
+        }
+
+        private static void RevokeAcl(string path, IntPtr sid) =>
+            _ = ModifyAcl(path, sid, REVOKE_ACCESS, 0);
+
         public sealed class AppContainerProcess : IDisposable
         {
-            public Process Process { get; }
+            private readonly IntPtr _processHandle;
+            private bool _disposed;
+            public int Id { get; }
+            public IntPtr Handle => _processHandle;
             public StreamReader? Stdout { get; }
             public StreamReader? Stderr { get; }
+            internal string? ProfileName { get; init; }
+            internal List<string>? GrantedPaths { get; init; }
 
-            public AppContainerProcess(Process process, StreamReader? stdout, StreamReader? stderr)
+            private bool HasLiveHandle => _processHandle != IntPtr.Zero && OperatingSystem.IsWindows();
+
+            public AppContainerProcess(int processId, StreamReader? stdout, StreamReader? stderr, IntPtr processHandle)
             {
-                Process = process;
+                Id = processId;
                 Stdout = stdout;
                 Stderr = stderr;
+                _processHandle = processHandle;
+            }
+
+            public void SetLowPriority()
+            {
+                if (HasLiveHandle) _ = SetPriorityClass(_processHandle, IDLE_PRIORITY_CLASS);
+            }
+
+            public void WaitForExit()
+            {
+                if (HasLiveHandle) _ = WaitForSingleObject(_processHandle, INFINITE);
+            }
+
+            public Task WaitForExitAsync(CancellationToken ct)
+            {
+                if (_processHandle == IntPtr.Zero || !OperatingSystem.IsWindows())
+                    return Task.CompletedTask;
+                var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var waitEvt = new ManualResetEvent(false)
+                {
+                    SafeWaitHandle = new SafeWaitHandle(_processHandle, ownsHandle: false)
+                };
+                RegisteredWaitHandle? regWait = null;
+                CancellationTokenRegistration ctReg = default;
+                regWait = ThreadPool.RegisterWaitForSingleObject(
+                    waitEvt,
+                    (_, _) =>
+                    {
+                        ctReg.Dispose();
+                        waitEvt.Dispose();
+                        tcs.TrySetResult();
+                    },
+                    null,
+                    Timeout.Infinite,
+                    executeOnlyOnce: true);
+                ctReg = ct.Register(() =>
+                {
+                    regWait?.Unregister(null);
+                    waitEvt.Dispose();
+                    tcs.TrySetCanceled(ct);
+                });
+                return tcs.Task;
+            }
+
+            public void Kill()
+            {
+                if (HasLiveHandle) _ = TerminateProcess(_processHandle, 1);
+            }
+
+            public int GetExitCode()
+            {
+                if (HasLiveHandle && GetExitCodeProcess(_processHandle, out var code))
+                    return unchecked((int)code);
+                return -1;
             }
 
             public void Dispose()
             {
+                if (_disposed) return;
+                _disposed = true;
                 Stdout?.Dispose();
                 Stderr?.Dispose();
-                Process.Dispose();
+                if (HasLiveHandle)
+                    _ = CloseHandle(_processHandle);
+                if (ProfileName != null && GrantedPaths is { Count: > 0 } && OperatingSystem.IsWindows())
+                {
+                    if (DeriveAppContainerSidFromAppContainerName(ProfileName, out var sid) == 0 && sid != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            foreach (var p in GrantedPaths)
+                                RevokeAcl(p, sid);
+                        }
+                        finally { _ = FreeSid(sid); }
+                    }
+                }
             }
         }
 
@@ -363,38 +259,74 @@ namespace TicTack
             return true;
         }
 
-        private static IntPtr AllocMitigationAttrList(out IntPtr mitPtr)
+        private static IntPtr AllocAttrList(IntPtr[]? inheritedHandles, out IntPtr mitPtr, out IntPtr handlesPtr)
         {
             mitPtr = IntPtr.Zero;
+            handlesPtr = IntPtr.Zero;
+            int count = inheritedHandles is { Length: > 0 } ? 2 : 1;
             nuint listSize = 0;
-            _ = InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref listSize);
+            _ = InitializeProcThreadAttributeList(IntPtr.Zero, count, 0, ref listSize);
+            if (listSize == 0) return IntPtr.Zero;
             var attrList = Marshal.AllocHGlobal((int)listSize);
-            if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref listSize))
+            if (!InitializeProcThreadAttributeList(attrList, count, 0, ref listSize))
             {
                 Marshal.FreeHGlobal(attrList);
                 return IntPtr.Zero;
             }
             mitPtr = Marshal.AllocHGlobal(sizeof(ulong));
             Marshal.WriteInt64(mitPtr, unchecked((long)MITIGATION_POLICY_0));
-            _ = UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mitPtr, (nuint)sizeof(ulong), IntPtr.Zero, IntPtr.Zero);
+            if (!UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mitPtr, (nuint)sizeof(ulong), IntPtr.Zero, IntPtr.Zero))
+            {
+                DeleteProcThreadAttributeList(attrList);
+                Marshal.FreeHGlobal(attrList);
+                Marshal.FreeHGlobal(mitPtr);
+                mitPtr = IntPtr.Zero;
+                return IntPtr.Zero;
+            }
+            if (inheritedHandles is { Length: > 0 })
+            {
+                int bytes = IntPtr.Size * inheritedHandles.Length;
+                handlesPtr = Marshal.AllocHGlobal(bytes);
+                for (int i = 0; i < inheritedHandles.Length; i++)
+                    Marshal.WriteIntPtr(handlesPtr, i * IntPtr.Size, inheritedHandles[i]);
+                if (!UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handlesPtr, (nuint)bytes, IntPtr.Zero, IntPtr.Zero))
+                {
+                    DeleteProcThreadAttributeList(attrList);
+                    Marshal.FreeHGlobal(attrList);
+                    Marshal.FreeHGlobal(mitPtr);
+                    Marshal.FreeHGlobal(handlesPtr);
+                    mitPtr = IntPtr.Zero;
+                    handlesPtr = IntPtr.Zero;
+                    return IntPtr.Zero;
+                }
+            }
             return attrList;
         }
 
-        private static AppContainerProcess? SpawnWithMitigations(
-            IntPtr acTok, string commandLine, string? workingDir, bool redirect, ILogger? log)
+        private readonly record struct SpawnContext(
+            IntPtr Token, string CommandLine, string? WorkingDir, bool Redirect, string ProfileName, List<string> GrantedPaths);
+
+        private static AppContainerProcess? SpawnWithMitigations(in SpawnContext ctx, ILogger? log)
         {
-            IntPtr attrList = AllocMitigationAttrList(out var mitPtr);
-            if (attrList == IntPtr.Zero) return null;
             IntPtr outR = IntPtr.Zero, outW = IntPtr.Zero, errR = IntPtr.Zero, errW = IntPtr.Zero;
+            IntPtr attrList = IntPtr.Zero, mitPtr = IntPtr.Zero, handlesPtr = IntPtr.Zero;
             try
             {
-                var si = new STARTUPINFOEXW { lpAttributeList = attrList };
+                var si = new STARTUPINFOEXW();
                 si.StartupInfo.cb = Marshal.SizeOf<STARTUPINFOEXW>();
-                if (redirect && !SetupPipes(ref si, out outR, out outW, out errR, out errW))
-                    return null;
+                IntPtr[]? inherited = null;
+                if (ctx.Redirect)
+                {
+                    if (!SetupPipes(ref si, out outR, out outW, out errR, out errW)) return null;
+                    inherited = new[] { outW, errW };
+                }
 
-                uint flags = EXTENDED_STARTUPINFO_PRESENT | (redirect ? CREATE_NO_WINDOW : 0);
-                if (!CreateProcessAsUserW(acTok, null, (commandLine + '\0').ToCharArray(), IntPtr.Zero, IntPtr.Zero, redirect, flags, IntPtr.Zero, workingDir, ref si, out var pi))
+                attrList = AllocAttrList(inherited, out mitPtr, out handlesPtr);
+                if (attrList == IntPtr.Zero) return null;
+                si.lpAttributeList = attrList;
+
+                uint flags = EXTENDED_STARTUPINFO_PRESENT | (ctx.Redirect ? CREATE_NO_WINDOW : 0);
+                if (!CreateProcessAsUserW(ctx.Token, null, (ctx.CommandLine + '\0').ToCharArray(), IntPtr.Zero, IntPtr.Zero, ctx.Redirect, flags, IntPtr.Zero, ctx.WorkingDir, ref si, out var pi))
                 {
                     log?.Debug("AppContainer CreateProcessAsUserW failed (win32 " + Marshal.GetLastWin32Error() + ")");
                     return null;
@@ -404,24 +336,41 @@ namespace TicTack
                 if (outW != IntPtr.Zero) { _ = CloseHandle(outW); outW = IntPtr.Zero; }
                 if (errW != IntPtr.Zero) { _ = CloseHandle(errW); errW = IntPtr.Zero; }
 
-                var proc = Process.GetProcessById(pi.dwProcessId);
-                _ = CloseHandle(pi.hProcess);
-                if (!redirect) return new AppContainerProcess(proc, null, null);
+                if (!ctx.Redirect)
+                    return new AppContainerProcess(pi.dwProcessId, null, null, pi.hProcess) { ProfileName = ctx.ProfileName, GrantedPaths = ctx.GrantedPaths };
 
                 var outReader = new StreamReader(new FileStream(new SafeFileHandle(outR, ownsHandle: true), FileAccess.Read), Encoding.UTF8);
                 var errReader = new StreamReader(new FileStream(new SafeFileHandle(errR, ownsHandle: true), FileAccess.Read), Encoding.UTF8);
                 outR = errR = IntPtr.Zero;
-                return new AppContainerProcess(proc, outReader, errReader);
+                return new AppContainerProcess(pi.dwProcessId, outReader, errReader, pi.hProcess) { ProfileName = ctx.ProfileName, GrantedPaths = ctx.GrantedPaths };
             }
             finally
             {
-                if (outW != IntPtr.Zero) _ = CloseHandle(outW);
-                if (errW != IntPtr.Zero) _ = CloseHandle(errW);
-                if (outR != IntPtr.Zero) _ = CloseHandle(outR);
-                if (errR != IntPtr.Zero) _ = CloseHandle(errR);
+                ClosePipeHandles(outW, errW, outR, errR, attrList, mitPtr, handlesPtr);
+            }
+        }
+
+        private static void ClosePipeHandles(IntPtr outW, IntPtr errW, IntPtr outR, IntPtr errR, IntPtr attrList, IntPtr mitPtr, IntPtr handlesPtr)
+        {
+            if (outW != IntPtr.Zero) _ = CloseHandle(outW);
+            if (errW != IntPtr.Zero) _ = CloseHandle(errW);
+            if (outR != IntPtr.Zero) _ = CloseHandle(outR);
+            if (errR != IntPtr.Zero) _ = CloseHandle(errR);
+            if (attrList != IntPtr.Zero)
+            {
                 DeleteProcThreadAttributeList(attrList);
                 Marshal.FreeHGlobal(attrList);
-                if (mitPtr != IntPtr.Zero) Marshal.FreeHGlobal(mitPtr);
+            }
+            if (mitPtr != IntPtr.Zero) Marshal.FreeHGlobal(mitPtr);
+            if (handlesPtr != IntPtr.Zero) Marshal.FreeHGlobal(handlesPtr);
+        }
+
+        private static void GrantAllPaths(IReadOnlyList<string>? paths, IntPtr acSid, bool writable, List<string> granted)
+        {
+            if (paths == null) return;
+            foreach (var p in paths)
+            {
+                if (GrantAcl(p, acSid, writable)) granted.Add(p);
             }
         }
 
@@ -436,16 +385,21 @@ namespace TicTack
             ILogger? log = null)
         {
             if (!OperatingSystem.IsWindows()) return null;
-            if (DeriveAppContainerSidFromAppContainerName(BuildProfileName(profileName), out var acSid) != 0 || acSid == IntPtr.Zero)
+            var resolvedProfile = BuildProfileName(profileName);
+            if (DeriveAppContainerSidFromAppContainerName(resolvedProfile, out var acSid) != 0 || acSid == IntPtr.Zero)
                 return null;
 
             IntPtr acTok = IntPtr.Zero;
+            var granted = new List<string>();
+            AppContainerProcess? result = null;
             try
             {
-                if (readPaths != null) foreach (var p in readPaths) GrantAcl(p, acSid, writable: false);
-                if (writePaths != null) foreach (var p in writePaths) GrantAcl(p, acSid, writable: true);
                 acTok = CreateToken(acSid, allowNetwork, log);
-                return acTok == IntPtr.Zero ? null : SpawnWithMitigations(acTok, commandLine, workingDir, redirect, log);
+                if (acTok == IntPtr.Zero) return null;
+                GrantAllPaths(readPaths, acSid, writable: false, granted);
+                GrantAllPaths(writePaths, acSid, writable: true, granted);
+                result = SpawnWithMitigations(new SpawnContext(acTok, commandLine, workingDir, redirect, resolvedProfile, granted), log);
+                return result;
             }
             catch (Exception ex)
             {
@@ -454,6 +408,10 @@ namespace TicTack
             }
             finally
             {
+                if (result == null)
+                {
+                    foreach (var p in granted) RevokeAcl(p, acSid);
+                }
                 if (acTok != IntPtr.Zero) _ = CloseHandle(acTok);
                 _ = FreeSid(acSid);
             }

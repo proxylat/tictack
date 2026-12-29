@@ -581,7 +581,7 @@ logging:
     }
 
     [Fact]
-    public async Task Durability_WriteThrough_ValidatesAndCopies()
+    public void Durability_WriteThrough_IsRejectedByValidation()
     {
         var tmpRoot = Path.Combine(Path.GetTempPath(), "tt-wt-" + Guid.NewGuid().ToString("n"));
         var srcDir = Path.Combine(tmpRoot, "src");
@@ -591,21 +591,13 @@ logging:
         var cfgPath = Path.Combine(tmpRoot, "config.yaml");
         try
         {
-            var srcFile = Path.Combine(srcDir, "a.bin");
-            File.WriteAllBytes(srcFile, new byte[] { 1, 2, 3, 4 });
             File.WriteAllText(cfgPath,
                 $"sources:\n  - path: \"{srcDir.Replace("\\", "\\\\")}\"\n    destination: \"{dstDir.Replace("\\", "\\\\")}\"\n    sync:\n      durability: write-through\n");
             var cfg = Config.Load(cfgPath);
             Assert.NotNull(cfg);
-            Assert.Empty(cfg.Errors);
-            Assert.Equal(FileDurability.WriteThrough, Program.ParseDurability(cfg.Sources[0]));
-
-            var dstFile = Path.Combine(dstDir, "a.bin");
-            var args = new FileActionArgs(new FileChangedEventArgs(ChangeType.Created, srcFile), srcDir, dstDir);
-            var res = await new CopyAction(new FileAccessor(), FileDurability.WriteThrough)
-                .ExecuteAsync(args, CancellationToken.None);
-            Assert.True(res.Success);
-            Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(dstFile));
+            var log = new RecordingLogger();
+            Assert.False(Config.Validate(cfg, log));
+            Assert.Contains(log.Messages, m => m.Contains("Durability must be 'full', 'fdatasync', or 'rename-only'"));
         }
         finally { try { Directory.Delete(tmpRoot, true); } catch { } }
     }

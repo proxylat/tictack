@@ -86,7 +86,7 @@
       </a>
       <a class="entry-row" href="#page-remote">
         <span class="entry-name">2. Low-latency remote sync (<code>TicTackSv</code>)</span>
-        <span class="entry-summary">Pulls live changes from remote machines or VMs over encrypted <code>TTRM</code> v1 TCP (TLS 1.2/1.3 + mutual PSK) with an OS-sandboxed <code>--remote-agent</code> and push change stream.</span>
+        <span class="entry-summary">Pulls live changes from remote machines or VMs over encrypted <code>TTRM</code> v1 TCP (TLS 1.3 + mutual PSK) with an OS-sandboxed <code>--remote-agent</code> and push change stream.</span>
         <span class="entry-arrow">&rarr;</span>
       </a>
       <a class="entry-row" href="#page-jobs">
@@ -104,7 +104,7 @@
 <h2 id="design-goals">Design goals</h2>
     <ul>
       <li><strong>Zero-CPU idle and flexible sync timing:</strong> Mirror changes in real time, after a debounce delay, on a polling interval, or as a one-shot CLI run. Between file events, the service waits on OS notifications at 0% CPU.</li>
-      <li><strong>Continuous Data Protection:</strong> Live file changes mirror after your configured delay. Overwritten and deleted files rotate into separate history (<code>.versions</code>) and deleted-items (<code>.archive</code>) folders with independent Grandfather-Father-Son (GFS) retention (<code>keep_daily</code>, <code>keep_weekly</code>, <code>keep_monthly</code>, <code>keep_yearly</code>, <code>keep_last</code>, <code>keep_within</code>, <code>--clean-all</code>) and <code>.pin</code> locks.</li>
+      <li><strong>Continuous Data Protection:</strong> Live file changes mirror after your configured delay. Intra-root moves replay in place on the destination without entering <code>.archive</code>. Overwritten files (including atomic-save renames over existing targets) rotate into <code>.versions</code> with automatic per-overwrite GFS pruning, while <code>.archive</code> holds only deleted files (pruned manually or via scheduled <code>jobs:</code> with <code>--archive-forget</code>). Both folders support independent Grandfather-Father-Son (GFS) retention (<code>keep_daily</code>, <code>keep_weekly</code>, <code>keep_monthly</code>, <code>keep_yearly</code>, <code>keep_last</code>, <code>keep_within</code>, <code>--clean-all</code>) and <code>.pin</code> locks.</li>
       <li><strong>Crash consistency, sparse preservation, and power-loss recovery:</strong> Existing backup files are never overwritten in place. New data streams to a temporary file beside the target, flushes to physical disk along with the parent directory entry, and swaps in atomically. Thin-provisioned virtual machine disks (sparse files) copy only their allocated data blocks without inflating to their full virtual size, and interrupted large transfers resume from where they stopped.</li>
       <li><strong>Fail fast, fail loud, and circuit-break anomalies:</strong> A pre-read check catches file lock and permission failures before copying begins. Pre-flight disk fit checks verify the entire backup fits on the destination drive, and passive local network checks verify routing, link health, packet error deltas, and local gateway latency before cloud jobs start. Mass-deletion holds and sliding-window churn circuit-breakers pause ransomware-like spikes during a cooling-off period and write warning files to your Desktop.</li>
       <li><strong>Sandboxed third-party automations and low-latency remote sync:</strong> Your automations (<code>restic</code>, <code>rclone</code>, <code>Corpus</code>) run inside OS process sandboxes (Windows JobObjects that block UI popups and terminate orphan child processes on timeout, or profileless Windows AppContainer via <code>sandbox_level: appcontainer</code>). On Windows, <code>service\win\build-service.bat --program-files</code> optionally deploys the service to <code>%ProgramFiles%\TicTack</code> with <code>SYSTEM</code>/<code>Administrators</code>-only NTFS ACLs (<code>icacls</code>) and stripped first-boot privileges (<code>sc privs</code>). Built-in remote LAN and VM transfers run over authenticated TCP inside a Low-Integrity, restricted, or Windows AppContainer token locked to the destination folder.</li>
@@ -136,9 +136,9 @@
   │    3. Maintenance: ParityScanner (6h) · Scrubber · Watchdog             │
   │       Independent GFS Pruners: --forget (.versions) &amp; --archive-forget  │
   │                                                                         │
-  │ B. Low-Latency Remote Sync (TTRM v1 over TLS 1.2/1.3 + Mutual PSK)      │
+  │ B. Low-Latency Remote Sync (TTRM v1 over TLS 1.3 + Mutual PSK)          │
   │    RemoteSource (Client) ◄──► TicTackSv --remote-agent (Server)         │
-  │    • Ephemeral ECDSA P-256 TLS + 3-way HMAC-SHA256 PSK + 5-err/60s ban  │
+  │    • Ephemeral ML-DSA-87 TLS + 3-way HMAC-SHA256 PSK + 5-err/60s ban    │
   │    • Control Pool (List/Stat/Hash/ReadChunk) + Subscribe Push Stream    │
   │    • RemoteSandbox: Win Low-Integrity + JobObject / Linux Landlock LSM  │
   │                                                                         │
@@ -350,7 +350,7 @@
           <span class="spec-marker"></span>
         </summary>
         <div class="spec-body">
-          Remote VM sync (<code>TTRM</code> v1) is encrypted in transit by default (TLS 1.2/1.3 + mutual PSK), but TicTack's local <code>fsync</code> mirror writes plain 1:1 files by design. Encryption at rest is a major security responsibility and is intentionally not implemented in TicTack for now &mdash; use OS volume encryption (BitLocker / LUKS), schedule <code>restic</code> or <code>rclone crypt</code> via <code>jobs:</code>, or use Corpus's external per-pack <code>encrypt:</code> / <code>decrypt:</code> commands (<code>{input}</code> / <code>{output}</code>, e.g. <code>age</code> or <code>gpg</code>).
+          Remote VM sync (<code>TTRM</code> v1) is encrypted in transit by default (TLS 1.3 + ML-DSA-87 + mutual PSK), but TicTack's local <code>fsync</code> mirror writes plain 1:1 files by design. Encryption at rest is a major security responsibility and is intentionally not implemented in TicTack for now &mdash; use OS volume encryption (BitLocker / LUKS), schedule <code>restic</code> or <code>rclone crypt</code> via <code>jobs:</code>, or use Corpus's external per-pack <code>encrypt:</code> / <code>decrypt:</code> commands (<code>{input}</code> / <code>{output}</code>, e.g. <code>age</code> or <code>gpg</code>).
         </div>
       </details>
 
@@ -544,7 +544,7 @@
       <table>
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>verification:</code></td><td><code>date_and_size</code></td><td>Pre-copy compare and post-copy check (<code>size</code> | <code>date_and_size</code> | <code>hash</code> | <code>full</code>)</td></tr>
-        <tr><td><code>durability:</code></td><td><code>full</code></td><td><code>full</code> (fsync temp file + parent dir) | <code>write-through</code> (FUA <code>FileOptions.WriteThrough</code> + fsync for USB/write-cache safety) | <code>fdatasync</code> (Linux data+size flush) | <code>rename-only</code> (atomic rename + dir sync; skips file flush, risks 0-byte targets on power loss)</td></tr>
+        <tr><td><code>durability:</code></td><td><code>full</code></td><td><code>full</code> (fsync temp file + atomic <code>MoveFileExW(WRITE_THROUGH)</code> on Windows / <code>rename</code> on Linux + nested parent dir sync + <code>fsyncgate</code> temp purge; shared across copies, <code>.versions</code>, and <code>.archive</code>) | <code>fdatasync</code> (Linux data+size flush) | <code>rename-only</code> (atomic rename + dir sync; skips file flush, risks 0-byte targets on power loss). <code>write-through</code> and <code>directsync</code> are intentionally omitted because <code>full</code> already issues hardware <code>FLUSH CACHE</code> before commit.</td></tr>
         <tr><td><code>drain_strategy:</code></td><td><code>scan</code></td><td>Backlog drain order (<code>scan</code> unordered zero-overhead scan | <code>ready_queue</code> earliest-expiry heap)</td></tr>
         <tr><td><code>dir_sync:</code></td><td><code>per-file</code></td><td>Parent directory fsync cadence on initial sync (<code>per-file</code> | <code>per-batch</code>; <code>per-batch</code> is faster on initial sync but can lag behind <code>StateDb</code> on sudden power loss)</td></tr>
         <tr><td><code>complete_mode:</code></td><td><code>inline</code></td><td>Copy completion pipeline (<code>inline</code> on worker thread | <code>pipelined</code> dedicated completer thread)</td></tr>
@@ -594,7 +594,7 @@
     </div>
 
 <h3 id="cfg-deletion"><code>deletion:</code> <span class="cfg-badge">Under sync:</span></h3>
-    <p>Controls whether source deletions are archived to <code>.archive</code> (with independent <code>--archive-forget</code> GFS pruning) or mirrored.</p>
+    <p>Controls whether true source deletions are archived to <code>.archive</code> or mirrored. Intra-root moves replay in place without entering <code>.archive</code>, and atomic-save file overwrites route to <code>.versions</code> (or overwrite in place when versioning is disabled). Retention rules under <code>deletion:</code> run when you invoke <code>--archive-forget</code> manually or from <code>jobs:</code>.</p>
     <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
@@ -770,7 +770,7 @@
   1. TCP Connect (NoDelay, 4 MiB socket buffers) ────────► IP Allowlist (allow_ip:) &amp; Ban Check
                                                            (5 auth/frame/traversal errors = 60s ban)
 
-  2. TLS 1.2 / 1.3 Handshake (SslStream)       ◄────────► Ephemeral ECDSA P-256 X.509 Cert
+  2. TLS 1.3 Handshake (SslStream)             ◄────────► Ephemeral ML-DSA-87 X.509 Cert
      (tls: true by default; single-record                  (CN=TicTackRemote, generated in-memory
       coalesced ArrayPool frames)                           at agent startup; zero CA files needed)
 
@@ -793,7 +793,7 @@
     <div class="table-scroll">
       <table>
         <tr><th>Security Layer</th><th>Implementation</th></tr>
-        <tr><td><strong>Transport encryption (<code>tls: true</code>)</strong></td><td>Uses <code>SslStream</code> with <code>Tls12 | Tls13</code> and an in-memory ephemeral ECDSA P-256 (<code>nistP256</code>) self-signed certificate generated at startup. Frames coalesce <code>[12B Header | Metadata | Payload]</code> into one rented <code>ArrayPool&lt;byte&gt;</code> buffer so each frame emits a single TLS record. When <code>tls: false</code> on trusted loopback/WireGuard links, <code>SendGather</code> uses zero-copy scatter/gather I/O (<code>WSASend</code> / <code>writev</code>)</td></tr>
+        <tr><td><strong>Transport encryption (<code>tls: true</code>)</strong></td><td>Uses <code>SslStream</code> with TLS 1.3 only (<code>SslProtocols.Tls13</code>) and an in-memory ephemeral <code>ML-DSA-87</code> (FIPS 204) self-signed certificate generated at startup. There is no automatic fallback: a host whose crypto library lacks ML-DSA fails closed with an error that names the override flags. Two explicit opt-ins exist (<code>tls_rsa4096_override</code>, <code>tls_tls12_override</code>). Frames coalesce <code>[12B Header | Metadata | Payload]</code> into one rented <code>ArrayPool&lt;byte&gt;</code> buffer so each frame emits a single TLS record. When <code>tls: false</code> on trusted loopback/WireGuard links, <code>SendGather</code> uses zero-copy scatter/gather I/O (<code>WSASend</code> / <code>writev</code>)</td></tr>
         <tr><td><strong>Mutual PSK authentication (<code>psk:</code> / <code>psk_env:</code> / <code>psk_file:</code>)</strong></td><td>Derives a 32-byte key via <code>SHA-256(secret)</code> and runs a 3-way challenge-response with 32-byte CSPRNG nonces (<code>serverNonce</code>, <code>clientNonce</code>) and domain-separated HMAC tags (<code>"TTRM-C"</code>, <code>"TTRM-S"</code>) verified via <code>CryptographicOperations.FixedTimeEquals</code>. Proves both peers hold the PSK and prevents MITM against the ephemeral TLS certificate</td></tr>
         <tr><td><strong>Wire framing &amp; resource caps</strong></td><td>Every frame carries magic <code>0x5454524D</code> (<code>"TTRM"</code>), a 32-bit operation code, and a 32-bit length capped at <code>MaxFrameBytes = 16 MiB</code> (file chunks stream in <code>4 MiB</code> windows). Remote SHA-256 (<code>Op.Hash</code> and append-proof <code>Op.HashPrefix</code>) offloads hashing to the agent so unchanged files never cross the network</td></tr>
         <tr><td><strong>Root path jail &amp; auto-ban</strong></td><td>Every requested relative path is canonicalized via <code>Path.GetFullPath</code> and verified to reside strictly under <code>remote_sync.root</code>. Any traversal attempt (<code>UnauthorizedAccessException</code>), malformed/oversized frame (<code>InvalidDataException</code>), or bad HMAC increments the per-IP failure counter; 5 failures ban the IP for 60 seconds</td></tr>
@@ -816,7 +816,9 @@
         <tr><td><code>host:</code></td><td>unset</td><td>Client: single remote agent endpoint (<code>host:port</code>)</td></tr>
         <tr><td><code>hosts:</code></td><td>unset</td><td>Client: list of remote agent endpoints (<code>host:port</code>)</td></tr>
         <tr><td><code>destination:</code></td><td>unset</td><td>Client: local mirror destination directory</td></tr>
-        <tr><td><code>tls:</code></td><td><code>true</code></td><td>Enable TLS 1.2/1.3 encryption (disable only on trusted loopback/WireGuard links)</td></tr>
+        <tr><td><code>tls:</code></td><td><code>true</code></td><td>Enable TLS 1.3 encryption with an ML-DSA-87 certificate (disable only on trusted loopback/WireGuard links)</td></tr>
+        <tr><td><code>tls_rsa4096_override:</code></td><td><code>false</code></td><td>Agent: use an RSA-4096 (PSS/SHA-384) certificate instead of ML-DSA-87. Needed only on hosts whose OS TLS stack cannot serve ML-DSA certificates. Never applied automatically</td></tr>
+        <tr><td><code>tls_tls12_override:</code></td><td><code>false</code></td><td>Agent and client: also allow TLS 1.2 next to TLS 1.3. Needed only for legacy peers. Set it on both sides. Never applied automatically</td></tr>
         <tr><td><code>psk:</code></td><td>unset</td><td>Inline 32-byte hex HMAC pre-shared key</td></tr>
         <tr><td><code>psk_env:</code></td><td>unset</td><td>Environment variable name holding the PSK</td></tr>
         <tr><td><code>psk_file:</code></td><td>unset</td><td>Path to file holding the PSK</td></tr>
@@ -1191,7 +1193,12 @@
         <tr><td><code>--image --volumes &lt;C:,D:&gt; --name &lt;snap&gt;</code></td><td>Multi-volume atomic VSS consistency group capture across one or more disks, stamping a shared <code>ConsistencyGroupId</code> on each manifest</td></tr>
         <tr><td><code>--image --disk &lt;N&gt; --name &lt;snap&gt;</code></td><td>Whole-disk GPT capture of every non-skipped partition on <code>PhysicalDriveN</code> (auto-detects <code>512e</code> and <code>4Kn</code> sectors; supports <code>--incremental</code>, <code>--parent &lt;layoutGen&gt;</code>, <code>--full</code>, <code>--skip-if-unchanged</code>)</td></tr>
         <tr><td><code>--image --volume &lt;X:&gt; --to-vhdx &lt;path&gt;</code></td><td>Storeless single-file dynamic VHDX backup (sparse-verified). Optional: <code>--zstd</code>, <code>--vhdx-writer &lt;discutils|virtdisk&gt;</code>, <code>--parent &lt;base.vhdx&gt;</code>, <code>--optimize-vhd</code></td></tr>
-        <tr><td><code>--image (--disk &lt;N&gt; | --volume &lt;X:&gt;) --to-vmdk|--to-ovf|--to-ova &lt;path&gt;</code></td><td>Direct storeless <code>streamOptimized</code> VMDK, OVF (+ <code>.mf</code> SHA-256 manifest), or single-file OVA export bypassing the chunk store. With <code>--disk &lt;N&gt;</code>, synthesizes bootable Protective MBR + GPT and sets UEFI firmware (<code>firmware="efi"</code>) in the OVF. Optional: <code>--skip-recovery</code>, <code>--only-volumes C:</code> (keeps EFI + MSR + selected volumes), <code>--partitions 1,3</code>, <code>--exclude &lt;name&gt;</code>, <code>--zstd</code></td></tr>
+        <tr><td><code>--image (--disk &lt;N&gt; | --volume &lt;X:&gt;) --to-vmdk|--to-ovf|--to-ova &lt;path&gt;</code></td><td>Direct storeless <code>streamOptimized</code> VMDK, OVF (+ <code>.mf</code> SHA-256 manifest), or single-file OVA export bypassing the chunk store. With <code>--disk &lt;N&gt;</code>, synthesizes bootable Protective MBR + GPT and sets UEFI firmware (<code>firmware="efi"</code>) in the OVF. Optional: <code>--skip-recovery</code>, <code>--only-volumes C:</code> (keeps EFI + MSR + selected volumes), <code>--partitions 1,3</code>, <code>--zstd</code></td></tr>
+        <tr><td><code>--hw-version &lt;ver&gt;</code>, <code>--guest-os &lt;osType&gt;</code>, <code>--cpus &lt;N&gt;</code>, <code>--ram-mb &lt;MB&gt;</code></td><td>OVF/OVA virtual machine profile for <code>--to-ovf</code>, <code>--to-ova</code>, <code>--export-ovf</code>, and <code>--export-ova</code>. Corpus detects each value on the captured machine and you can override it. VMware hardware version: Workstation 25/25H* gives <code>vmx-22</code>, 17.6 gives <code>vmx-21</code>, 17.0 gives <code>vmx-20</code>, 16.2 gives <code>vmx-19</code>, default <code>vmx-22</code>. Guest OS: Windows 11 (build 22000 or later) gives <code>windows11_64Guest</code>, Windows 10 gives <code>windows9_64Guest</code>. vCPU and RAM come from the machine, with RAM aligned</td></tr>
+        <tr><td><code>--controller &lt;ahci|nvme|scsi|lsisas&gt;</code>, <code>--nvme</code>, <code>--sata</code>, <code>--ahci</code>, <code>--scsi</code>, <code>--lsisas</code></td><td>Virtual disk controller. Without a flag, <code>--disk &lt;N&gt;</code> capture reads the real disk bus with <code>IOCTL_STORAGE_QUERY_PROPERTY</code> (NVMe, SAS, SCSI, otherwise AHCI), stores it in the layout, and reuses it for later <code>--export-ovf</code> and <code>--export-ova</code> runs</td></tr>
+        <tr><td><code>--net &lt;nat|bridged|hostonly|none&gt;</code>, <code>--nic &lt;e1000e|vmxnet3&gt;</code>, <code>--no-sound</code>, <code>--no-usb</code>, <code>--vram-mb &lt;MB&gt;</code>, <code>--3d</code></td><td>Networking and peripherals. Default: HD Audio and USB 3.x xHCI on, 128 MB video memory, <code>tools.syncTime=TRUE</code>. All vendor <code>vmw:Config</code> tags carry <code>ovf:required="false"</code>, so other hypervisors ignore them</td></tr>
+        <tr><td><code>--tpm</code>, <code>--secure-boot</code></td><td>Opt-in only: adds <code>vmware.vtpm</code> or <code>uefi.secureBoot.enabled=TRUE</code>. Both stay off by default so the import does not ask for an encryption password</td></tr>
+        <tr><td><code>--vbox</code> / <code>--target-vm vbox</code></td><td>VirtualBox target: emits <code>virtualbox-2.2</code>, defaults to AHCI and E1000e, and omits VMware-only USB xHCI tags</td></tr>
         <tr><td><code>--image --volume &lt;X:&gt; --to-wim &lt;path&gt;</code></td><td>Storeless single-file WIM capture via DISM/wimlib from a VSS snapshot (optional <code>--append</code>, <code>--split-swm &lt;sizeMb&gt;</code>)</td></tr>
         <tr><td><code>--image --volume &lt;X:&gt; --to-esd &lt;path&gt;</code></td><td>Storeless single-file solid ESD capture via DISM/wimlib from a VSS snapshot</td></tr>
       </table>
@@ -1326,6 +1333,8 @@
         <tr><td><code>progress:</code></td><td><code>auto</code></td><td>Live console progress bar mode</td></tr>
         <tr><td><code>progress_name:</code></td><td><code>true</code></td><td>Show snapshot name in progress bar</td></tr>
         <tr><td><code>progress_path:</code></td><td><code>false</code></td><td>Show store path in progress bar</td></tr>
+        <tr><td><code>os_notifications:</code></td><td><code>true</code></td><td>Enable native OS notifications for Corpus warnings and errors</td></tr>
+        <tr><td><code>os_prompts:</code></td><td><code>true</code></td><td>Enable interactive OS Yes/No dialogs when prompted</td></tr>
       </table>
     </div>
 
@@ -1425,13 +1434,16 @@
         <button type="button" class="copy-btn">Copy</button>
       </div>
       <div class="tab-pane active">
-        <pre>PULL REQUEST CI + LOCAL COMMIT CHECK (./perf/verify-commit.sh)
+        <pre>PULL REQUEST CI + LOCAL FULL VERIFY (./perf/verify-commit.sh)
 ├── 1. Zero-warning builds   -> TicTack, Corpus, and tests
-├── 2. Static checks         -> formatting, Semgrep, 10 structural rules, workflow lint,
+├── 2. Static checks         -> formatting, Semgrep, 12 structural rules, workflow lint,
 │                               Python lint, docs JS check, and local code-structure delta
 ├── 3. Tests and fuzzing     -> unit/soak tests with hang dumps + fuzz smoke seeds
-├── 4. Secrets and CVEs      -> Gitleaks, TruffleHog, commit policy, NuGet audit, osv-scanner
+└── 4. Secrets and CVEs      -> Gitleaks, TruffleHog, commit policy, NuGet audit, osv-scanner
+
+PERF GATE (lab-check --perf-only)
 └── 5. Perf check            -> 500-file sync (full durability) + 32 MiB Corpus workload
+                                JIT (perf-out/&lt;run&gt;/jit/) + NativeAOT (perf-out/&lt;run&gt;/aot/)
                                 with counters, GC stats, heap diffs, stacks, and OS stats
 
 DEDICATED LAB RUNS (pre-release or heavy sync/VSS/NTFS/AOT changes)
@@ -1487,7 +1499,7 @@ DEDICATED LAB RUNS (pre-release or heavy sync/VSS/NTFS/AOT changes)
       <table>
         <tr><th>Check</th><th>Scope</th><th>What it catches</th></tr>
         <tr><td>Zero-warning builds</td><td>TicTack, Corpus, tests</td><td>Compiler warnings, analyzer issues, and style mismatches fail the build</td></tr>
-        <tr><td>Structural rules (10 rules)</td><td>TicTack and Corpus</td><td>Blocks warning suppressions, shell execution, TLS bypasses, secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs</td></tr>
+        <tr><td>Structural rules (12 rules)</td><td>TicTack and Corpus</td><td>Blocks warning suppressions, shell execution, TLS bypasses, TLS 1.2, banned elliptic curves (P-256, P-384, P-521, Brainpool), secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs</td></tr>
         <tr><td>Semgrep and workflow lint</td><td>C# code and GitHub Actions</td><td>Blocking C# security scan (inline ignores disabled), plus workflow security and SHA-pin verification</td></tr>
         <tr><td>Secrets and commit policy</td><td>Every push and PR</td><td>Gitleaks and TruffleHog secret scans; warns on long subjects, type prefixes, or large diffs</td></tr>
         <tr><td>Dependency advisories</td><td>NuGet lockfiles</td><td>MSBuild NuGet audit on build plus <code>osv-scanner</code> in CI</td></tr>
@@ -1536,15 +1548,15 @@ DEDICATED LAB RUNS (pre-release or heavy sync/VSS/NTFS/AOT changes)
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="cmd">./perf/verify-commit.sh</span>                  # Full local build, test, static, and perf check
-<span class="cmd">./perf/run-perf.sh</span> --mode ci             # 500-file sync + 32 MiB Corpus workload
+        <pre><span class="cmd">./perf/verify-commit.sh</span>                  # Full local security, policy, build, test, and static check
+<span class="cmd">lab-check --perf-only</span>                    # Policy + JIT &amp; NativeAOT perf gate
+<span class="cmd">./perf/run-perf.sh</span> --mode ci             # 500-file sync + 32 MiB Corpus (jit/ + aot/)
 <span class="cmd">./perf/linux/capture-lab.sh</span>              # 3,000-file Linux lab run</pre>
       </div>
 
       <div class="tab-pane">
         <pre><span class="cmd">pwsh -File perf\run-perf.ps1</span> -Mode ci
-<span class="cmd">.\perf\windows\capture-lab.ps1</span>           # JIT + AOT, WPR/WPA, Procmon, PerfView, RAMMap
-<span class="cmd">.\perf\windows\capture-lab.ps1</span> -WithBattleTest -KeepEtl</pre>
+<span class="cmd">.\perf\windows\capture-lab.ps1</span>           # JIT + AOT, WPR/WPA, Procmon, PerfView, RAMMap, 8-stage battle test</pre>
       </div>
     </div>
 

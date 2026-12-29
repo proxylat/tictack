@@ -34,6 +34,8 @@ namespace Corpus
         public string Progress { get; set; } = "auto";
         public bool ProgressName { get; set; } = true;
         public bool ProgressPath { get; set; }
+        public bool OsNotifications { get; set; } = true;
+        public bool OsPrompts { get; set; } = true;
 
         public CorpusLoggingConfig()
         {
@@ -137,11 +139,15 @@ namespace Corpus
         }
 
         // AOT: fixed config shape, rooted via TrimmerRootAssembly Corpus and
+        private const long MaxConfigBytes = 4 * 1024 * 1024;
+
         // proven by --validate smoke on an AOT binary.
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Fixed config shape rooted via TrimmerRootAssembly Corpus; proven by smoke test.")]
         public static CorpusConfig? Load(string path)
         {
             if (!File.Exists(path)) return null;
+            if (new FileInfo(path).Length > MaxConfigBytes)
+                throw new InvalidDataException($"Corpus config exceeds maximum allowed size ({MaxConfigBytes} bytes): {path}");
 
             var deserializer = new DeserializerBuilder()
                 .WithNamingConvention(UnderscoredNamingConvention.Instance)

@@ -10,6 +10,9 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- SYSLIB5006: linked src/RemoteProto.cs binds an ML-DSA key to an X.509
+         certificate. That API is evaluation-only. Same entry as src/TicTack.csproj. -->
+    <NoWarn>$(NoWarn);SYSLIB5006</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />

@@ -10,6 +10,15 @@ using YamlDotNet.Serialization.NamingConventions;
 
 namespace TicTack
 {
+    // Both flags default to off: TLS 1.3 with an ML-DSA-87 (FIPS 204) certificate.
+    // Each flag is an explicit opt-in. There is no automatic fallback.
+    public readonly record struct RemoteTlsOptions(bool UseRsa4096, bool AllowTls12)
+    {
+        public System.Security.Authentication.SslProtocols Protocols => AllowTls12
+            ? System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13
+            : System.Security.Authentication.SslProtocols.Tls13;
+    }
+
     public class TicTackConfig
     {
         public IList<SourceConfig> Sources { get; set; }
@@ -77,7 +86,11 @@ namespace TicTack
         [YamlIgnore]
         public bool RemoteTls { get; set; }
         [YamlIgnore]
+        public RemoteTlsOptions RemoteTlsOptions { get; set; }
+        [YamlIgnore]
         public byte[]? RemotePsk { get; set; }
+        [YamlIgnore]
+        public byte[]? RemoteServerSpkiPin { get; set; }
 
         public SourceConfig()
         {
@@ -408,11 +421,16 @@ namespace TicTack
 
     public static class Config
     {
+        private const long MaxConfigBytes = 4 * 1024 * 1024;
+
         // YamlDotNet's reflection deserializer carries RequiresDynamicCode, but the 16.3.0 build contains no runtime.
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection-only deserializer; model assemblies are trim-rooted in the Aot publish profile.")]
         public static TicTackConfig? Load(string path)
         {
             if (!File.Exists(path)) return null;
+            var fi = new FileInfo(path);
+            if (fi.Length > MaxConfigBytes)
+                throw new InvalidDataException($"Config file exceeds maximum allowed size ({MaxConfigBytes} bytes): {path}");
 
             var deserializer = new DeserializerBuilder()
                 .WithNamingConvention(UnderscoredNamingConvention.Instance)
@@ -478,9 +496,32 @@ namespace TicTack
             if (cfg.Monitor != null && !cfg.Monitor.PollingBackstop
                 && !string.Equals(cfg.Monitor.Type, "composite", StringComparison.OrdinalIgnoreCase))
                 log.Warn("monitor.polling_backstop only applies to type 'composite'; ignored for type '" + cfg.Monitor.Type + "'. [default monitor]");
-            if (double.IsNaN(cfg.VolumeWaitMinutes) || cfg.VolumeWaitMinutes < 0)
+            if (!ValidateServiceKnobs(cfg, log))
+                valid = false;
+            var destinations = new Dictionary<string, string>(PathComparer);
+            if (cfg.Sources != null)
             {
-                log.Error("volume_wait_minutes must be >= 0 (got: " + cfg.VolumeWaitMinutes + ")");
+                foreach (var src in cfg.Sources)
+                {
+                    if (!ValidateSource(src, destinations, log)) valid = false;
+                }
+            }
+            if (cfg.RemoteSync != null && !ValidateRemoteSystem(cfg, cfg.RemoteSync, destinations, log))
+                valid = false;
+            return valid;
+        }
+
+        private static bool ValidateServiceKnobs(TicTackConfig cfg, ILogger log)
+        {
+            bool valid = true;
+            if (!string.IsNullOrWhiteSpace(cfg.ServiceName) && !ServiceTuning.IsValidServiceName(cfg.ServiceName.Trim()))
+            {
+                log.Error("service_name must be 1..64 ASCII letters, digits, '_' or '-' (got: " + cfg.ServiceName + ")");
+                valid = false;
+            }
+            if (double.IsNaN(cfg.VolumeWaitMinutes) || double.IsInfinity(cfg.VolumeWaitMinutes) || cfg.VolumeWaitMinutes < 0)
+            {
+                log.Error("volume_wait_minutes must be finite and >= 0 (got: " + cfg.VolumeWaitMinutes + ")");
                 valid = false;
             }
             if (cfg.PreshutdownTimeoutMs.HasValue && cfg.PreshutdownTimeoutMs.Value <= 0)
@@ -493,16 +534,21 @@ namespace TicTack
                 log.Error("services_pipe_timeout_ms must be > 0 (got: " + cfg.ServicesPipeTimeoutMs.Value + ")");
                 valid = false;
             }
-            var destinations = new Dictionary<string, string>(PathComparer);
-            if (cfg.Sources != null)
+            if (cfg.CpuPriorityClass.HasValue && (cfg.CpuPriorityClass.Value < 1 || cfg.CpuPriorityClass.Value > 6))
             {
-                foreach (var src in cfg.Sources)
-                {
-                    if (!ValidateSource(src, destinations, log)) valid = false;
-                }
-            }
-            if (cfg.RemoteSync != null && !ValidateRemoteSystem(cfg, cfg.RemoteSync, destinations, log))
+                log.Error("cpu_priority_class must be between 1 and 6 (got: " + cfg.CpuPriorityClass.Value + ")");
                 valid = false;
+            }
+            if (cfg.IoPriority.HasValue && (cfg.IoPriority.Value < 0 || cfg.IoPriority.Value > 3))
+            {
+                log.Error("io_priority must be between 0 and 3 (got: " + cfg.IoPriority.Value + ")");
+                valid = false;
+            }
+            if (cfg.PagePriority.HasValue && (cfg.PagePriority.Value < 1 || cfg.PagePriority.Value > 5))
+            {
+                log.Error("page_priority must be between 1 and 5 (got: " + cfg.PagePriority.Value + ")");
+                valid = false;
+            }
             return valid;
         }
         // One source stanza: paths, monitor, destinations, numeric knobs.
@@ -521,11 +567,10 @@ namespace TicTack
             }
             valid = ValidatePathsNotOverlapping(src, log) && valid;
             if (src.Sync != null && !string.Equals(src.Sync.Durability, "full", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(src.Sync.Durability, "write-through", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(src.Sync.Durability, "fdatasync", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(src.Sync.Durability, "rename-only", StringComparison.OrdinalIgnoreCase))
             {
-                log.Error("Durability must be 'full', 'write-through', 'fdatasync', or 'rename-only' for source: " + src.Path);
+                log.Error("Durability must be 'full', 'fdatasync', or 'rename-only' for source: " + src.Path);
                 valid = false;
             }
             if (!ValidateSyncOptions(src, log))
@@ -691,6 +736,11 @@ namespace TicTack
                         var folder = Path.GetFileName(trimmed);
                         if (folder == trimmed && trimmed.Contains('\\'))
                             folder = trimmed.Substring(trimmed.LastIndexOf('\\') + 1);
+                        if (string.IsNullOrEmpty(folder) || folder == "." || folder == "..")
+                        {
+                            cfg.Errors.Add("Source 'paths' entry has unsafe leaf folder name: " + p);
+                            continue;
+                        }
                         expanded.Add(new SourceConfig
                         {
                             Path = p,
@@ -776,27 +826,45 @@ namespace TicTack
                     _ => -1,
                 };
                 if (mult < 0) return false;
+                const long maxSeconds = 3660L * 86400; // >10y: typo guard
+                if (num > (maxSeconds - totalSeconds) / mult) return false;
                 totalSeconds += num * mult;
                 parsed++;
-                if (totalSeconds > 3660L * 86400) return false; // >10y: typo guard
             }
             if (parsed == 0) return false;
             duration = TimeSpan.FromSeconds(totalSeconds);
             return true;
         }
 
+        private static bool ValidateRemoteAuth(TicTackConfig cfg, RemoteSystemConfig rs, ILogger log)
+        {
+            if (!ConfigGuard.CheckSecretFile(rs.PskFile, log, cfg.StrictConfigPerms))
+                return false;
+            bool valid = true;
+            var rawPsk = ResolveRawRemotePsk(rs.Psk, rs.PskEnv, rs.PskFile);
+            if (string.IsNullOrEmpty(rawPsk))
+            {
+                log.Error("remote_sync requires a non-empty PSK via psk, psk_env, or psk_file");
+                valid = false;
+            }
+            else if (rawPsk.Length < 16)
+            {
+                log.Error("remote_sync PSK must be at least 16 characters (use a high-entropy random PSK of 32+ chars).");
+                valid = false;
+            }
+            if (!string.IsNullOrWhiteSpace(rs.ServerSpkiPin) && ParseSpkiPin(rs.ServerSpkiPin) == null)
+            {
+                log.Error("remote_sync.server_spki_pin must be a 64-character hex SHA-256 fingerprint (32 bytes).");
+                valid = false;
+            }
+            return valid;
+        }
+
         private static bool ValidateRemoteSystem(TicTackConfig cfg, RemoteSystemConfig rs, Dictionary<string, string> destinations, ILogger log)
         {
             bool valid = true;
-            if (rs.HasAgent || rs.HasClient)
-            {
-                var psk = ResolveRemotePsk(rs.Psk, rs.PskEnv, rs.PskFile);
-                if (psk.Length == 0)
-                {
-                    log.Error("remote_sync requires a non-empty PSK via psk, psk_env, or psk_file");
-                    valid = false;
-                }
-            }
+            if ((rs.HasAgent || rs.HasClient) && !ValidateRemoteAuth(cfg, rs, log))
+                valid = false;
             if (rs.HasAgent)
             {
                 if (string.IsNullOrWhiteSpace(rs.Listen))
@@ -847,6 +915,7 @@ namespace TicTack
             var baseSrc = cfg.Sources != null && cfg.Sources.Count > 0 ? cfg.Sources[0] : new SourceConfig();
             var endpoints = rs.GetEndpoints();
             var psk = ResolveRemotePsk(rs.Psk, rs.PskEnv, rs.PskFile);
+            var spkiPin = ParseSpkiPin(rs.ServerSpkiPin);
 
             foreach (var ep in endpoints)
             {
@@ -867,7 +936,9 @@ namespace TicTack
                     Sync = rs.Sync ?? baseSrc.Sync,
                     RemoteEndpoint = ep,
                     RemoteTls = rs.Tls,
+                    RemoteTlsOptions = rs.TlsOptions,
                     RemotePsk = psk,
+                    RemoteServerSpkiPin = spkiPin,
                 });
             }
             return result;
@@ -881,28 +952,74 @@ namespace TicTack
             int colon = endpoint.LastIndexOf(':');
             if (colon <= 0 || colon == endpoint.Length - 1) return false;
             host = endpoint.Substring(0, colon).Trim('[', ']');
-            return !string.IsNullOrEmpty(host)
-                && int.TryParse(endpoint.AsSpan(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
+            if (string.IsNullOrEmpty(host) || host.Contains("..", StringComparison.Ordinal))
+                return false;
+            foreach (var c in host)
+            {
+                if (c < 0x20 || c == '/' || c == '\\' || c == '\0')
+                    return false;
+            }
+            return int.TryParse(endpoint.AsSpan(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
                 && port >= 1 && port <= 65535;
         }
 
-        internal static byte[] ResolveRemotePsk(string? psk, string? pskEnv, string? pskFile)
+        private static string? ResolveRawRemotePsk(string? psk, string? pskEnv, string? pskFile)
         {
-            string? raw = null;
             if (!string.IsNullOrEmpty(psk))
-                raw = psk;
-            else if (!string.IsNullOrEmpty(pskEnv))
-                raw = Environment.GetEnvironmentVariable(pskEnv);
-            else if (!string.IsNullOrEmpty(pskFile) && File.Exists(pskFile))
-                raw = File.ReadAllText(pskFile).Trim();
-
-            if (string.IsNullOrEmpty(raw))
-                return Array.Empty<byte>();
-            return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+                return psk;
+            if (!string.IsNullOrEmpty(pskEnv))
+                return Environment.GetEnvironmentVariable(pskEnv);
+            if (!string.IsNullOrEmpty(pskFile) && File.Exists(pskFile))
+                return File.ReadAllText(pskFile).Trim();
+            return null;
         }
 
-        private static string SanitizeEndpointDir(string ep) =>
-            ep.Replace(':', '_').Replace('[', '_').Replace(']', '_');
+        private static readonly byte[] PskKdfSalt = Encoding.UTF8.GetBytes("TicTack.RemoteSync.PSK.v2");
+        private const int PskKdfIterations = 210_000;
+
+        internal static byte[] ResolveRemotePsk(string? psk, string? pskEnv, string? pskFile)
+        {
+            var raw = ResolveRawRemotePsk(psk, pskEnv, pskFile);
+            if (string.IsNullOrEmpty(raw))
+                return Array.Empty<byte>();
+            var rawBytes = Encoding.UTF8.GetBytes(raw);
+            try
+            {
+                return Rfc2898DeriveBytes.Pbkdf2(rawBytes, PskKdfSalt, PskKdfIterations, HashAlgorithmName.SHA256, 32);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(rawBytes);
+            }
+        }
+
+        internal static byte[]? ParseSpkiPin(string? pin)
+        {
+            if (string.IsNullOrWhiteSpace(pin)) return null;
+            var sb = new StringBuilder(64);
+            foreach (var c in pin)
+            {
+                if (c is ':' or '-' || char.IsWhiteSpace(c)) continue;
+                sb.Append(c);
+            }
+            if (sb.Length != 64) return null;
+            try { return Convert.FromHexString(sb.ToString()); }
+            catch (FormatException) { return null; }
+        }
+
+        internal static string SanitizeEndpointDir(string ep)
+        {
+            var sb = new System.Text.StringBuilder(ep.Length);
+            foreach (var c in ep)
+            {
+                if (char.IsAsciiLetterOrDigit(c) || c == '.' || c == '-' || c == '_')
+                    sb.Append(c);
+                else
+                    sb.Append('_');
+            }
+            var safe = sb.ToString().Replace("..", "_", StringComparison.Ordinal);
+            return string.IsNullOrEmpty(safe) || safe == "." ? "endpoint" : safe;
+        }
     }
 
     public class RemoteSystemConfig
@@ -919,6 +1036,10 @@ namespace TicTack
         public string Destination { get; set; } = string.Empty;
 
         public bool Tls { get; set; } = true;
+        // Explicit opt-ins only. Defaults: TLS 1.3 with an ML-DSA-87 certificate.
+        public bool TlsRsa4096Override { get; set; }
+        public bool TlsTls12Override { get; set; }
+        public string? ServerSpkiPin { get; set; }
         public string? Psk { get; set; }
         public string? PskEnv { get; set; }
         public string? PskFile { get; set; }
@@ -928,6 +1049,9 @@ namespace TicTack
         public string? StateDbPath { get; set; }
         public FilterConfig? Filter { get; set; }
         public SyncConfig? Sync { get; set; }
+
+        [YamlIgnore]
+        public RemoteTlsOptions TlsOptions => new(TlsRsa4096Override, TlsTls12Override);
 
         [YamlIgnore]
         public bool HasAgent => !string.IsNullOrWhiteSpace(Listen) || !string.IsNullOrWhiteSpace(Root);
@@ -1053,7 +1177,8 @@ namespace TicTack
 
         internal static bool EnsureResolved(TicTackConfig cfg, double waitMinutes, ILogger log)
         {
-            if (double.IsNaN(waitMinutes) || waitMinutes < 0) waitMinutes = 0;
+            if (double.IsNaN(waitMinutes) || double.IsInfinity(waitMinutes) || waitMinutes < 0) waitMinutes = 0;
+            if (waitMinutes > 1440) waitMinutes = 1440;
             var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(waitMinutes);
             bool warned = false;
             while (true)

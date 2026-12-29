@@ -36,7 +36,8 @@ namespace Corpus
         string DiskGuid,
         long DiskSizeBytes,
         int SectorSizeBytes,
-        IReadOnlyList<PartitionImageInput> Partitions);
+        IReadOnlyList<PartitionImageInput> Partitions,
+        string? StorageController = null);
 
     public static class DiskImager
     {

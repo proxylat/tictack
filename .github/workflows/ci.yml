@@ -12,12 +12,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # Elevated Windows tests self-skip without this (they also need a
-  # registered TicTackSv EventLog source + readable Application channel,
-  # probed at runtime). Harmless elsewhere: those tests skip off-Windows.
-  TICTACK_ELEVATED_TESTS: '1'
-
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -481,8 +475,11 @@ jobs:
         if: always()
         shell: bash
         run: |
-          sum=$(ls -1t perf-out/*/SUMMARY.md 2>/dev/null | head -1 || true)
-          if [ -n "$sum" ]; then cat "$sum" >> "$GITHUB_STEP_SUMMARY"; fi
+          run_dir=$(ls -1dt perf-out/*/ 2>/dev/null | head -1 || true)
+          [ -n "$run_dir" ] || exit 0
+          for f in "${run_dir}jit/SUMMARY.md" "${run_dir}aot/SUMMARY.md" "${run_dir}SUMMARY.md"; do
+            [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Upload perf artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -84,11 +84,14 @@ namespace Corpus
             }
         }
 
+        internal static string BuildVerifyFsScript(string vhdxPath) =>
+            $"$ErrorActionPreference='Stop'; $m=Mount-VHD -Path '{vhdxPath}' -ReadOnly -Passthru; try {{ $d=$m|Get-Disk; $vols=Get-Partition -DiskNumber $d.Number | Get-Volume | Where-Object {{ $_.FileSystem -eq 'NTFS' -and $_.DriveLetter }}; foreach($v in $vols) {{ $dl=$v.DriveLetter+':'; $out=& chkdsk $dl 2>&1; if ($LASTEXITCODE -ne 0) {{ throw ('chkdsk failed on '+$dl+' (exit '+$LASTEXITCODE+'): '+($out -join ' ')) }}; $sys=Join-Path $dl 'Windows\\System32\\config\\SYSTEM'; $krn=Join-Path $dl 'Windows\\System32\\ntoskrnl.exe'; if (Test-Path (Join-Path $dl 'Windows')) {{ if (-not (Test-Path $sys) -or -not (Test-Path $krn)) {{ throw ('critical Windows boot files missing on '+$dl) }} }} }} }} finally {{ Dismount-VHD -Path '{vhdxPath}' }}";
+
         public static void VerifyFilesystem(string vhdxPath, ILogger log)
         {
             RequireWindows();
-            var ps = $"$ErrorActionPreference='Stop'; $m=Mount-VHD -Path '{vhdxPath}' -ReadOnly -Passthru; try {{ $d=$m|Get-Disk; $vols=Get-Partition -DiskNumber $d.Number | Get-Volume | Where-Object {{ $_.FileSystem -eq 'NTFS' -and $_.DriveLetter }}; foreach($v in $vols) {{ $dl=$v.DriveLetter+':'; $out=& chkdsk $dl /scan 2>&1; if ($LASTEXITCODE -ne 0) {{ throw ('chkdsk /scan failed on '+$dl+': '+($out -join ' ')) }}; $sys=Join-Path $dl 'Windows\\System32\\config\\SYSTEM'; $krn=Join-Path $dl 'Windows\\System32\\ntoskrnl.exe'; if (Test-Path (Join-Path $dl 'Windows')) {{ if (-not (Test-Path $sys) -or -not (Test-Path $krn)) {{ throw ('critical Windows boot files missing on '+$dl) }} }} }} }} finally {{ Dismount-VHD -Path '{vhdxPath}' }}";
-            log.Info($"boot-verify: pre-boot chkdsk /scan on {vhdxPath}");
+            var ps = BuildVerifyFsScript(vhdxPath);
+            log.Info($"boot-verify: pre-boot read-only chkdsk on {vhdxPath}");
             var r = ProcessRunner.RunAsync($"powershell -NoProfile -Command \"{ps}\"", Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
             if (r.TimedOut || r.ExitCode != 0)
                 throw new InvalidDataException($"pre-boot filesystem check failed (exit {r.ExitCode}): {Tail(r.Stderr + r.Stdout)}");

@@ -229,7 +229,7 @@ namespace TicTack
         }
 
         // Create-time move replay: an untracked source path whose file ID matches exactly one tracked row (same.
-        private void QueueParityCheck()
+        internal void QueueParityCheck()
         {
             if (_disposed || _cts == null || _cts.IsCancellationRequested) return;
             _parityRequested = true;

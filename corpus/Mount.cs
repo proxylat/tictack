@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TicTack;
@@ -28,18 +32,50 @@ namespace Corpus
         private readonly SnapshotMount _backing;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
+        private readonly byte[] _tokenUtf8;
         private bool _disposed;
 
         public string Url { get; }
+        public string SessionToken { get; }
 
         private StreamWebDavMount(SnapshotMount backing, int port)
         {
             _backing = backing;
+            SessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            _tokenUtf8 = Encoding.UTF8.GetBytes(SessionToken);
             var p = port > 0 ? port : FindFreePort();
             Url = $"http://127.0.0.1:{p}/";
             _listener.Prefixes.Add(Url);
             _listener.Start();
             _loop = Task.Run(() => ServeAsync(_cts.Token));
+        }
+
+        internal bool IsAuthorized(string? authHeader)
+        {
+            if (string.IsNullOrWhiteSpace(authHeader)) return false;
+            if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                var presented = Encoding.UTF8.GetBytes(authHeader.Substring(7).Trim());
+                return presented.Length == _tokenUtf8.Length
+                    && CryptographicOperations.FixedTimeEquals(presented, _tokenUtf8);
+            }
+            if (authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(authHeader.Substring(6).Trim()));
+                    var colon = decoded.IndexOf(':');
+                    if (colon < 0) return false;
+                    var passBytes = Encoding.UTF8.GetBytes(decoded.Substring(colon + 1));
+                    return passBytes.Length == _tokenUtf8.Length
+                        && CryptographicOperations.FixedTimeEquals(passBytes, _tokenUtf8);
+                }
+                catch (FormatException)
+                {
+                    return false;
+                }
+            }
+            return false;
         }
 
         public static StreamWebDavMount Start(string storeRoot, string dbPath, int generation, ILogger log, int port = 0)
@@ -88,6 +124,8 @@ namespace Corpus
                 }
                 if (matched is null)
                     return (null, false, false);
+                if ((File.GetAttributes(matched) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    return (null, false, true);
 
                 cur = matched;
             }
@@ -101,9 +139,16 @@ namespace Corpus
         {
             while (!ct.IsCancellationRequested)
             {
+                System.Net.HttpListenerContext? ctx = null;
                 try
                 {
-                    var ctx = await _listener.GetContextAsync().ConfigureAwait(false);
+                    ctx = await _listener.GetContextAsync().ConfigureAwait(false);
+                    if (!IsAuthorized(ctx.Request.Headers["Authorization"]))
+                    {
+                        ctx.Response.AddHeader("WWW-Authenticate", "Basic realm=\"Corpus\", charset=\"UTF-8\"");
+                        ctx.Response.StatusCode = 401;
+                        continue;
+                    }
                     var rel = Uri.UnescapeDataString(ctx.Request.Url?.AbsolutePath ?? "/");
                     var (full, isDir, isTraversal) = ResolveContainedPath(_backing.MountPath, rel);
                     if (isTraversal)
@@ -113,7 +158,7 @@ namespace Corpus
                     else if (ctx.Request.HttpMethod is "OPTIONS")
                     {
                         ctx.Response.AddHeader("DAV", "1");
-                        ctx.Response.AddHeader("Allow", "OPTIONS, GET, HEAD, PROPFIND");
+                        ctx.Response.AddHeader("Allow", "OPTIONS, GET, HEAD");
                         ctx.Response.StatusCode = 200;
                     }
                     else if (full is null)
@@ -122,21 +167,24 @@ namespace Corpus
                     }
                     else if (!isDir)
                     {
-                        var bytes = await File.ReadAllBytesAsync(full, ct).ConfigureAwait(false);
-                        ctx.Response.ContentLength64 = bytes.Length;
+                        using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                        ctx.Response.ContentLength64 = fs.Length;
                         if (ctx.Request.HttpMethod != "HEAD")
-                            await ctx.Response.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                            await fs.CopyToAsync(ctx.Response.OutputStream, 65536, ct).ConfigureAwait(false);
                     }
                     else
                     {
                         ctx.Response.StatusCode = 200;
                     }
-                    ctx.Response.Close();
                 }
                 catch (OperationCanceledException) { break; }
                 catch (System.Net.HttpListenerException) { break; }
                 catch (ObjectDisposedException) { break; }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("WebDAV request failed: " + ex.Message); }
+                finally
+                {
+                    try { ctx?.Response.Close(); } catch { }
+                }
             }
         }
 
@@ -185,6 +233,7 @@ namespace Corpus
             var parent = options?.ParentDir ?? Path.GetTempPath();
             Directory.CreateDirectory(parent);
             var dir = Path.Combine(parent, $"corpus-mount-g{generation}-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+            CreateOwnerOnlyDirectory(dir);
             try
             {
                 SelectiveExtract.Extract(storeRoot, dbPath, generation, [""], dir, log);
@@ -198,6 +247,31 @@ namespace Corpus
             }
             log.Info($"mount: snapshot {generation} mounted read-only at {dir}");
             return new SnapshotMount(dir, generation, log);
+        }
+
+        private static void CreateOwnerOnlyDirectory(string dir)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var info = Directory.CreateDirectory(dir);
+                var currentUser = WindowsIdentity.GetCurrent().User;
+                if (currentUser != null)
+                {
+                    var sec = new DirectorySecurity();
+                    sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                    sec.AddAccessRule(new FileSystemAccessRule(
+                        currentUser,
+                        FileSystemRights.FullControl,
+                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                        PropagationFlags.None,
+                        AccessControlType.Allow));
+                    info.SetAccessControl(sec);
+                }
+            }
+            else
+            {
+                Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
 
         // Enforcement is OS permission bits (chmod a-w equivalent): writes

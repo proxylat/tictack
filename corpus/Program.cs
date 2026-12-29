@@ -30,6 +30,9 @@ namespace Corpus
             public int ChainGen, NbdPort, BootGen;
             public string? WindowsDir, NicDir, GpuDir, Firmware, VhdxFlag, VmNameFlag, BootTimeoutFlag, BootMemoryFlag;
             public string? ToVhdx, ToWim, ToEsd, ToVmdk, ToOvf, ToOva, VhdxWriter, Controller, BudgetBytes, ExtractPaths, CloneFrom, RetryLockFlag, SplitSwm;
+            public string? HwVersion, GuestOs, NetMode, NicModel, TargetVm;
+            public int? Cpus, RamMb, VramMb;
+            public bool NoSound, NoUsb, Enable3d, EnableTpm, EnableSecureBoot;
             public bool Zstd, Append, BufferedIo, SkipIfUnchanged, OptimizeVhd, Recompress, TrimResetBase, TrimNoHibernate, Commit, Discard, SkipRecovery;
             public readonly List<string> TrimFeatures = new();
             public readonly List<string> TrimPackages = new();
@@ -195,6 +198,17 @@ namespace Corpus
             ["--skip-fs-check"] = c => c.SkipFsCheck = true,
             ["--shrink-to-fit"] = c => c.ShrinkToFit = true,
             ["--stream"] = c => c.Stream = true,
+            ["--nvme"] = c => c.Controller = "nvme",
+            ["--sata"] = c => c.Controller = "ahci",
+            ["--ahci"] = c => c.Controller = "ahci",
+            ["--scsi"] = c => c.Controller = "scsi",
+            ["--lsisas"] = c => c.Controller = "lsisas",
+            ["--vbox"] = c => c.TargetVm = "vbox",
+            ["--no-sound"] = c => c.NoSound = true,
+            ["--no-usb"] = c => c.NoUsb = true,
+            ["--3d"] = c => c.Enable3d = true,
+            ["--tpm"] = c => c.EnableTpm = true,
+            ["--secure-boot"] = c => c.EnableSecureBoot = true,
         };
 
         private static bool TryParseBoolOrSpecialFlag(string flag, string[] args, ref int i, CliArgs cli)
@@ -241,6 +255,14 @@ namespace Corpus
             ["--to-ova"] = (c, v) => c.ToOva = v,
             ["--vhdx-writer"] = (c, v) => c.VhdxWriter = v,
             ["--controller"] = (c, v) => c.Controller = v,
+            ["--hw-version"] = (c, v) => c.HwVersion = v,
+            ["--guest-os"] = (c, v) => c.GuestOs = v,
+            ["--net"] = (c, v) => c.NetMode = v,
+            ["--nic"] = (c, v) => c.NicModel = v,
+            ["--target-vm"] = (c, v) => c.TargetVm = v,
+            ["--cpus"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)) c.Cpus = n; },
+            ["--ram-mb"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)) c.RamMb = n; },
+            ["--vram-mb"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)) c.VramMb = n; },
             ["--port"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var p)) c.NbdPort = p; },
             ["--generation"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var g)) c.BootGen = g; },
             ["--bytes"] = (c, v) => c.BudgetBytes = v,

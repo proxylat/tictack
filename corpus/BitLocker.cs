@@ -56,20 +56,48 @@ namespace Corpus
         {
             if (!OperatingSystem.IsWindows())
                 return new BitLockerInfo(BitLockerState.Unknown, Array.Empty<string>());
+            var ids = QueryKeyIds(volume);
+            if (TryQueryNumericState(volume, ids, out var numericState))
+                return new BitLockerInfo(numericState, ids);
             string status;
             try
             {
-                var r = ProcessRunner.RunDirectAsync("manage-bde", new[] { "-status", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync(ManageBdeExe, new[] { "-status", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
-                    return new BitLockerInfo(BitLockerState.Unknown, Array.Empty<string>());
+                    return new BitLockerInfo(BitLockerState.Unknown, ids);
                 status = r.Stdout;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
-                return new BitLockerInfo(BitLockerState.Unknown, Array.Empty<string>());
+                return new BitLockerInfo(BitLockerState.Unknown, ids);
             }
-            var ids = QueryKeyIds(volume);
             return new BitLockerInfo(BitLockerParser.ParseState(status, ids), ids);
+        }
+
+        // Locale-independent numeric query via Win32_EncryptableVolume (LockStatus / ProtectionStatus).
+        private static bool TryQueryNumericState(string volume, IReadOnlyList<string> keyIds, out BitLockerState state)
+        {
+            state = BitLockerState.Unknown;
+            if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(volume))
+                return false;
+            var drive = volume.Trim().TrimEnd('\\');
+            if (drive.Length != 2 || !char.IsAsciiLetter(drive[0]) || drive[1] != ':')
+                return false;
+            var psExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(psExe))
+                return false;
+            try
+            {
+                var script = $"$v = Get-CimInstance -Namespace root\\CIMV2\\Security\\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter \"DriveLetter='{drive}'\" -ErrorAction Stop; \"$($v.LockStatus),$($v.ProtectionStatus)\"";
+                var r = ProcessRunner.RunDirectAsync(psExe, new[] { "-NoProfile", "-NonInteractive", "-Command", script }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 10000).GetAwaiter().GetResult();
+                if (r.TimedOut || r.ExitCode != 0)
+                    return false;
+                return BitLockerParser.TryParseNumericStatus(r.Stdout, keyIds, out state);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public void Suspend(string volume)
@@ -84,11 +112,16 @@ namespace Corpus
             RunOrThrow(new[] { "-protectors", "-enable", volume }, volume, "re-enable");
         }
 
+        private static string ManageBdeExe =>
+            OperatingSystem.IsWindows()
+                ? Path.Combine(Environment.SystemDirectory, "manage-bde.exe")
+                : "manage-bde";
+
         private static void RunOrThrow(string[] args, string volume, string verb)
         {
             try
             {
-                var r = ProcessRunner.RunDirectAsync("manage-bde", args, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync(ManageBdeExe, args, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (!r.TimedOut && r.ExitCode == 0)
                     return;
                 throw new InvalidOperationException($"BitLocker {verb} failed for volume {volume} (manage-bde {string.Join(' ', args)} exited {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}");
@@ -106,7 +139,7 @@ namespace Corpus
         {
             try
             {
-                var r = ProcessRunner.RunDirectAsync("manage-bde", new[] { "-protectors", "-get", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunDirectAsync(ManageBdeExe, new[] { "-protectors", "-get", volume }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 15000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
                     return Array.Empty<string>();
                 return BitLockerParser.ParseKeyIds(r.Stdout);
@@ -123,15 +156,47 @@ namespace Corpus
     // from the protectors output — the rest is discarded, never logged.
     internal static class BitLockerParser
     {
+        // Parses locale-independent Win32_EncryptableVolume numeric pair "<LockStatus>,<ProtectionStatus>".
+        // LockStatus: 0 = Unlocked, 1 = Locked. ProtectionStatus: 0 = Off, 1 = On, 2 = Unknown.
+        internal static bool TryParseNumericStatus(string numericStdout, IReadOnlyList<string> keyIds, out BitLockerState state)
+        {
+            state = BitLockerState.Unknown;
+            var parts = string.IsNullOrWhiteSpace(numericStdout)
+                ? Array.Empty<string>()
+                : numericStdout.Trim().Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length < 2
+                || !int.TryParse(parts[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var lockStatus)
+                || !int.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var prot))
+                return false;
+            state = (lockStatus, prot) switch
+            {
+                (1, _) => BitLockerState.Locked,
+                (_, 1) => BitLockerState.ProtectedUnlocked,
+                (_, 0) => keyIds.Count > 0 ? BitLockerState.Suspended : BitLockerState.Unprotected,
+                _ => BitLockerState.Unknown,
+            };
+            return state != BitLockerState.Unknown;
+        }
+
         internal static BitLockerState ParseState(string statusStdout, IReadOnlyList<string> keyIds)
         {
+            if (TryParseNumericStatus(statusStdout, keyIds, out var numeric))
+                return numeric;
             // Locked check mirrors both existing probes (DiskImager,
             // RestoreOrchestrator): "Locked" without "Unlocked" (the latter
             // is a substring trap — "Unlocked" contains "locked").
-            if (statusStdout.Contains("Locked", StringComparison.OrdinalIgnoreCase)
-                && !statusStdout.Contains("Unlocked", StringComparison.OrdinalIgnoreCase))
+            if ((statusStdout.Contains("Locked", StringComparison.OrdinalIgnoreCase)
+                    && !statusStdout.Contains("Unlocked", StringComparison.OrdinalIgnoreCase))
+                || statusStdout.Contains("Gesperrt", StringComparison.OrdinalIgnoreCase)
+                || statusStdout.Contains("Verrouill", StringComparison.OrdinalIgnoreCase)
+                || (statusStdout.Contains("Bloquead", StringComparison.OrdinalIgnoreCase)
+                    && !statusStdout.Contains("Desbloquead", StringComparison.OrdinalIgnoreCase)))
                 return BitLockerState.Locked;
-            if (statusStdout.Contains("Protection On", StringComparison.OrdinalIgnoreCase))
+            if (statusStdout.Contains("Protection On", StringComparison.OrdinalIgnoreCase)
+                || statusStdout.Contains("Schutz aktiviert", StringComparison.OrdinalIgnoreCase)
+                || statusStdout.Contains("Protection activ", StringComparison.OrdinalIgnoreCase)
+                || statusStdout.Contains("Protecci", StringComparison.OrdinalIgnoreCase) && statusStdout.Contains("activad", StringComparison.OrdinalIgnoreCase)
+                || statusStdout.Contains("Prote", StringComparison.OrdinalIgnoreCase) && statusStdout.Contains("Ativad", StringComparison.OrdinalIgnoreCase))
                 return BitLockerState.ProtectedUnlocked;
             // Protection Off is ambiguous (suspended vs never-encrypted):
             // surviving key protectors mean suspended, none mean unprotected.

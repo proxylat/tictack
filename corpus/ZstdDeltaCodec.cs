@@ -111,8 +111,9 @@ namespace Corpus
 
                 if (ZstandardDecoder.TryGetMaxDecompressedLength(patch, out var maxLen) && maxLen > 0)
                 {
-                    if (cap > 0 && maxLen > cap)
-                        throw new InvalidDataException($"delta patch claims {maxLen} bytes, exceeding cap {cap}");
+                    var effectiveCap = cap > 0 ? cap : 256 * 1024 * 1024;
+                    if (maxLen > effectiveCap)
+                        throw new InvalidDataException($"delta patch claims {maxLen} bytes, exceeding cap {effectiveCap}");
                     if (maxLen <= int.MaxValue)
                     {
                         var rented = ArrayPool<byte>.Shared.Rent((int)maxLen);

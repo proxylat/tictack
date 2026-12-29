@@ -43,34 +43,15 @@ namespace TicTack
             await StreamToAtomicAsync(src, captureFile, ct);
         }
 
-        // Restore one file from capture to its live path. Capture files are
-        // plain (never locked), so no accessor/VSS is needed on this leg.
+        // Restore one file from capture to its live path using no-follow open.
         public static async Task RestoreAsync(string captureFile, string destFile, CancellationToken ct)
         {
-            using var src = File.OpenRead(captureFile);
+            using var src = new FileAccessor().OpenRead(captureFile);
             await StreamToAtomicAsync(src, destFile, ct);
         }
 
-        private static async Task StreamToAtomicAsync(Stream src, string destFile, CancellationToken ct)
-        {
-            var dir = Path.GetDirectoryName(destFile);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var tmp = destFile + ".tictack.tmp";
-            using (var dst = File.Create(tmp))
-            {
-                await src.CopyToAsync(dst, 81920, ct);
-                dst.Flush(true);
-            }
-            if (File.Exists(destFile))
-            {
-                File.SetAttributes(destFile, FileAttributes.Normal);
-                File.Replace(tmp, destFile, null);
-            }
-            else
-            {
-                File.Move(tmp, destFile);
-            }
-        }
+        private static Task StreamToAtomicAsync(Stream src, string destFile, CancellationToken ct) =>
+            DurableIo.WriteAtomicStreamAsync(destFile, src, ct);
     }
 
     // tree-level capture/restore over the single-file
@@ -81,6 +62,13 @@ namespace TicTack
     // reimplemented here.
     public static class OsCaptureRunner
     {
+        private static readonly EnumerationOptions SafeEnumOpts = new()
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true
+        };
+
         // Whole-tree capture through the caller's accessor (direct or VSS).
         // Per-file failures warn-and-continue (one locked OS file must not
         // kill the run); the failed count fails the CLI exit code instead.
@@ -94,7 +82,7 @@ namespace TicTack
             var captured = 0;
             var failed = 0;
             var boot = 0;
-            foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SafeEnumOpts))
             {
                 ct.ThrowIfCancellationRequested();
                 var rel = Path.GetRelativePath(sourceDir, file);
@@ -124,7 +112,7 @@ namespace TicTack
             ArgumentNullException.ThrowIfNull(log);
             var restored = 0;
             var failed = 0;
-            foreach (var file in Directory.EnumerateFiles(captureDir, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(captureDir, "*", SafeEnumOpts))
             {
                 ct.ThrowIfCancellationRequested();
                 var rel = Path.GetRelativePath(captureDir, file);

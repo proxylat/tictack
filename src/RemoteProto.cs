@@ -128,12 +128,12 @@ namespace TicTack
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(coalesced);
+                    ArrayPool<byte>.Shared.Return(coalesced, clearArray: true);
                 }
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(hdr);
+                ArrayPool<byte>.Shared.Return(hdr, clearArray: true);
             }
         }
 
@@ -149,7 +149,7 @@ namespace TicTack
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(hdr);
+                ArrayPool<byte>.Shared.Return(hdr, clearArray: true);
             }
             var payload = len == 0 ? Array.Empty<byte>() : new byte[len];
             if (len > 0)
@@ -169,7 +169,7 @@ namespace TicTack
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(hdr);
+                ArrayPool<byte>.Shared.Return(hdr, clearArray: true);
             }
             if (len > dstBuffer.Length)
                 throw new InvalidDataException($"Frame payload {len} exceeds target buffer {dstBuffer.Length}.");
@@ -213,12 +213,13 @@ namespace TicTack
             Buffer.BlockCopy(serverNonce, 0, challenge, 2, NonceBytes);
             SendFrame(stream, rawSock, (uint)RemoteOp.Auth, challenge);
 
-            var (op, resp) = ReadFrame(stream);
-            if (op != (uint)RemoteOp.Auth || resp.Length != NonceBytes + HmacBytes)
+            var respBuf = new byte[NonceBytes + HmacBytes];
+            var (op, respLen) = ReadFrameInto(stream, respBuf);
+            if (op != (uint)RemoteOp.Auth || respLen != NonceBytes + HmacBytes)
                 throw new AuthenticationException("Invalid remote auth response.");
 
-            var clientNonce = resp.AsSpan(0, NonceBytes);
-            var clientMac = resp.AsSpan(NonceBytes, HmacBytes);
+            var clientNonce = respBuf.AsSpan(0, NonceBytes);
+            var clientMac = respBuf.AsSpan(NonceBytes, HmacBytes);
             var expected = ComputeAuthMac("TTRM-C", psk, serverNonce, clientNonce, channelBinding);
             if (!CryptographicOperations.FixedTimeEquals(clientMac, expected))
                 throw new AuthenticationException("PSK authentication failed.");
@@ -231,15 +232,16 @@ namespace TicTack
         {
             if (psk == null || psk.Length == 0)
                 throw new AuthenticationException("PSK is required for remote authentication.");
-            var (op, challenge) = ReadFrame(stream);
-            if (op != (uint)RemoteOp.Auth || challenge.Length != 2 + NonceBytes)
+            var challengeBuf = new byte[2 + NonceBytes];
+            var (op, challengeLen) = ReadFrameInto(stream, challengeBuf);
+            if (op != (uint)RemoteOp.Auth || challengeLen != 2 + NonceBytes)
                 throw new AuthenticationException("Invalid remote auth challenge.");
 
-            ushort ver = BinaryPrimitives.ReadUInt16LittleEndian(challenge.AsSpan(0, 2));
+            ushort ver = BinaryPrimitives.ReadUInt16LittleEndian(challengeBuf.AsSpan(0, 2));
             if (ver != WireVersion)
                 throw new AuthenticationException($"Unsupported remote wire version {ver}.");
 
-            var serverNonce = challenge.AsSpan(2, NonceBytes);
+            var serverNonce = challengeBuf.AsSpan(2, NonceBytes);
             var clientNonce = new byte[NonceBytes];
             RandomNumberGenerator.Fill(clientNonce);
 
@@ -249,12 +251,13 @@ namespace TicTack
             Buffer.BlockCopy(clientMac, 0, msg, NonceBytes, HmacBytes);
             SendFrame(stream, rawSock, (uint)RemoteOp.Auth, msg);
 
-            var (okOp, okPayload) = ReadFrame(stream);
-            if (okOp != (uint)RemoteOp.Ok || okPayload.Length != HmacBytes)
+            var okBuf = new byte[HmacBytes];
+            var (okOp, okLen) = ReadFrameInto(stream, okBuf);
+            if (okOp != (uint)RemoteOp.Ok || okLen != HmacBytes)
                 throw new AuthenticationException("Remote server rejected PSK authentication.");
 
             var expectedServerMac = ComputeAuthMac("TTRM-S", psk, clientNonce, serverNonce, channelBinding);
-            if (!CryptographicOperations.FixedTimeEquals(okPayload, expectedServerMac))
+            if (!CryptographicOperations.FixedTimeEquals(okBuf, expectedServerMac))
                 throw new AuthenticationException("Remote server mutual auth failed.");
         }
 
@@ -269,27 +272,54 @@ namespace TicTack
             return HMACSHA256.HashData(psk, data);
         }
 
-        public static X509Certificate2 CreateEphemeralCert()
+        public static X509Certificate2 CreateEphemeralCert(RemoteTlsOptions options = default)
         {
-            using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var req = new CertificateRequest("CN=TicTackRemote", ecdsa, HashAlgorithmName.SHA256);
-            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
-            var pfx = cert.Export(X509ContentType.Pkcs12);
-            return X509CertificateLoader.LoadPkcs12(pfx, null);
+            var notBefore = DateTimeOffset.UtcNow.AddDays(-1);
+            var notAfter = DateTimeOffset.UtcNow.AddYears(1);
+            using var selfSigned = options.UseRsa4096
+                ? CreateRsaCert(notBefore, notAfter)
+                : CreateMlDsaCert(notBefore, notAfter);
+            return X509CertificateLoader.LoadPkcs12(selfSigned.Export(X509ContentType.Pkcs12), null);
         }
 
-        public static Stream WrapServerTls(NetworkStream net, X509Certificate2 cert)
+        private static X509Certificate2 CreateMlDsaCert(DateTimeOffset notBefore, DateTimeOffset notAfter)
+        {
+            if (!MLDsa.IsSupported)
+                throw new PlatformNotSupportedException(
+                    "ML-DSA-87 is not supported by this OS crypto library. Set remote_sync.tls_rsa4096_override: true to use an RSA-4096 certificate.");
+            using var key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa87);
+            return new CertificateRequest("CN=TicTackRemote", key).CreateSelfSigned(notBefore, notAfter);
+        }
+
+        private static X509Certificate2 CreateRsaCert(DateTimeOffset notBefore, DateTimeOffset notAfter)
+        {
+            using var key = RSA.Create(4096);
+            return new CertificateRequest("CN=TicTackRemote", key, HashAlgorithmName.SHA384, RSASignaturePadding.Pss)
+                .CreateSelfSigned(notBefore, notAfter);
+        }
+
+        public static Stream WrapServerTls(NetworkStream net, X509Certificate2 cert, RemoteTlsOptions options = default)
         {
             var ssl = new SslStream(net, leaveInnerStreamOpen: false);
-            ssl.AuthenticateAsServer(cert, clientCertificateRequired: false, SslProtocols.Tls12 | SslProtocols.Tls13, checkCertificateRevocation: false);
+            ssl.AuthenticateAsServer(cert, clientCertificateRequired: false, options.Protocols, checkCertificateRevocation: false);
             return ssl;
         }
 
-        public static Stream WrapClientTls(NetworkStream net, string targetHost)
+        public static Stream WrapClientTls(NetworkStream net, string targetHost, RemoteTlsOptions options = default, byte[]? expectedSpkiSha256 = null)
         {
-            // Ephemeral cert is verified via PSK HMAC mutual auth immediately after TLS handshake.
-            var ssl = new SslStream(net, leaveInnerStreamOpen: false, (_, cert, _, _) => cert is not null);
-            ssl.AuthenticateAsClient(targetHost, null, SslProtocols.Tls12 | SslProtocols.Tls13, checkCertificateRevocation: false);
+            // Ephemeral cert is verified via PSK HMAC mutual auth immediately after TLS handshake,
+            // and optionally pinned against an explicit SPKI SHA-256 fingerprint.
+            var ssl = new SslStream(net, leaveInnerStreamOpen: false, (_, cert, _, _) =>
+            {
+                if (cert is null) return false;
+                if (expectedSpkiSha256 is { Length: 32 })
+                {
+                    var actual = GetCertSpkiHash(cert);
+                    return actual != null && CryptographicOperations.FixedTimeEquals(actual, expectedSpkiSha256);
+                }
+                return true;
+            });
+            ssl.AuthenticateAsClient(targetHost, null, options.Protocols, checkCertificateRevocation: false);
             return ssl;
         }
     }

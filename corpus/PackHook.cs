@@ -21,7 +21,7 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(command);
             ArgumentNullException.ThrowIfNull(sealedPackPath);
             var outputPath = sealedPackPath + OutputSuffix;
-            var cmd = command.Replace("{input}", sealedPackPath).Replace("{output}", outputPath);
+            var cmd = command.Replace("{input}", ProcessRunner.QuoteArg(sealedPackPath)).Replace("{output}", ProcessRunner.QuoteArg(outputPath));
             var dir = Path.GetDirectoryName(sealedPackPath) ?? AppDomain.CurrentDomain.BaseDirectory;
             int exit;
             string stderr;
@@ -39,7 +39,7 @@ namespace Corpus
             {
                 Cleanup(sealedPackPath, outputPath);
                 throw new InvalidDataException(timedOut
-                    ? $"pack encrypt hook timed out ({ProcessRunner.TimeoutMs / 60000} min): {cmd}"
+                    ? $"pack encrypt hook timed out ({ProcessRunner.TimeoutMs / 60000} min)"
                     : exit != 0
                         ? $"pack encrypt hook exited {exit}: {stderr.Trim()}"
                         : $"pack encrypt hook produced no output file: {outputPath}");
@@ -72,6 +72,8 @@ namespace Corpus
             {
                 _tempDir = Path.Combine(Path.GetTempPath(), "corpus-dec-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(_tempDir);
+                if (OperatingSystem.IsLinux())
+                    File.SetUnixFileMode(_tempDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
         }
 
@@ -88,7 +90,7 @@ namespace Corpus
                 if (_cache.TryGetValue(full, out cached) && File.Exists(cached))
                     return cached;
                 var outPath = Path.Combine(_tempDir, Guid.NewGuid().ToString("N") + ".pack");
-                var cmd = _decryptCommand.Replace("{input}", full).Replace("{output}", outPath);
+                var cmd = _decryptCommand.Replace("{input}", ProcessRunner.QuoteArg(full)).Replace("{output}", ProcessRunner.QuoteArg(outPath));
                 var dir = Path.GetDirectoryName(full) ?? _tempDir;
                 var (exit, _, stderr, timedOut) = ProcessRunner.RunAsync(cmd, dir, redirect: true).GetAwaiter().GetResult();
                 if (timedOut || exit != 0 || !File.Exists(outPath))

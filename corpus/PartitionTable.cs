@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using TicTack;
 
 namespace Corpus
@@ -41,6 +43,7 @@ namespace Corpus
             using (var fs = new FileStream(handle, FileAccess.Read))
             {
                 layout = ReadFromStream(fs, diskNumber, NativeDisk.GetLengthBytes(device), log);
+                layout.StorageController = ProbeStorageController(handle, log);
             }
             SniffFilesystems(device, layout.Partitions, layout.SectorSizeBytes, log);
             return layout;
@@ -229,8 +232,9 @@ namespace Corpus
         public static IReadOnlyList<PartitionRecord> ParseEntries(byte[] entriesBytes, int count, int sectorSize = SectorSize)
         {
             ArgumentNullException.ThrowIfNull(entriesBytes);
-            if (count < 0 || entriesBytes.Length < count * EntrySize)
-                throw new ArgumentException($"need {count * EntrySize} entry bytes, got {entriesBytes.Length}", nameof(entriesBytes));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sectorSize);
+            if (count < 0 || (long)count * EntrySize > entriesBytes.Length)
+                throw new ArgumentException($"need {(long)count * EntrySize} entry bytes, got {entriesBytes.Length}", nameof(entriesBytes));
             var parts = new List<PartitionRecord>();
             for (var i = 0; i < count; i++)
             {
@@ -244,8 +248,18 @@ namespace Corpus
                 var first = BitConverter.ToInt64(entriesBytes, off + 32);
                 var last = BitConverter.ToInt64(entriesBytes, off + 40);
                 var attrFlags = BitConverter.ToUInt64(entriesBytes, off + 48);
-                if (last < first)
-                    throw new InvalidDataException($"partition slot {i + 1}: last LBA {last} precedes first LBA {first}");
+                if (first < 0 || last < first)
+                    throw new InvalidDataException($"partition slot {i + 1}: invalid LBA range [{first}..{last}]");
+                long offsetBytes, lengthBytes;
+                try
+                {
+                    offsetBytes = checked(first * sectorSize);
+                    lengthBytes = checked((last - first + 1) * sectorSize);
+                }
+                catch (OverflowException)
+                {
+                    throw new InvalidDataException($"partition slot {i + 1}: LBA range overflows byte offset/length");
+                }
                 var name = Encoding.Unicode.GetString(entriesBytes, off + 56, 72).TrimEnd('\0');
                 var skipped = type == MsrType;
                 parts.Add(new PartitionRecord
@@ -257,8 +271,8 @@ namespace Corpus
                     FirstLba = first,
                     LastLba = last,
                     AttributeFlags = attrFlags,
-                    OffsetBytes = first * sectorSize,
-                    LengthBytes = (last - first + 1) * sectorSize,
+                    OffsetBytes = offsetBytes,
+                    LengthBytes = lengthBytes,
                     Filesystem = type == EspType ? "fat32" : type == MsrType ? "none" : "unknown",
                     Skipped = skipped,
                     SkipReason = skipped ? "msr-reserved" : null,
@@ -333,6 +347,43 @@ namespace Corpus
                 if (sector[offset + i] != (byte)magic[i]) return false;
             return true;
         }
+
+        // Maps Windows STORAGE_BUS_TYPE to OvfExporter storage controller names.
+        internal static string MapBusTypeToController(byte busType) => busType switch
+        {
+            17 => "nvme",   // BusTypeNvme
+            10 => "lsisas", // BusTypeSas
+            1 => "scsi",    // BusTypeScsi
+            _ => "ahci",    // BusTypeSata (11), Ata (3), Atapi (2), Virtual (14), etc.
+        };
+
+        private static string? ProbeStorageController(SafeFileHandle handle, ILogger log)
+        {
+            const uint ioctlStorageQueryProperty = 0x002D1400;
+            // STORAGE_PROPERTY_QUERY: PropertyId = StorageDeviceProperty (0), QueryType = PropertyStandardQuery (0).
+            var query = new byte[12];
+            var desc = new byte[512];
+            if (!DeviceIoControl(handle.DangerousGetHandle(), ioctlStorageQueryProperty,
+                    query, (uint)query.Length, desc, (uint)desc.Length, out var returned, IntPtr.Zero)
+                || returned < 32)
+            {
+                log.Debug("storage bus probe unavailable; defaulting controller on export");
+                return null;
+            }
+            // STORAGE_DEVICE_DESCRIPTOR.BusType sits at offset 28 (4-byte enum; low byte holds value).
+            var ctrl = MapBusTypeToController(desc[28]);
+            log.Info($"disk bus detected: BusType={desc[28]} -> controller={ctrl}");
+            return ctrl;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeviceIoControl(
+            IntPtr hDevice, uint dwIoControlCode,
+            byte[] lpInBuffer, uint nInBufferSize,
+            byte[] lpOutBuffer, uint nOutBufferSize,
+            out uint lpBytesReturned, IntPtr lpOverlapped);
 
         private static bool IsElevated()
         {

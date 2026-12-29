@@ -505,8 +505,11 @@ namespace Corpus
             var sb = new StringBuilder("[ExclusionList]\r\n");
             foreach (var e in exclusions)
             {
-                if (!string.IsNullOrWhiteSpace(e))
-                    sb.Append(e.Trim()).Append("\r\n");
+                if (string.IsNullOrWhiteSpace(e)) continue;
+                var trimmed = e.Trim();
+                if (trimmed.Contains('\r') || trimmed.Contains('\n') || trimmed.Contains('\0') || trimmed.StartsWith('['))
+                    throw new ArgumentException($"Unsafe WimScript.ini exclusion entry: '{trimmed}'", nameof(exclusions));
+                sb.Append(trimmed).Append("\r\n");
             }
             return sb.ToString();
         }
@@ -572,8 +575,9 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(arguments);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("DISM capture needs Windows (inbox dism.exe)");
+            var dismExe = Path.Combine(Environment.SystemDirectory, "dism.exe");
             var (code, stdout, stderr, _) = ProcessRunner.RunDirectAsync(
-                "dism.exe", ProcessRunner.SplitArgs(arguments), System.IO.Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
+                dismExe, ProcessRunner.SplitArgs(arguments), System.IO.Path.GetTempPath(), true, Timeout.Infinite, ct: CancellationToken.None)
                 .GetAwaiter().GetResult();
             return new DismResult(code, stdout, stderr);
         }
@@ -1122,12 +1126,24 @@ namespace Corpus
             var length = new FileInfo(imagePath).Length;
             if (length == 0)
                 throw new SingleFileBackupException($"refusing to compress empty image {imagePath}");
-            var partial = zst + ".partial";
-            var (frames, hash) = WriteCompressedFrames(imagePath, partial, level);
-            // Deletion guard: decode every frame back and compare the hash
-            // BEFORE the only verified copy is removed.
-            VerifySidecarFrames(partial, frames, hash);
-            File.Move(partial, zst);
+            var partial = $"{zst}.{Guid.NewGuid():N}.partial";
+            try
+            {
+                var (frames, hash) = WriteCompressedFrames(imagePath, partial, level);
+                // Deletion guard: decode every frame back and compare the hash
+                // BEFORE the only verified copy is removed.
+                VerifySidecarFrames(partial, frames, hash);
+                File.Move(partial, zst);
+            }
+            catch
+            {
+                try { if (File.Exists(partial)) File.Delete(partial); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    log.Warn($"could not remove partial sidecar {partial}: {ex.Message}");
+                }
+                throw;
+            }
             File.Delete(imagePath);
             log.Info($"compressed {imagePath} ({length} bytes) to {zst}");
             return zst;
@@ -1151,7 +1167,17 @@ namespace Corpus
                     });
                 }
                 using var input = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4 * 1024 * 1024, FileOptions.SequentialScan);
-                using var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.Read, 4 * 1024 * 1024, FileOptions.SequentialScan);
+                var outOpts = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = 4 * 1024 * 1024,
+                    Options = FileOptions.SequentialScan,
+                };
+                if (!OperatingSystem.IsWindows())
+                    outOpts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using var output = new FileStream(partial, outOpts);
                 using var sha = SHA256.Create();
                 var batch = new List<(byte[] Buf, int Len)>(workers);
                 while (true)

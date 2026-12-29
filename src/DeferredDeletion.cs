@@ -347,7 +347,7 @@ namespace TicTack
                             }
                             waiting = true;
                         }
-                        else if (!string.IsNullOrEmpty(b.SourceRoot) && !Directory.Exists(b.SourceRoot))
+                        else if (!string.IsNullOrEmpty(b.SourceRoot) && !Directory.Exists(PathUtil.EnsureExtended(b.SourceRoot)))
                         {
                             if ((now - b.LastWarningAt).TotalDays >= 1)
                             {
@@ -383,7 +383,7 @@ namespace TicTack
                     {
                         if (result.Files.Count >= limit) break;
                         if ((now - b.BlockedAt).TotalDays < _holdDays) continue;
-                        if (!string.IsNullOrEmpty(b.SourceRoot) && !Directory.Exists(b.SourceRoot)) continue;
+                        if (!string.IsNullOrEmpty(b.SourceRoot) && !Directory.Exists(PathUtil.EnsureExtended(b.SourceRoot))) continue;
                         var entries = ReadBatchEntries(b.BatchId, limit - result.Files.Count);
                         if (entries.Count == 0)
                         {
@@ -395,7 +395,7 @@ namespace TicTack
                         var gone = new List<string>();
                         foreach (var e in entries)
                         {
-                            if (File.Exists(e.Path)) gone.Add(e.Path);
+                            if (File.Exists(PathUtil.EnsureExtended(e.Path))) gone.Add(e.Path);
                             else still.Add(e.Path);
                         }
                         foreach (var f in still) result.Files.Add(f);
@@ -800,6 +800,13 @@ namespace TicTack
                 DeferredState? state;
                 try
                 {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        continue;
+                    if (new FileInfo(path).Length > 16 * 1024 * 1024)
+                    {
+                        _log.Warn("Deferred deletion migration skipped oversized JSON (>16 MiB): " + path);
+                        continue;
+                    }
                     var json = File.ReadAllText(path);
                     state = JsonSerializer.Deserialize(json, DeferredDeletionJsonContext.Default.DeferredState);
                 }
@@ -858,7 +865,7 @@ namespace TicTack
         private void LogSample(List<string> files, string batchId)
         {
             var shown = files.Take(20).ToList();
-            var msg = string.Join(Environment.NewLine, shown.Select(f => "  " + f));
+            var msg = string.Join(Environment.NewLine, shown.Select(f => "  " + f.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal)));
             if (files.Count > shown.Count)
                 msg += Environment.NewLine + "  ... and " + (files.Count - shown.Count) + " more";
             msg += Environment.NewLine + "Hold database: " + _dbPath + " (batch " + batchId + ")";

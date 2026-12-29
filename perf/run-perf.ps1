@@ -8,21 +8,21 @@ Category=Perf tests, and static gates, then runs perf/summarize.py + perf/delta.
 param(
     [ValidateSet('ci', 'lab')][string]$Mode = 'ci',
     [string]$OutDir = '',
-    [string]$Baseline = '',
-    [string]$AotExe = '',
-    [switch]$SkipTests,
-    [switch]$WithDump
+    [string]$Baseline = ''
 )
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot "perf-out\$ts-$Mode" }
-$bareDir = Join-Path $OutDir 'bare'
-New-Item -ItemType Directory -Force -Path $OutDir, $bareDir | Out-Null
+$jitDir = Join-Path $OutDir 'jit'
+$aotDir = Join-Path $OutDir 'aot'
+$aotBinDir = Join-Path $OutDir 'aot-bin'
+New-Item -ItemType Directory -Force -Path $OutDir, $jitDir, $aotDir | Out-Null
 if (-not $Baseline) { $Baseline = Join-Path $repoRoot 'perf\baselines\windows.json' }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-$env:TICTACK_DISABLE_ALERTS = '1'
+$bareDir = Join-Path $OutDir 'bare'
+New-Item -ItemType Directory -Force -Path $bareDir | Out-Null
 $workRoot = Join-Path $OutDir 'scratch'
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
 
@@ -52,8 +52,7 @@ function Invoke-Safe([string[]]$cmdParts, [string]$outFile = '', [int]$timeoutSe
     $ErrorActionPreference = 'Continue'
     $outTmp = $null
     $errTmp = $null
-    $deltaExit = 0
-try {
+    try {
         $exe = $cmdParts[0]
         $rest = if ($cmdParts.Count -gt 1) { $cmdParts[1..($cmdParts.Count-1)] } else { @() }
         $spArgs = @{ FilePath = $exe; PassThru = $true; NoNewWindow = $true }
@@ -71,8 +70,7 @@ try {
         }
         $proc = Start-Process @spArgs
         if ($proc -and -not $proc.WaitForExit($timeoutSec * 1000)) {
-            $deltaExit = 0
-try { $proc.Kill() } catch { }
+            try { $proc.Kill() } catch { }
         }
         if ($outFile -and $errTmp -and (Test-Path $errTmp)) {
             if ((Get-Item $errTmp).Length -gt 0) {
@@ -114,26 +112,41 @@ $b2 | Out-File -LiteralPath (Join-Path $bareDir 'build-corpus.log')
 if ($b2Exit -ne 0) { throw "Corpus.csproj build failed (exit $b2Exit; see $(Join-Path $bareDir 'build-corpus.log'))" }
 $warnCount = @($b1 + $b2 | Where-Object { $_ -match ': warning [A-Z]{2,}\d+' }).Count
 
-$ttExe = if ($AotExe -and (Test-Path $AotExe)) { $AotExe } else { Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe' }
+$jitExe = Join-Path $repoRoot 'src\bin\Release\net11.0-windows\TicTackSv.exe'
 $cpExe = Join-Path $repoRoot 'corpus\bin\Release\net11.0-windows\Corpus.exe'
+Write-Host '=== [1b/5] Publish Windows NativeAOT ==='
+$srcLock = Join-Path $repoRoot 'src\packages.lock.json'
+$srcLockBak = Join-Path $workRoot 'src.packages.lock.json.bak'
+if (Test-Path $srcLock) { Copy-Item -LiteralPath $srcLock -Destination $srcLockBak -Force }
+try {
+    & dotnet publish (Join-Path $repoRoot 'src\TicTack.csproj') -p:PublishProfile=Aot -o $aotBinDir -v q --nologo > (Join-Path $bareDir 'build-tictack-aot.log') 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "NativeAOT publish failed (exit $LASTEXITCODE; see $(Join-Path $bareDir 'build-tictack-aot.log'))" }
+} finally {
+    if (Test-Path $srcLockBak) {
+        Copy-Item -LiteralPath $srcLockBak -Destination $srcLock -Force
+        Remove-Item -LiteralPath $srcLockBak -Force -ErrorAction SilentlyContinue
+    }
+}
+$aotExe = Join-Path $aotBinDir 'TicTackSv.exe'
+if (-not (Test-Path $aotExe)) { throw "NativeAOT binary missing: $aotExe" }
 
+$isAotPass = $false
 $testsFailed = 0
-if (-not $SkipTests) {
+if ($Mode -ne 'lab') {
+    $jitBareDir = Join-Path $jitDir 'bare'
+    New-Item -ItemType Directory -Force -Path $jitBareDir | Out-Null
     Write-Host '=== [2/5] Category=Perf Tests (TicTack + Corpus) ==='
     & dotnet restore (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') --locked-mode -v q --nologo | Out-Null
     if ($LASTEXITCODE -ne 0) { $testsFailed++ } else {
-        & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'tictack-perf-tests.log')
+        & dotnet test (Join-Path $repoRoot 'tests\TicTack.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $jitBareDir 'tictack-perf-tests.log')
         if ($LASTEXITCODE -ne 0) { $testsFailed++ }
     }
     & dotnet restore (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') --locked-mode -v q --nologo | Out-Null
     if ($LASTEXITCODE -ne 0) { $testsFailed++ } else {
-        & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $bareDir 'corpus-perf-tests.log')
+        & dotnet test (Join-Path $repoRoot 'corpus\tests\Corpus.Tests.csproj') -c Release --no-restore --filter 'Category=Perf' --logger 'console;verbosity=detailed' -- xunit.parallelizeTestCollections=false *> (Join-Path $jitBareDir 'corpus-perf-tests.log')
         if ($LASTEXITCODE -ne 0) { $testsFailed++ }
     }
 }
-
-@{ build_warnings = $warnCount; tests_failed = $testsFailed; semgrep_findings = $null; ast_grep_findings = $null; ripwire_gating = $null } |
-    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bareDir 'quality.json')
 
 $workloads = New-Object System.Collections.Generic.List[object]
 $cores = [Environment]::ProcessorCount
@@ -144,11 +157,9 @@ function Measure-Workload([string]$wid, [string]$target, [string]$name, [string]
         -RedirectStandardOutput (Join-Path $bareDir "$wid.stdout.log") `
         -RedirectStandardError (Join-Path $bareDir "$wid.stderr.log")
     $c0 = [uint64]0; $hasC0 = $false
-    $deltaExit = 0
-try { $hasC0 = [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c0) } catch { }
+    try { $hasC0 = [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c0) } catch { }
     $io0 = New-Object TicTackWinStats+IO_COUNTERS; $hasIo0 = $false
-    $deltaExit = 0
-try { $hasIo0 = [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io0) } catch { }
+    try { $hasIo0 = [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io0) } catch { }
 
     $prov = if ($target -eq 'TicTackSv') { 'System.Runtime,TicTack' } else { 'System.Runtime,Corpus' }
     $cProc = $null; $gProc = $null
@@ -162,15 +173,14 @@ try { $hasIo0 = [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io0) } 
         $gParts = @($T_GCSTATS -split ' ') + @("$($p.Id)")
         $gProc = Start-Process -FilePath $gParts[0] -ArgumentList $gParts[1..($gParts.Count-1)] -PassThru -NoNewWindow -RedirectStandardOutput $gcstatsFile -ErrorAction SilentlyContinue
     }
-    if ($depth -eq 'full' -and ($Mode -eq 'lab' -or $WithDump) -and $T_GCDUMP) {
+    if ($depth -eq 'full' -and $Mode -eq 'lab' -and $T_GCDUMP) {
         $gdParts = @($T_GCDUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-t', '15', '-o', (Join-Path $bareDir "$wid-base.gcdump"))
         Invoke-Safe $gdParts
     }
 
     $peakWs = 0L; $peakPriv = 0L; $peakThreads = 0; $peakHandles = 0; $stackDone = $false; $dumpDone = $false
     while (-not $p.WaitForExit(250)) {
-        $deltaExit = 0
-try {
+        try {
             $p.Refresh()
             if ($p.WorkingSet64 -gt $peakWs) { $peakWs = $p.WorkingSet64 }
             if ($p.PrivateMemorySize64 -gt $peakPriv) { $peakPriv = $p.PrivateMemorySize64 }
@@ -178,8 +188,7 @@ try {
             if ($p.HandleCount -gt $peakHandles) { $peakHandles = $p.HandleCount }
         } catch { }
         if (-not $stackDone) {
-            $deltaExit = 0
-try {
+            try {
                 $tLines = @("TID STATE WAITREASON")
                 foreach ($th in $p.Threads) { $tLines += ("{0} {1} {2}" -f $th.Id, $th.ThreadState, $th.WaitReason) }
                 $tLines | Set-Content -LiteralPath (Join-Path $bareDir "$wid-threads.txt")
@@ -190,14 +199,14 @@ try {
             }
             $stackDone = $true
         }
-        if ($WithDump -and -not $dumpDone -and $T_DUMP) {
+        if ($Mode -eq 'lab' -and -not $dumpDone -and $T_DUMP) {
             $dmpPath = Join-Path $workRoot "$wid.dmp"
             Invoke-Safe (@($T_DUMP -split ' ') + @('collect', '-p', "$($p.Id)", '-o', $dmpPath))
             if (Test-Path $dmpPath) {
                 if ($T_SYMBOL) { Invoke-Safe (@($T_SYMBOL -split ' ') + @($dmpPath)) }
                 $dumpOut = Join-Path $bareDir "$wid-dump.txt"
                 Invoke-Safe (@($T_DUMP -split ' ') + @('analyze', $dmpPath, '-c', 'clrthreads', '-c', 'syncblk', '-c', 'dumpheap -stat', '-c', 'exit')) $dumpOut
-                if ($T_CDB -and ($AotExe -or -not (Test-Path $dumpOut) -or (Select-String -LiteralPath $dumpOut -Pattern 'Unable to load|Failed to load|not a .NET' -Quiet))) {
+                if ($T_CDB -and ($isAotPass -or -not (Test-Path $dumpOut) -or (Select-String -LiteralPath $dumpOut -Pattern 'Unable to load|Failed to load|not a .NET' -Quiet))) {
                     Invoke-Safe @($T_CDB, '-z', $dmpPath, '-c', '~*k; q') (Join-Path $bareDir "$wid-cdb.txt")
                 }
                 Remove-Item -LiteralPath $dmpPath -Force -ErrorAction SilentlyContinue
@@ -205,8 +214,7 @@ try {
             $dumpDone = $true
         }
         if ($timeoutSec -gt 0 -and $sw.Elapsed.TotalSeconds -ge $timeoutSec) {
-            $deltaExit = 0
-try { $p.Kill() } catch { }
+            try { $p.Kill() } catch { }
             break
         }
     }
@@ -215,26 +223,20 @@ try { $p.Kill() } catch { }
         throw "Workload $wid ($target/$name) exited with code $($p.ExitCode)"
     }
     $c1 = [uint64]0; $cyclesDelta = $null
-    $deltaExit = 0
-try { if ($hasC0 -and [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c1)) { $cyclesDelta = [long]($c1 - $c0) } } catch { }
+    try { if ($hasC0 -and [TicTackWinStats]::QueryProcessCycleTime($p.Handle, [ref]$c1)) { $cyclesDelta = [long]($c1 - $c0) } } catch { }
     $io1 = New-Object TicTackWinStats+IO_COUNTERS; $ioBytes = $null
-    $deltaExit = 0
-try {
+    try {
         if ($hasIo0 -and [TicTackWinStats]::GetProcessIoCounters($p.Handle, [ref]$io1)) {
             $ioBytes = [double](($io1.ReadTransferCount - $io0.ReadTransferCount) + ($io1.WriteTransferCount - $io0.WriteTransferCount) + ($io1.OtherTransferCount - $io0.OtherTransferCount))
         }
     } catch { }
-    $cpuSec = 0.0; $deltaExit = 0
-try { $cpuSec = $p.TotalProcessorTime.TotalSeconds } catch { }
-    if ($cProc) { $deltaExit = 0
-try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-    if ($gProc) { $deltaExit = 0
-try { Stop-Process -Id $gProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+    $cpuSec = 0.0; try { $cpuSec = $p.TotalProcessorTime.TotalSeconds } catch { }
+    if ($cProc) { try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+    if ($gProc) { try { Stop-Process -Id $gProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
 
     # Prune empty/error-only artifacts
     if (Test-Path $countersFile) {
-        $deltaExit = 0
-try {
+        try {
             $cj = Get-Content -Raw $countersFile | ConvertFrom-Json
             if (-not $cj.Events -or $cj.Events.Count -eq 0) { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
         } catch { Remove-Item -Force $countersFile -ErrorAction SilentlyContinue }
@@ -272,75 +274,123 @@ try {
     })
 }
 
-$deltaExit = 0
-try {
-    Write-Host '=== [4/5] TicTack Idle + Active Max-Load ==='
-    $ttIdle = Join-Path $workRoot 'tt-idle'
-    New-Item -ItemType Directory -Force -Path "$ttIdle\src", "$ttIdle\dst", "$ttIdle\state" | Out-Null
-    "sources:`n  - path: '$ttIdle\src'`n    destination: '$ttIdle\dst'`n    state_db_path: '$ttIdle\state'`nlogging:`n  level: warning`n  console: false`n" | Set-Content "$ttIdle\cfg.yaml"
-    $ttIdleSec = if ($Mode -eq 'lab') { 8 } else { 5 }
-    $ttFiles = if ($Mode -eq 'lab') { 3000 } else { 500 }
-    $ttDur = 'full'
-    Measure-Workload 'tt-idle' 'TicTackSv' 'idle' 'idle' 0 $ttExe @('--cli', '--config', "$ttIdle\cfg.yaml") $ttIdleSec 'full'
+function Protect-ConfigAcl([string]$Path, [switch]$IsDir) {
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $grant = if ($IsDir) { "(OI)(CI)(F)" } else { "(F)" }
+    & icacls.exe $Path /inheritance:r /grant:r "*S-1-5-18:$grant" "*S-1-5-32-544:$grant" "*${sid}:$grant" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path (exit $LASTEXITCODE)" }
+}
 
-    $ttDir = Join-Path $workRoot 'tt-load'
-    New-Item -ItemType Directory -Force -Path "$ttDir\src", "$ttDir\dst", "$ttDir\state" | Out-Null
-    $payload = [System.Text.Encoding]::ASCII.GetBytes(("TicTackMaxLoad0123456789ABCDEF`n" * 64))
-    $step = [math]::Max(1, [int]($ttFiles / 20))
-    for ($i = 0; $i -lt $ttFiles; $i++) {
-        $sub = Join-Path $ttDir ("src\b{0:D3}" -f [int]($i / 500))
-        if (-not (Test-Path $sub)) { New-Item -ItemType Directory -Force -Path $sub | Out-Null }
-        [IO.File]::WriteAllBytes((Join-Path $sub ("f{0:D6}.dat" -f $i)), $payload)
-        if ((($i + 1) % $step) -eq 0 -or ($i + 1) -eq $ttFiles) {
-            $pct = [int](($i + 1) * 100 / $ttFiles)
-            $bars = [int]($pct / 5)
-            Write-Host ("`r  Fixture [{0}{1}] {2,3}% ({3}/{4})" -f ('#' * $bars), ('-' * (20 - $bars)), $pct, ($i + 1), $ttFiles) -NoNewline
-        }
+function Parse-OptInt([string]$Val) {
+    $n = 0
+    if (-not [string]::IsNullOrWhiteSpace($Val) -and [int]::TryParse($Val, [ref]$n)) { return $n }
+    return $null
+}
+
+function Invoke-PerfPass([string]$PassKind, [string]$PassDir, [string]$TtExe, [bool]$IncludeCorpus) {
+    $script:isAotPass = ($PassKind -eq 'aot')
+    $script:bareDir = Join-Path $PassDir 'bare'
+    $script:workRoot = Join-Path $PassDir 'scratch'
+    New-Item -ItemType Directory -Force -Path $PassDir, $script:bareDir, $script:workRoot | Out-Null
+    Copy-Item -LiteralPath (Join-Path $OutDir 'bare\build-tictack.log') -Destination $script:bareDir -Force -ErrorAction SilentlyContinue
+    if ($PassKind -eq 'jit') {
+        Copy-Item -LiteralPath (Join-Path $OutDir 'bare\build-corpus.log') -Destination $script:bareDir -Force -ErrorAction SilentlyContinue
+    } else {
+        Copy-Item -LiteralPath (Join-Path $OutDir 'bare\build-tictack-aot.log') -Destination $script:bareDir -Force -ErrorAction SilentlyContinue
     }
-    Write-Host ''
-    $ttBytes = [long]$ttFiles * $payload.Length
-    "sources:`n  - path: '$ttDir\src'`n    destination: '$ttDir\dst'`n    state_db_path: '$ttDir\state'`n    sync:`n      verification: date_and_size`n      durability: $ttDur`n      initial_sync_workers: 4`nlogging:`n  level: info`n  console: false`n" | Set-Content "$ttDir\cfg.yaml"
-    Measure-Workload 'tt-cold' 'TicTackSv' "cold-initial-$ttFiles" 'load' $ttBytes $ttExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'full'
-    Measure-Workload 'tt-warm' 'TicTackSv' "warm-noop-$ttFiles" 'load' 0 $ttExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'light'
-
-    Write-Host '=== [5/5] Corpus Max-Load ==='
-    $cpMb = if ($Mode -eq 'lab') { 256 } else { 32 }
-    $cpDir = Join-Path $workRoot 'corpus-load'
-    New-Item -ItemType Directory -Force -Path "$cpDir\store", "$cpDir\state", "$cpDir\out" | Out-Null
-    $rawPath = Join-Path $cpDir 'vol.raw'
-    $fs = [IO.File]::Create($rawPath)
-    $deltaExit = 0
-try {
-        $blk = New-Object byte[] 65536
-        (New-Object Random 42).NextBytes($blk)
-        for ($m = 0; $m -lt $cpMb * 16; $m++) { $fs.Write($blk, 0, $blk.Length) }
-    } finally { $fs.Dispose() }
-    $cpBytes = [long]$cpMb * 1MB
-    "store_path: '$($cpDir -replace '\\','/')/store'`nstate_db_path: '$($cpDir -replace '\\','/')/state'`nchunk_mib: 4`ncompression:`n  level: 3`nlogging:`n  level: info`n  console: false`nretention:`n  keep_last: 2`n" | Set-Content "$cpDir\corpus.yaml"
-    Measure-Workload 'cp-full' 'Corpus' "image-full-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--full') 0 'full'
-    $fsDirty = [IO.File]::Open($rawPath, [IO.FileMode]::Open, [IO.FileAccess]::Write)
+    @{
+        build_warnings = $warnCount
+        tests_failed = $(if ($PassKind -eq 'jit') { $testsFailed } else { 0 })
+        semgrep_findings = (Parse-OptInt $env:QUALITY_SEMGREP_FINDINGS)
+        ast_grep_findings = (Parse-OptInt $env:QUALITY_AST_GREP_FINDINGS)
+        ripwire_gating = (Parse-OptInt $env:QUALITY_RIPWIRE_GATING)
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:bareDir 'quality.json')
+    $script:workloads = New-Object System.Collections.Generic.List[object]
     try {
-        $fsDirty.Seek(4 * 1024 * 1024, [IO.SeekOrigin]::Begin) | Out-Null
-        $dirtyBuf = [System.Text.Encoding]::ASCII.GetBytes(('DIRTY' * 1024))
-        $fsDirty.Write($dirtyBuf, 0, $dirtyBuf.Length)
-    } finally { $fsDirty.Dispose() }
-    Measure-Workload 'cp-inc'    'Corpus' "image-inc-${cpMb}MiB"   'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--incremental') 0 'light'
-    Measure-Workload 'cp-verify' 'Corpus' 'deep-verify'            'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--deep-verify', '--snapshot', '2') 0 'light'
-    Measure-Workload 'cp-vhdx'   'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '2', '--out', "$cpDir\out\disk.vhdx") 0 'light'
-    Measure-Workload 'cp-ova'    'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '2', '--out', "$cpDir\out\disk.ova") 0 'light'
-    Measure-Workload 'cp-gc'     'Corpus' 'gc-prune'               'load' 0        $cpExe @('--config', "$cpDir\corpus.yaml", '--gc', '--confirm') 0 'light'
+        Write-Host "=== [4/5] ($PassKind) TicTack Idle + Active Max-Load ==="
+        $ttIdle = Join-Path $script:workRoot 'tt-idle'
+        New-Item -ItemType Directory -Force -Path "$ttIdle\src", "$ttIdle\dst", "$ttIdle\state" | Out-Null
+        "sources:`n  - path: '$ttIdle\src'`n    destination: '$ttIdle\dst'`n    state_db_path: '$ttIdle\state'`nlogging:`n  level: warning`n  console: false`n  os_notifications: false`n  os_prompts: false`n" | Set-Content "$ttIdle\cfg.yaml"
+        Protect-ConfigAcl -Path $ttIdle -IsDir
+        Protect-ConfigAcl -Path "$ttIdle\cfg.yaml"
+        $ttIdleSec = if ($Mode -eq 'lab') { 8 } else { 5 }
+        $ttFiles = if ($Mode -eq 'lab') { 3000 } else { 500 }
+        $ttDur = 'full'
+        Measure-Workload 'tt-idle' 'TicTackSv' 'idle' 'idle' 0 $TtExe @('--cli', '--config', "$ttIdle\cfg.yaml") $ttIdleSec 'full'
 
-    $workloads | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bareDir 'workloads.json')
-    @{ timestamp = $ts; os = 'windows'; cpus = $cores; mode = $Mode; pmu = 'hardware'; cache_dropped = $false } |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bareDir 'meta.json')
+        $ttDir = Join-Path $script:workRoot 'tt-load'
+        New-Item -ItemType Directory -Force -Path "$ttDir\src", "$ttDir\dst", "$ttDir\state" | Out-Null
+        $payload = [System.Text.Encoding]::ASCII.GetBytes(("TicTackMaxLoad0123456789ABCDEF`n" * 64))
+        $step = [math]::Max(1, [int]($ttFiles / 20))
+        for ($i = 0; $i -lt $ttFiles; $i++) {
+            $sub = Join-Path $ttDir ("src\b{0:D3}" -f [int]($i / 500))
+            if (-not (Test-Path $sub)) { New-Item -ItemType Directory -Force -Path $sub | Out-Null }
+            [IO.File]::WriteAllBytes((Join-Path $sub ("f{0:D6}.dat" -f $i)), $payload)
+            if ((($i + 1) % $step) -eq 0 -or ($i + 1) -eq $ttFiles) {
+                $pct = [int](($i + 1) * 100 / $ttFiles)
+                $bars = [int]($pct / 5)
+                Write-Host ("`r  Fixture [{0}{1}] {2,3}% ({3}/{4})" -f ('#' * $bars), ('-' * (20 - $bars)), $pct, ($i + 1), $ttFiles) -NoNewline
+            }
+        }
+        Write-Host ''
+        $ttBytes = [long]$ttFiles * $payload.Length
+        "sources:`n  - path: '$ttDir\src'`n    destination: '$ttDir\dst'`n    state_db_path: '$ttDir\state'`n    sync:`n      verification: date_and_size`n      durability: $ttDur`n      initial_sync_workers: 4`nlogging:`n  level: info`n  console: false`n  os_notifications: false`n  os_prompts: false`n" | Set-Content "$ttDir\cfg.yaml"
+        Protect-ConfigAcl -Path $ttDir -IsDir
+        Protect-ConfigAcl -Path "$ttDir\cfg.yaml"
+        Measure-Workload 'tt-cold' 'TicTackSv' "cold-initial-$ttFiles" 'load' $ttBytes $TtExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'full'
+        Measure-Workload 'tt-warm' 'TicTackSv' "warm-noop-$ttFiles" 'load' 0 $TtExe @('--once', '--config', "$ttDir\cfg.yaml") 0 'light'
 
-    & python (Join-Path $repoRoot 'perf\summarize.py') $OutDir
-    if ($LASTEXITCODE -ne 0) { throw "summarize.py failed (exit $LASTEXITCODE)" }
-    $deltaArgs = @((Join-Path $repoRoot 'perf\delta.py'), (Join-Path $OutDir 'perf-summary.json'), $Baseline, '--mode', $Mode)
-    if (-not $env:CI -and -not $env:GITHUB_ACTIONS) { $deltaArgs += '--auto-ratchet' }
-    & python @deltaArgs
-    $deltaExit = $LASTEXITCODE
+        if ($IncludeCorpus) {
+            Write-Host "=== [5/5] ($PassKind) Corpus Max-Load ==="
+            $cpMb = if ($Mode -eq 'lab') { 256 } else { 32 }
+            $cpDir = Join-Path $script:workRoot 'corpus-load'
+            New-Item -ItemType Directory -Force -Path "$cpDir\store", "$cpDir\state", "$cpDir\out" | Out-Null
+            $rawPath = Join-Path $cpDir 'vol.raw'
+            $fs = [IO.File]::Create($rawPath)
+            try {
+                $blk = New-Object byte[] 65536
+                (New-Object Random 42).NextBytes($blk)
+                for ($m = 0; $m -lt $cpMb * 16; $m++) { $fs.Write($blk, 0, $blk.Length) }
+            } finally { $fs.Dispose() }
+            $cpBytes = [long]$cpMb * 1MB
+            "store_path: '$($cpDir -replace '\\','/')/store'`nstate_db_path: '$($cpDir -replace '\\','/')/state'`nchunk_mib: 4`ncompression:`n  level: 3`nlogging:`n  level: info`n  console: false`n  os_notifications: false`n  os_prompts: false`nretention:`n  keep_last: 2`n" | Set-Content "$cpDir\corpus.yaml"
+            Protect-ConfigAcl -Path $cpDir -IsDir
+            Protect-ConfigAcl -Path "$cpDir\corpus.yaml"
+            Measure-Workload 'cp-full' 'Corpus' "image-full-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--full') 0 'full'
+            $fsDirty = [IO.File]::Open($rawPath, [IO.FileMode]::Open, [IO.FileAccess]::Write)
+            try {
+                $fsDirty.Seek(4 * 1024 * 1024, [IO.SeekOrigin]::Begin) | Out-Null
+                $dirtyBuf = [System.Text.Encoding]::ASCII.GetBytes(('DIRTY' * 1024))
+                $fsDirty.Write($dirtyBuf, 0, $dirtyBuf.Length)
+            } finally { $fsDirty.Dispose() }
+            Measure-Workload 'cp-inc'    'Corpus' "image-inc-${cpMb}MiB"   'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--image', '--volume', $rawPath, '--name', 'bench', '--inline', '--incremental') 0 'light'
+            Measure-Workload 'cp-verify' 'Corpus' 'deep-verify'            'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--deep-verify', '--snapshot', '2') 0 'light'
+            Measure-Workload 'cp-vhdx'   'Corpus' "export-vhdx-${cpMb}MiB" 'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-vhdx', '--snapshot', '2', '--out', "$cpDir\out\disk.vhdx") 0 'light'
+            Measure-Workload 'cp-ova'    'Corpus' "export-ova-${cpMb}MiB"  'load' $cpBytes $cpExe @('--config', "$cpDir\corpus.yaml", '--export-ova',  '--snapshot', '2', '--out', "$cpDir\out\disk.ova") 0 'light'
+            Measure-Workload 'cp-gc'     'Corpus' 'gc-prune'               'load' 0        $cpExe @('--config', "$cpDir\corpus.yaml", '--gc', '--confirm') 0 'light'
+        }
+
+        $script:workloads | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:bareDir 'workloads.json')
+        @{ timestamp = $ts; os = 'windows'; cpus = $cores; mode = $Mode; runtime = $PassKind; pmu = 'hardware'; cache_dropped = $false } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:bareDir 'meta.json')
+
+        & python (Join-Path $repoRoot 'perf\summarize.py') $PassDir | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "summarize.py ($PassKind) failed (exit $LASTEXITCODE)" }
+        & python (Join-Path $repoRoot 'perf\delta.py') (Join-Path $PassDir 'perf-summary.json') $Baseline --mode $Mode | Out-Host
+        return [int]$LASTEXITCODE
+    } finally {
+        Remove-Item -LiteralPath $script:workRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$jitExit = 0
+$aotExit = 0
+try {
+    $jitExit = Invoke-PerfPass -PassKind 'jit' -PassDir $jitDir -TtExe $jitExe -IncludeCorpus $true
+    $aotExit = Invoke-PerfPass -PassKind 'aot' -PassDir $aotDir -TtExe $aotExe -IncludeCorpus $false
 } finally {
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $aotBinDir -Recurse -Force -ErrorAction SilentlyContinue
 }
-exit $deltaExit
+if ($jitExit -ne 0 -or $aotExit -ne 0) { exit 1 }
+exit 0

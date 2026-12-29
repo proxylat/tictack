@@ -2,18 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using TicTack;
 using Xunit;
 
 namespace Corpus.Tests
 {
-    internal static class CorpusTestAlertGuard
-    {
-        [ModuleInitializer]
-        internal static void SuppressOsAlerts() =>
-            Environment.SetEnvironmentVariable("TICTACK_DISABLE_ALERTS", "1");
-    }
     // battle-hardening tests: verify crash-safety, delta+GC+optimize
     // base preservation, Export/Restore bitrot detection, GcScheduler locking,
     // Differential & VerifyBlocks modes, $ATTRIBUTE_LIST fail-closed guard,
@@ -250,6 +243,81 @@ namespace Corpus.Tests
             Assert.Contains("<rasd:Address>0</rasd:Address>", ovfXml, StringComparison.Ordinal);
             if (File.Exists("/usr/bin/qemu-img"))
                 Assert.Equal(0, RunExternal("/usr/bin/qemu-img", $"check \"{res.VmdkPath}\"").ExitCode);
+        }
+
+        [Fact]
+        public void ExportDiskOvf_AutoDetectsController_Emits64BitWin11AndVmx20()
+        {
+            Assert.Equal("nvme", PartitionTable.MapBusTypeToController(17));
+            Assert.Equal("lsisas", PartitionTable.MapBusTypeToController(10));
+            Assert.Equal("scsi", PartitionTable.MapBusTypeToController(1));
+            Assert.Equal("ahci", PartitionTable.MapBusTypeToController(11));
+            Assert.Equal("nvme", OvfExporter.NormalizeController(null, "nvme"));
+            Assert.Equal("nvme", OvfExporter.NormalizeController("auto", "nvme"));
+            Assert.Equal("ahci", OvfExporter.NormalizeController("sata", "nvme"));
+            Assert.Equal("scsi", OvfExporter.NormalizeController("scsi", "nvme"));
+
+            var p1Path = Path.Combine(_root, "esp-auto.img");
+            var p2Path = Path.Combine(_root, "os-auto.img");
+            File.WriteAllBytes(p1Path, MakePattern(1024 * 1024, 3));
+            File.WriteAllBytes(p2Path, MakePattern(2 * 1024 * 1024, 4));
+            var plan = new DiskCapturePlan(
+                DiskGuid: Guid.NewGuid().ToString("d"),
+                DiskSizeBytes: 8L * 1024 * 1024,
+                SectorSizeBytes: 512,
+                Partitions: new List<PartitionImageInput>
+                {
+                    new(1, "EFI", "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", Guid.NewGuid().ToString("d"), 2048, 4095, 1024 * 1024, 1024 * 1024, "fat32", false, null, new FileBlockSource(p1Path, false), null, 0),
+                    new(2, "OS", "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", Guid.NewGuid().ToString("d"), 4096, 8191, 2 * 1024 * 1024, 2 * 1024 * 1024, "ntfs", false, null, new FileBlockSource(p2Path, false), null, 0),
+                },
+                StorageController: "nvme");
+
+            using var store = new Store(_storeDir, _dbPath, 1, 3, _log);
+            var layout = store.ImageDisk(0, "nvme-disk", new DiskImageOptions(), plan);
+            Assert.Equal("nvme", layout.StorageController);
+
+            var outDir = Path.Combine(_root, "ovf-auto-nvme");
+            var res = store.ExportDiskOvf(layout.Generation, outDir);
+            var ovfXml = File.ReadAllText(res.OvfPath);
+            Assert.Contains("ovf:id=\"102\"", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("vmw:osType=\"windows11_64Guest\"", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("<vssd:VirtualSystemType>vmx-22</vssd:VirtualSystemType>", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>vmware.nvme.controller</rasd:ResourceSubType>", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>E1000e</rasd:ResourceSubType>", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("<rasd:Connection>NAT</rasd:Connection>", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>vmware.usb.xhci</rasd:ResourceSubType>", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"sound.virtualDev\" vmw:value=\"hdaudio\"", ovfXml, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"svga.vramSize\" vmw:value=\"134217728\"", ovfXml, StringComparison.Ordinal);
+            Assert.DoesNotContain("vmware.vtpm", ovfXml, StringComparison.Ordinal);
+
+            // VirtualBox compatibility target: virtualbox-2.2 + AHCI + E1000e + no vmware.usb.xhci
+            var vboxProfile = OvfVmProfile.Resolve(uefi: true, detectedController: "nvme", targetVm: "vbox", networkMode: "bridged", nicModel: "e1000e");
+            var resVbox = store.ExportDiskOvf(layout.Generation, Path.Combine(_root, "ovf-vbox"), false, vboxProfile);
+            var ovfVbox = File.ReadAllText(resVbox.OvfPath);
+            Assert.Contains("<vssd:VirtualSystemType>virtualbox-2.2</vssd:VirtualSystemType>", ovfVbox, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>AHCI</rasd:ResourceSubType>", ovfVbox, StringComparison.Ordinal);
+            Assert.Contains("<rasd:Connection>Bridged</rasd:Connection>", ovfVbox, StringComparison.Ordinal);
+            Assert.DoesNotContain("vmware.usb.xhci", ovfVbox, StringComparison.Ordinal);
+
+            // Opt-in TPM + Secure Boot + VmxNet3 + HostOnly + custom CPU/RAM + VMware version mapping
+            Assert.Equal("vmx-22", OvfVmProfile.MapVmwareVersionToVmx("25H2"));
+            Assert.Equal("vmx-21", OvfVmProfile.MapVmwareVersionToVmx("17.6.2"));
+            Assert.Equal("vmx-20", OvfVmProfile.MapVmwareVersionToVmx("17.0.1"));
+            Assert.Equal("vmx-19", OvfVmProfile.MapVmwareVersionToVmx("16.2.4"));
+            var secProfile = OvfVmProfile.Resolve(uefi: true, controller: "sata", hardwareVersion: "vmx-21", cpus: 6, memoryMb: 12288,
+                networkMode: "hostonly", nicModel: "vmxnet3", enableSound: false, enable3d: true, enableTpm: true, enableSecureBoot: true);
+            var resSec = store.ExportDiskOvf(layout.Generation, Path.Combine(_root, "ovf-sec"), false, secProfile);
+            var ovfSec = File.ReadAllText(resSec.OvfPath);
+            Assert.Contains("<vssd:VirtualSystemType>vmx-21</vssd:VirtualSystemType>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:VirtualQuantity>6</rasd:VirtualQuantity>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:VirtualQuantity>12288</rasd:VirtualQuantity>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>AHCI</rasd:ResourceSubType>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>VmxNet3</rasd:ResourceSubType>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:Connection>HostOnly</rasd:Connection>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("<rasd:ResourceSubType>vmware.vtpm</rasd:ResourceSubType>", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"uefi.secureBoot.enabled\" vmw:value=\"TRUE\"", ovfSec, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"mks.enable3d\" vmw:value=\"true\"", ovfSec, StringComparison.Ordinal);
+            Assert.DoesNotContain("sound.present", ovfSec, StringComparison.Ordinal);
         }
 
         [Fact]

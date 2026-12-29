@@ -15,8 +15,7 @@ AppContainer, and Hyper-V checks require Windows 10/11 (Admin when noted).
   - `src/TicTack.csproj` -> `TicTackSv` (`TicTackSv.exe` on Windows, `TicTackSv` on Linux; `Version=2.4.0`, `net11.0-windows`, `EventSourceSupport=true` in `src/Properties/PublishProfiles/Aot.pubxml`).
   - `corpus/Corpus.csproj` -> `Corpus` (`Corpus.exe`; `Version=2.4.0`, links 12 shared `src/*.cs` files).
   - Tests: `tests/TicTack.Tests.csproj` (`CrashWorker` reference; traits `Category=Windows`, `Category=Perf`), `corpus/tests/Corpus.Tests.csproj` (`Category=Perf`), `fuzz/TicTack.Fuzz.csproj`, `perf/tests/test_perf_pipeline.py`.
-- Alerts guard: set `TICTACK_DISABLE_ALERTS=1` during automated runs so desktop
-  toasts/prompts never block headless verification.
+- Alerts guard: `DesktopAlert.PromptYesNo` skips modal OS dialogs automatically when `!Environment.UserInteractive || Console.IsInputRedirected`.
 
 ## Isolation & Doctor
 
@@ -38,7 +37,6 @@ or `$VROOT` resolves outside the repository.
 ## Drive
 
 ```bash
-export TICTACK_DISABLE_ALERTS=1
 TT_BIN="${TICTACK_BIN:-$REPO/src/bin/Release/net11.0-windows/TicTackSv}"
 [ -x "$TT_BIN" ] || TT_BIN="$REPO/src/bin/Release/net11.0-windows/linux-x64/TicTackSv"
 "$TT_BIN" --version
@@ -57,9 +55,9 @@ exit code alone.
 
 ## Private Lab & Full Gate (Linux & Windows)
 
-- Full local pre-push gate: `lab-check --full` (zero-warning build, tests, static/security scans, and perf delta).
-- Linux private lab: `./perf/linux/capture-lab.sh` (3,000-file `durability: full`, 256 MiB Corpus, PMU `perf stat`, `bpftrace`, `fio`, Valgrind AOT, BenchmarkDotNet, dumps).
-- Windows private lab: `.\perf\windows\capture-lab.ps1` (JIT + NativeAOT, WPR/WPA CSVs, Procmon, PerfView, RAMMap, diskspd, BenchmarkDotNet, native dumps; pass `-WithBattleTest` for live OS C: backup, VHDX/WIM/ESD/VMDK/OVF/OVA exports, bare-metal restore, and Hyper-V boot check).
+- Full local gate: `lab-check --full` (zero-warning build, tests, static/security scans); perf delta gate: `lab-check --perf-only`.
+- Linux private lab: `./perf/linux/capture-lab.sh` (3,000-file `durability: full`, 256 MiB Corpus, PMU `perf stat`, `bpftrace`, `fio`, Valgrind AOT, BenchmarkDotNet under `perf-out/<run>/bare/bdn`, automatic dumps).
+- Windows private lab: `.\perf\windows\capture-lab.ps1` (JIT `jit/` + NativeAOT `aot/`, WPR/WPA CSVs, Procmon, PerfView, RAMMap, diskspd, BenchmarkDotNet, native dumps, and always-on 8-stage battle test with per-stage large-image cleanup).
 
 ## Feature Specs
 

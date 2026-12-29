@@ -1,17 +1,8 @@
-using System.Runtime.CompilerServices;
-
 namespace TicTack;
-
-internal static class TestAlertGuard
-{
-    [ModuleInitializer]
-    internal static void SuppressOsAlerts() =>
-        Environment.SetEnvironmentVariable("TICTACK_DISABLE_ALERTS", "1");
-}
 
 public class AlertTests : IDisposable
 {
-    public void Dispose() { GC.SuppressFinalize(this); DesktopAlert.Configure(null); }
+    public void Dispose() { GC.SuppressFinalize(this); DesktopAlert.Configure(null, osNotifications: false, osPrompts: false); }
 
     [Fact]
     public void Write_CreatesFileThenCoolsDown()
@@ -23,7 +14,7 @@ public class AlertTests : IDisposable
         var marker = "marker-" + Guid.NewGuid();
         try
         {
-            DesktopAlert.Configure(dir);
+            DesktopAlert.Configure(dir, osNotifications: false, osPrompts: false);
             DesktopAlert.Write("WARN", marker);
 
             var files = Directory.GetFiles(dir);
@@ -36,7 +27,7 @@ public class AlertTests : IDisposable
             Assert.Single(Directory.GetFiles(dir));
             Assert.Contains(marker, File.ReadAllText(file));
 
-            DesktopAlert.Configure(null);
+            DesktopAlert.Configure(null, osNotifications: false, osPrompts: false);
             DesktopAlert.Write("WARN", "nowhere"); // no-throw without a path
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
@@ -69,12 +60,12 @@ public class AlertTests : IDisposable
         try
         {
             // Stale-path reset: constructing with null clears an earlier path.
-            DesktopAlert.Configure(dir);
+            DesktopAlert.Configure(dir, osNotifications: false, osPrompts: false);
             var resetter = new DesktopAlertLogger(LogLevel.Warn, null);
             Assert.Null(ConfiguredPath());
 
             // Factory hard-off: alert_path set + alert_enabled false => null.
-            DesktopAlert.Configure(dir);
+            DesktopAlert.Configure(dir, osNotifications: false, osPrompts: false);
             ((IDisposable)LoggerFactory.Create("info", logPath, 10, 5, dir,
                 console: false, eventLog: false, alertEnabled: false)).Dispose();
             Assert.Null(ConfiguredPath());
@@ -86,7 +77,7 @@ public class AlertTests : IDisposable
         }
         finally
         {
-            DesktopAlert.Configure(null);
+            DesktopAlert.Configure(null, osNotifications: false, osPrompts: false);
             try { File.Delete(logPath); } catch { }
             try { Directory.Delete(dir, true); } catch { }
         }

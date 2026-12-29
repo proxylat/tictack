@@ -884,10 +884,11 @@ namespace Corpus
         // codec byte fails loud — never a silent whole.
         private ManifestEntry ReuseIndexedEntry(byte[] digest, ChunkRow row, string hex, int length, long chunkIndex, int generation)
         {
+            var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
             byte codec;
             try
             {
-                codec = PackReader.PeekCodec(Path.Combine(_packsDir, row.Pack), row.PackOffset);
+                codec = PackReader.PeekCodec(packPath, row.PackOffset);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -897,7 +898,7 @@ namespace Corpus
                 return new ManifestEntry(hex, length);
             if (_deltaCodec != null && codec == _deltaCodec.CodecId)
             {
-                var blob = PackReader.ReadBlob(Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes);
+                var blob = PackReader.ReadBlob(packPath, row.PackOffset, PackPathGuard.CheckedStoredBytes(row.StoredBytes));
                 if (blob.Payload.Length < DeltaFormat.BaseBytes)
                     throw new InvalidDataException($"snapshot {generation} chunk {chunkIndex}: delta entry truncated");
                 return new ManifestEntry(hex, length,

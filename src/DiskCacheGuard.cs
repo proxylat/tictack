@@ -65,23 +65,44 @@ namespace TicTack
             var checkedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var src in cfg.Sources)
             {
-                if (string.IsNullOrWhiteSpace(src.Destination)) continue;
-                var root = Path.GetPathRoot(src.Destination);
-                if (string.IsNullOrEmpty(root) || root.StartsWith("\\\\", StringComparison.Ordinal)) continue;
-                var drive = root.TrimEnd('\\');
-                if (drive.Length != 2 || drive[1] != ':' || !checkedRoots.Add(drive)) continue;
-
-                if (TryIsVolatileWriteCacheEnabled(drive, out bool enabled) && enabled)
-                {
-                    log.Warn($"Destination drive {drive} has volatile write-caching enabled without battery/NV cache. " +
-                             "Use a UPS, disable write-caching in Device Manager, or set sync.durability: write-through.");
-                }
+                CheckWindowsDrive(src.Destination, "Destination", checkedRoots, log);
+                CheckWindowsDrive(src.Path, "Source", checkedRoots, log);
             }
         }
 
-        private static bool TryIsVolatileWriteCacheEnabled(string drive, out bool enabled)
+        private static void CheckWindowsDrive(string? path, string role, HashSet<string> checkedRoots, ILogger log)
         {
-            enabled = false;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var root = Path.GetPathRoot(path);
+            if (string.IsNullOrEmpty(root) || root.StartsWith("\\\\", StringComparison.Ordinal)) return;
+            var drive = root.TrimEnd('\\');
+            if (drive.Length != 2 || drive[1] != ':' || !checkedRoots.Add(drive)) return;
+
+            if (!TryQueryVolatileWriteCache(drive, out bool volatileCache, out bool flushSupported))
+                return;
+
+            if (!volatileCache)
+            {
+                log.Info($"{role} drive {drive}: write cache is disabled or power-protected; durability: full commits with FLUSH CACHE.");
+                return;
+            }
+
+            if (!flushSupported)
+            {
+                log.Warn($"{role} drive {drive} has volatile write-caching enabled and reports NO FLUSH CACHE support. " +
+                         "Software fsync/FlushFileBuffers cannot protect against sudden power loss; use a UPS or disable write-caching.");
+            }
+            else
+            {
+                log.Warn($"{role} drive {drive} has volatile write-caching enabled without battery/NV cache. " +
+                         "durability: full issues FLUSH CACHE before commit; keep 'Turn off Windows write-cache buffer flushing' unchecked and use a UPS.");
+            }
+        }
+
+        private static bool TryQueryVolatileWriteCache(string drive, out bool volatileCache, out bool flushSupported)
+        {
+            volatileCache = false;
+            flushSupported = true;
             var h = CreateFileW(@"\\.\" + drive, 0, FILE_SHARE_READ_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
             if (h == IntPtr.Zero || h == new IntPtr(-1)) return false;
             try
@@ -98,9 +119,10 @@ namespace TicTack
                         out _, IntPtr.Zero))
                     return false;
 
-                enabled = prop.WriteCacheEnabled != 0
-                          && prop.NVCacheEnabled == 0
-                          && prop.UserDefinedPowerProtection == 0;
+                volatileCache = prop.WriteCacheEnabled != 0
+                                && prop.NVCacheEnabled == 0
+                                && prop.UserDefinedPowerProtection == 0;
+                flushSupported = prop.FlushCacheSupported != 0;
                 return true;
             }
             finally
@@ -118,15 +140,23 @@ namespace TicTack
             var checkedDevs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var src in cfg.Sources!)
             {
-                if (string.IsNullOrWhiteSpace(src.Destination)) continue;
-                var dev = ResolveLinuxBlockDevice(src.Destination, mountLines);
-                if (string.IsNullOrEmpty(dev) || !checkedDevs.Add(dev)) continue;
-                if (IsLinuxWriteBackEnabled(dev))
-                {
-                    log.Warn($"Destination device /dev/{dev} has volatile write-back caching enabled. " +
-                             "Use a UPS, switch to write-through, or set sync.durability: write-through.");
-                }
+                CheckLinuxDrive(src.Destination, "Destination", mountLines, checkedDevs, log);
+                CheckLinuxDrive(src.Path, "Source", mountLines, checkedDevs, log);
             }
+        }
+
+        internal static void CheckLinuxDrive(string? path, string role, string[] mountLines, HashSet<string> checkedDevs, ILogger log, string sysBlockRoot = "/sys/block")
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var dev = ResolveLinuxBlockDevice(path, mountLines);
+            if (string.IsNullOrEmpty(dev) || !checkedDevs.Add(dev)) return;
+            if (!IsLinuxWriteBackEnabled(dev, sysBlockRoot))
+            {
+                log.Info($"{role} device /dev/{dev}: no volatile write-back cache reported; durability: full commits with fsync/FLUSH CACHE.");
+                return;
+            }
+            log.Warn($"{role} device /dev/{dev} has volatile write-back caching enabled. " +
+                     "durability: full issues fsync/FLUSH CACHE before commit; use a UPS or power-loss-protected storage for sudden power cuts.");
         }
 
         internal static string? ResolveLinuxBlockDevice(string destPath, string[] mountInfoLines)

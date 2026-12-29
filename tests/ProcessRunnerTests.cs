@@ -21,7 +21,7 @@ public sealed class ProcessRunnerTests
 
         if (OperatingSystem.IsWindows())
         {
-            Assert.Equal("cmd.exe", psi.FileName);
+            Assert.Equal(Path.Combine(Environment.SystemDirectory, "cmd.exe"), psi.FileName);
             Assert.Contains("/c echo hi", psi.Arguments);
         }
         else

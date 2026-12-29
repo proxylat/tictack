@@ -102,6 +102,7 @@ namespace Corpus
             throw new ChangeAlarmException(msg + " (re-run with --force-full to override)");
         }
 
+        private const ulong FS_IOC_GETFLAGS = 0x80086601;
         private const ulong FS_IOC_SETFLAGS = 0x40086602;
         private const int FS_IMMUTABLE_FL = 0x00000010;
 
@@ -119,10 +120,12 @@ namespace Corpus
             try
             {
                 var attr = File.GetAttributes(path);
+                if ((attr & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    return;
                 if ((attr & FileAttributes.ReadOnly) == FileAttributes.None)
                     File.SetAttributes(path, attr | FileAttributes.ReadOnly);
             }
-            catch (Exception ex) { log?.Debug("WORM ReadOnly attribute skipped for " + path + ": " + ex.Message); }
+            catch (Exception ex) { log?.Warn("WORM ReadOnly attribute skipped for " + path + ": " + ex.Message); }
 
             if (OperatingSystem.IsLinux())
             {
@@ -130,10 +133,18 @@ namespace Corpus
                 {
                     if (geteuid() != 0) return;
                     using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    int flags = FS_IMMUTABLE_FL;
-                    _ = ioctl((int)fs.SafeFileHandle.DangerousGetHandle(), FS_IOC_SETFLAGS, ref flags);
+                    int fd = (int)fs.SafeFileHandle.DangerousGetHandle();
+                    int flags = 0;
+                    if (ioctl(fd, FS_IOC_GETFLAGS, ref flags) != 0)
+                    {
+                        log?.Warn("WORM FS_IOC_GETFLAGS failed for " + path + " (errno " + Marshal.GetLastWin32Error() + ")");
+                        return;
+                    }
+                    flags |= FS_IMMUTABLE_FL;
+                    if (ioctl(fd, FS_IOC_SETFLAGS, ref flags) != 0)
+                        log?.Warn("WORM FS_IOC_SETFLAGS failed for " + path + " (errno " + Marshal.GetLastWin32Error() + ")");
                 }
-                catch { }
+                catch (Exception ex) { log?.Warn("WORM immutable flag failed for " + path + ": " + ex.Message); }
             }
         }
     }

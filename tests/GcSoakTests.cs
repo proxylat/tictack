@@ -24,7 +24,7 @@ public class GcSoakTests
         Sync = new SyncConfig { Verification = "size" }
     };
 
-    static SyncPipeline MakePipeline(string src, string dst, EventMonitor monitor) => new(
+    static SyncPipeline MakePipeline(string src, string dst, EventMonitor monitor, RecordingLogger? logger = null) => new(
         MakeConfig(src, dst),
         monitor,
         new DateSizeComparer(),
@@ -34,7 +34,7 @@ public class GcSoakTests
         new SizeValidator(),
         new NoVersioning(),
         new MirrorDeletion(),
-        new RecordingLogger()
+        logger ?? new RecordingLogger()
     );
 
     // Full compacting GC + finalizer drain, then measure. Callers must have
@@ -108,10 +108,12 @@ public class GcSoakTests
             // Warmup cycle so JIT/caches settle before the baseline.
             for (int i = 0; i < 20; i++)
                 File.WriteAllText(Path.Combine(src, $"s{i}.txt"), $"warm{i}");
-            using (var warm = MakePipeline(src, dst, new EventMonitor()))
+            var warmLog = new RecordingLogger();
+            using (var warm = MakePipeline(src, dst, new EventMonitor(), warmLog))
             {
                 warm.Start();
-                Assert.True(await WaitForFilesAsync(dst, 20), "warmup files not synced");
+                Assert.True(await WaitForFilesAsync(dst, 20),
+                    "warmup files not synced\n" + string.Join("\n", warmLog.Messages));
             }
             var baseline = FullGcHeapBytes();
 
@@ -121,10 +123,12 @@ public class GcSoakTests
             {
                 for (int i = 0; i < n; i++)
                     File.WriteAllText(Path.Combine(src, $"s{i}.txt"), $"cycle{c}-content{i}-{new string('x', 200)}");
-                using (var pipeline = MakePipeline(src, dst, new EventMonitor()))
+                var cycleLog = new RecordingLogger();
+                using (var pipeline = MakePipeline(src, dst, new EventMonitor(), cycleLog))
                 {
                     pipeline.Start();
-                    Assert.True(await WaitForContentAsync(dst, n, $"cycle{c}-"), $"cycle {c} content not synced");
+                    Assert.True(await WaitForContentAsync(dst, n, $"cycle{c}-"),
+                        $"cycle {c} content not synced\n" + string.Join("\n", cycleLog.Messages));
                 }
             }
             var after = FullGcHeapBytes();

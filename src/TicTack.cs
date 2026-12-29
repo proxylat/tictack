@@ -70,9 +70,7 @@ namespace TicTack
             }
             catch (Exception ex)
             {
-                var crashLog = Path.Combine(Path.GetTempPath(), "TicTackSv-crash.log");
-                try { File.WriteAllText(crashLog, DateTime.Now + " Main failed:\r\n" + ex); } catch { }
-                LogCrash(ex);
+                ReportFatalMainError(rootLogger, ex);
                 return 1;
             }
             finally
@@ -81,13 +79,28 @@ namespace TicTack
             }
         }
 
+        private static void ReportFatalMainError(ILogger? rootLogger, Exception ex)
+        {
+            try { rootLogger?.Error("Main failed", ex); } catch { }
+            try { Console.Error.WriteLine("Main failed: " + ex.Message); } catch { }
+            try
+            {
+                var crashLog = Path.Combine(Path.GetTempPath(), string.Concat("TicTackSv-crash-", Guid.NewGuid().ToString("n").AsSpan(0, 8), ".log"));
+                using var fs = DesktopAlert.CreateOwnerOnlyFile(crashLog);
+                using var sw = new StreamWriter(fs, System.Text.Encoding.UTF8);
+                sw.WriteLine(DateTime.Now + " Main failed: " + ex.Message);
+            }
+            catch { }
+            LogCrash(ex);
+        }
+
         private static async Task<int> RunAfterBootAsync(MainOptions o, string[] args, TicTackConfig cfg, ILogger log)
         {
-            if (!Config.Validate(cfg, log))
-                return 1;
             if (!ConfigGuard.CheckConfigFile(o.CfgPath, log, cfg.StrictConfigPerms))
                 return 1;
             if (cfg.RemoteSync != null && !ConfigGuard.CheckSecretFile(cfg.RemoteSync.PskFile, log, cfg.StrictConfigPerms))
+                return 1;
+            if (!Config.Validate(cfg, log))
                 return 1;
             ProcessHardening.Apply(log);
             if (cfg.EcoQos)
@@ -194,12 +207,53 @@ namespace TicTack
             }
         }
 
+        private static bool TryConsumeValue(string[] args, ref int i, out string value)
+        {
+            if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                value = args[++i];
+                return true;
+            }
+            value = string.Empty;
+            return false;
+        }
+
+        private static bool ParseDeferredValuedArg(MainOptions o, string flag, string[] args, ref int i)
+        {
+            switch (flag)
+            {
+                case "--deferred-list":
+                    o.isDeferredList = true;
+                    if (TryConsumeValue(args, ref i, out var dTarget))
+                        o.deferredTarget = dTarget;
+                    return true;
+                case "--limit":
+                    if (!TryConsumeValue(args, ref i, out var limStr)
+                        || !int.TryParse(limStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lim)
+                        || lim <= 0)
+                        return false;
+                    o.deferredLimit = lim;
+                    return true;
+                case "--deferred-approve":
+                case "--deferred-check":
+                case "--reprove":
+                case "--deferred-cancel":
+                    if (!TryConsumeValue(args, ref i, out var defTarget)) return false;
+                    o.deferredVerb = flag;
+                    o.deferredTarget = defTarget;
+                    return true;
+                default: return false;
+            }
+        }
+
         private static bool ParseValuedArg(MainOptions o, string[] args, ref int i)
         {
-            switch (args[i].ToLowerInvariant())
+            var flag = args[i].ToLowerInvariant();
+            switch (flag)
             {
                 case "--config":
-                    if (i + 1 < args.Length) o.CfgPath = args[++i];
+                    if (!TryConsumeValue(args, ref i, out var cfg)) return false;
+                    o.CfgPath = cfg;
                     return true;
                 case "--keep-last":
                 case "--keep-within":
@@ -207,45 +261,32 @@ namespace TicTack
                 case "--keep-weekly":
                 case "--keep-monthly":
                 case "--keep-yearly":
-                    if (i + 1 < args.Length) ApplyKeepArg(o, args[i].ToLowerInvariant(), args[++i]);
+                    if (!TryConsumeValue(args, ref i, out var keepVal)) return false;
+                    ApplyKeepArg(o, flag, keepVal);
                     return true;
                 case "--versions-list":
                     o.isVersionsList = true;
-                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                        o.versionsGlob = args[++i];
+                    if (TryConsumeValue(args, ref i, out var vGlob))
+                        o.versionsGlob = vGlob;
                     return true;
                 case "--latest":
-                    if (i + 1 < args.Length) o.versionsLatest = args[++i];
+                    if (!TryConsumeValue(args, ref i, out var latest)) return false;
+                    o.versionsLatest = latest;
                     return true;
                 case "--versions-pin":
                 case "--versions-unpin":
                 case "--unpin":
                     return ParsePinArg(o, args, ref i);
                 case "--os-source":
-                    if (i + 1 < args.Length) o.osSource = args[++i];
+                    if (!TryConsumeValue(args, ref i, out var osSrc)) return false;
+                    o.osSource = osSrc;
                     return true;
                 case "--os-dest":
-                    if (i + 1 < args.Length) o.osDest = args[++i];
+                    if (!TryConsumeValue(args, ref i, out var osDst)) return false;
+                    o.osDest = osDst;
                     return true;
-                case "--deferred-list":
-                    o.isDeferredList = true;
-                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                        o.deferredTarget = args[++i];
-                    return true;
-                case "--limit":
-                    if (i + 1 >= args.Length || !int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var lim) || lim <= 0)
-                        return false;
-                    o.deferredLimit = lim;
-                    i++;
-                    return true;
-                case "--deferred-approve":
-                case "--deferred-check":
-                case "--reprove":
-                case "--deferred-cancel":
-                    o.deferredVerb = args[i].ToLowerInvariant();
-                    if (i + 1 < args.Length) o.deferredTarget = args[++i];
-                    return true;
-                default: return false;
+                default:
+                    return ParseDeferredValuedArg(o, flag, args, ref i);
             }
         }
 
@@ -409,7 +450,7 @@ namespace TicTack
 
             var cmd = cfg.ExternalDrives.Command;
             var sourcePaths = cfg.Sources != null && cfg.Sources.Count > 0
-                ? string.Join(" ", cfg.Sources.Select(s => "\"" + s.Path + "\"").ToList())
+                ? string.Join(" ", cfg.Sources.Select(s => ProcessRunner.QuoteArg(s.Path)).ToList())
                 : null;
 
             var destinationDrives = CollectDestinationRoots(cfg);
@@ -1192,7 +1233,7 @@ namespace TicTack
                     {
                         if (!File.Exists(TimestampVersioning.PinPath(t)))
                         {
-                            using (var ps = new FileStream(TimestampVersioning.PinPath(t), FileMode.CreateNew, FileAccess.Write, FileShare.None, 256, FileOptions.WriteThrough))
+                            using (var ps = new FileStream(TimestampVersioning.PinPath(t), FileMode.CreateNew, FileAccess.Write, FileShare.None, 256))
                             {
                                 ps.Write(System.Text.Encoding.UTF8.GetBytes("pinned " + DateTime.UtcNow.ToString("o")));
                                 ps.Flush(true);
@@ -1259,6 +1300,15 @@ namespace TicTack
         internal static List<string>? ResolvePinDirectFile(TicTackConfig cfg, string spec, ILogger log)
         {
             var full = Path.GetFullPath(spec);
+            try
+            {
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                {
+                    log.Error("Refusing to pin symlink/reparse point: " + spec);
+                    return null;
+                }
+            }
+            catch { return null; }
             foreach (var src in cfg.Sources)
             {
                 var vpath = src.Sync?.Versioning?.Path;
@@ -1281,7 +1331,14 @@ namespace TicTack
             var p = pattern.Replace('\\', '/');
             var rx = "^" + Regex.Escape(p).Replace("\\*", ".*").Replace("\\?", ".") + "$";
             // Bounded match: the pattern is user input, the text is a path.
-            return Regex.IsMatch(t, rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+            try
+            {
+                return Regex.IsMatch(t, rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
         }
 
         // List/pin file filter: a bare word ("notes") matches by substring, a pattern with * or ?
@@ -1301,8 +1358,31 @@ namespace TicTack
             return (bytes / (1024.0 * 1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
         }
 
-        internal static string JsonEscape(string s) =>
-            s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
+        internal static string JsonEscape(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (var c in s)
+            {
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    default:
+                        if (c < 0x20)
+                            sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else
+                            sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
 
         static void DeleteWithRetry(string path)
         {
@@ -1466,7 +1546,7 @@ namespace TicTack
             var rs = cfg.RemoteSync;
             if (rs == null || !rs.HasAgent) return null;
             var psk = RemoteProto.ResolvePsk(rs.Psk, rs.PskEnv, rs.PskFile);
-            var agent = new RemoteAgentServer(rs.Root!, rs.Listen!, rs.AllowIp, rs.MaxClients, rs.Tls, psk, log);
+            var agent = new RemoteAgentServer(rs.Root!, rs.Listen!, rs.AllowIp, rs.MaxClients, rs.Tls, psk, log, rs.TlsOptions);
             agent.Start();
             return agent;
         }
@@ -1476,16 +1556,11 @@ namespace TicTack
             var rs = cfg.RemoteSync;
             if (rs == null || !rs.HasAgent) return null;
             var exe = Environment.ProcessPath;
-            if (rs.Sandbox && !string.IsNullOrEmpty(configPath) && File.Exists(configPath) && !string.IsNullOrEmpty(exe))
+            if (rs.Sandbox)
             {
-                try
-                {
-                    return new RemoteAgentChildHost(exe, configPath, log);
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("Sandboxed remote agent child start failed; falling back to in-process: " + ex.Message);
-                }
+                if (string.IsNullOrEmpty(configPath) || !File.Exists(configPath) || string.IsNullOrEmpty(exe))
+                    throw new InvalidOperationException("Sandboxed remote agent requires a valid executable and config path; refusing unsandboxed fallback.");
+                return new RemoteAgentChildHost(exe, configPath, log);
             }
             return StartRemoteAgentIfConfigured(cfg, log);
         }
@@ -1558,15 +1633,15 @@ namespace TicTack
                         log: log);
                     if (ac != null)
                     {
-                        log.Info("Remote agent relaunched inside Windows AppContainer (pid=" + ac.Process.Id + ").");
-                        ac.Process.WaitForExit();
+                        log.Info("Remote agent relaunched inside Windows AppContainer (pid=" + ac.Id + ").");
+                        ac.WaitForExit();
                         return;
                     }
                     log.Warn("AppContainer unavailable for --remote-agent; falling back to Low Integrity.");
                 }
             }
             if (rs.Sandbox && !RemoteSandbox.Apply(log, rs.Root, rs.SandboxLevel))
-                log.Warn("Remote agent sandbox could not be fully enforced; continuing in degraded isolation.");
+                throw new InvalidOperationException("Remote agent sandbox could not be enforced; refusing to start listener with remote_sync.sandbox: true.");
             using var agent = StartRemoteAgentIfConfigured(cfg, log);
             log.Info("Remote agent running. Press Ctrl+C or Enter to stop.");
             using (var wait = new ManualResetEvent(false))
@@ -1589,7 +1664,7 @@ namespace TicTack
                 ? RemoteProto.ResolvePsk(cfg.RemoteSync.Psk, cfg.RemoteSync.PskEnv, cfg.RemoteSync.PskFile)
                 : Array.Empty<byte>());
             var remoteAccessor = src.RemoteEndpoint != null
-                ? new RemoteFileAccessor(src.RemoteEndpoint, src.RemoteTls, remotePsk)
+                ? new RemoteFileAccessor(src.RemoteEndpoint, src.RemoteTls, remotePsk) { TlsOptions = src.RemoteTlsOptions, ExpectedSpkiSha256 = src.RemoteServerSpkiPin }
                 : null;
             IFileAccessor accessor = remoteAccessor ?? CreateAccessorOrFallback(src, log);
             var level = Config.ParseVerification(src.Sync != null ? src.Sync.Verification : null);
@@ -1607,7 +1682,7 @@ namespace TicTack
             {
                 MinFreeBytes = DiskSpaceGuard.GbToBytes(src.Sync?.MinFreeGb),
             };
-            var renameAction = new RenameAction(deletion, log);
+            var renameAction = new RenameAction(deletion, log) { Versioning = versioning };
 
             var stateDb = OpenStateDbOrNull(src, log);
 
@@ -1616,12 +1691,7 @@ namespace TicTack
             List<IFileMonitor>? compositeMembers = null;
             if (remoteAccessor != null)
             {
-                var remoteMonitor = new RemoteFileMonitor(
-                    src.RemoteEndpoint!,
-                    src.RemoteTls,
-                    remotePsk,
-                    monitorConfig.RestartDelaySeconds,
-                    log);
+                var remoteMonitor = new RemoteFileMonitor(src.RemoteEndpoint!, src.RemoteTls, remotePsk, monitorConfig.RestartDelaySeconds, log) { TlsOptions = src.RemoteTlsOptions, ExpectedSpkiSha256 = src.RemoteServerSpkiPin };
                 monitor = remoteMonitor;
                 compositeMembers = new List<IFileMonitor> { remoteMonitor };
             }
@@ -1702,7 +1772,6 @@ namespace TicTack
             if (src.Sync != null)
             {
                 if (string.Equals(src.Sync.Durability, "rename-only", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.RenameOnly;
-                else if (string.Equals(src.Sync.Durability, "write-through", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.WriteThrough;
                 else if (string.Equals(src.Sync.Durability, "fdatasync", StringComparison.OrdinalIgnoreCase)) durability = FileDurability.FDataSync;
             }
             return durability;

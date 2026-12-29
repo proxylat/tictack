@@ -36,6 +36,9 @@ namespace Corpus
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly IDisposable[] _owned;
+        private readonly SemaphoreSlim _clientSlots = new(8, 8);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Task> _activeClients = new();
+        private int _nextClientId;
         private Task? _acceptLoop;
         private bool _disposed;
 
@@ -49,6 +52,7 @@ namespace Corpus
             _log = log;
             _owned = owned;
             _listener = new TcpListener(IPAddress.Loopback, port);
+            _listener.Server.ExclusiveAddressUse = true;
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         }
@@ -70,11 +74,48 @@ namespace Corpus
                 throw new InvalidDataException($"NBD: snapshot {generation} not found");
             var reader = new SnapshotVolumeReader(storeRoot, dbPath, found, new ZstdDeltaCodec());
             var gate = new object();
-            return new NbdServer(found.VolumeLength, $"gen-{generation}", (count, buf, off, pos) =>
+            try
             {
-                lock (gate) { reader.Read(pos, buf, off, count); }
-                return count;
-            }, log, port, reader);
+                return new NbdServer(found.VolumeLength, $"gen-{generation}", (count, buf, off, pos) =>
+                {
+                    lock (gate) { reader.Read(pos, buf, off, count); }
+                    return count;
+                }, log, port, reader);
+            }
+            catch
+            {
+                reader.Dispose();
+                throw;
+            }
+        }
+
+        private static List<(long Start, long End, SnapshotVolumeReader Reader)> LoadLayoutReaders(string storeRoot, string dbPath, DiskLayout layout)
+        {
+            var readers = new List<(long Start, long End, SnapshotVolumeReader Reader)>();
+            var key = ChunkId.EnsureKey(storeRoot);
+            var manifestsDir = Path.Combine(storeRoot, "manifests");
+            var allManifests = ManifestStore.List(manifestsDir);
+            foreach (var part in layout.Partitions)
+            {
+                if (part.Skipped || part.SnapshotGeneration <= 0) continue;
+                string? name = null;
+                foreach (var m in allManifests)
+                {
+                    if (m.Generation == part.SnapshotGeneration) { name = m.Name; break; }
+                }
+                if (name == null) continue;
+                var mf = ManifestStore.Load(Path.Combine(manifestsDir, $"{part.SnapshotGeneration:D6}-{name}.json"), key);
+                readers.Add((part.OffsetBytes, part.OffsetBytes + mf.VolumeLength, new SnapshotVolumeReader(storeRoot, dbPath, mf, new ZstdDeltaCodec())));
+            }
+            return readers;
+        }
+
+        private static void DisposeReaders(IEnumerable<IDisposable> readers)
+        {
+            foreach (var r in readers)
+            {
+                try { r.Dispose(); } catch (IOException) { } catch (ObjectDisposedException) { }
+            }
         }
 
         public static NbdServer StartForLayout(string storeRoot, string dbPath, int layoutGen, ILogger log, int port = 0)
@@ -82,48 +123,37 @@ namespace Corpus
             using var store = new Store(storeRoot, dbPath, 4, 3, log);
             var layout = store.GetLayout(layoutGen);
             var capacity = OvfExporter.ComputeDiskCapacity(layout);
+            var readers = LoadLayoutReaders(storeRoot, dbPath, layout);
             var headers = new MemoryStream();
-            var readers = new List<(long Start, long End, SnapshotVolumeReader Reader)>();
-            var key = ChunkId.EnsureKey(storeRoot);
-            var manifestsDir = Path.Combine(storeRoot, "manifests");
-            foreach (var part in layout.Partitions)
-            {
-                if (part.Skipped || part.SnapshotGeneration <= 0) continue;
-                SnapshotManifest? mf = null;
-                foreach (var (gen, name) in ManifestStore.List(manifestsDir))
-                {
-                    if (gen == part.SnapshotGeneration)
-                    {
-                        mf = ManifestStore.Load(Path.Combine(manifestsDir, $"{gen:D6}-{name}.json"), key);
-                        break;
-                    }
-                }
-                if (mf != null)
-                    readers.Add((part.OffsetBytes, part.OffsetBytes + mf.VolumeLength, new SnapshotVolumeReader(storeRoot, dbPath, mf, new ZstdDeltaCodec())));
-            }
-            // Synthesize GPT/MBR headers into memory for instant LBA 0..33 / backup GPT reads.
             GptWriter.WriteWholeDisk(headers, layout, capacity, (_, _) => { });
             var hdrBytes = headers.ToArray();
             var gate = new object();
-            return new NbdServer(capacity, $"layout-{layoutGen}", (count, buf, off, pos) =>
+            var ownedReaders = readers.ConvertAll<IDisposable>(r => r.Reader).ToArray();
+            try
             {
-                Array.Clear(buf, off, count);
-                lock (gate)
+                return new NbdServer(capacity, $"layout-{layoutGen}", (count, buf, off, pos) =>
                 {
-                    foreach (var (start, end, r) in readers)
+                    Array.Clear(buf, off, count);
+                    lock (gate)
                     {
-                        var rStart = Math.Max(pos, start);
-                        var rEnd = Math.Min(pos + count, end);
-                        if (rEnd > rStart)
-                            r.Read(rStart - start, buf, off + (int)(rStart - pos), (int)(rEnd - rStart));
+                        foreach (var (start, end, r) in readers)
+                        {
+                            var rStart = Math.Max(pos, start);
+                            var rEnd = Math.Min(pos + count, end);
+                            if (rEnd > rStart)
+                                r.Read(rStart - start, buf, off + (int)(rStart - pos), (int)(rEnd - rStart));
+                        }
+                        OverlayHeader(hdrBytes, pos, count, buf, off, 0, Math.Min(hdrBytes.Length, 1024 * 1024));
+                        OverlayHeader(hdrBytes, pos, count, buf, off, Math.Max(0, hdrBytes.Length - 64 * 1024), hdrBytes.Length);
                     }
-                    // Overlay synthesized GPT/MBR header & backup GPT sectors.
-                    OverlayHeader(hdrBytes, pos, count, buf, off, 0, Math.Min(hdrBytes.Length, 1024 * 1024));
-                    var tailStart = Math.Max(0, hdrBytes.Length - 64 * 1024);
-                    OverlayHeader(hdrBytes, pos, count, buf, off, tailStart, hdrBytes.Length);
-                }
-                return count;
-            }, log, port);
+                    return count;
+                }, log, port, ownedReaders);
+            }
+            catch
+            {
+                DisposeReaders(ownedReaders);
+                throw;
+            }
         }
 
         private static void OverlayHeader(byte[] hdr, long pos, int count, byte[] buf, int off, int regionStart, int regionEnd)
@@ -147,7 +177,23 @@ namespace Corpus
                 try
                 {
                     var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
-                    _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+                    if (!_clientSlots.Wait(0, CancellationToken.None))
+                    {
+                        client.Dispose();
+                        continue;
+                    }
+                    var cid = Interlocked.Increment(ref _nextClientId);
+                    var task = Task.Run(async () =>
+                    {
+                        try { await HandleClientAsync(client, ct).ConfigureAwait(false); }
+                        catch (Exception ex) { _log.Debug("nbd client error: " + ex.Message); }
+                        finally
+                        {
+                            _activeClients.TryRemove(cid, out _);
+                            _clientSlots.Release();
+                        }
+                    }, CancellationToken.None);
+                    _activeClients[cid] = task;
                 }
                 catch (OperationCanceledException) { break; }
                 catch (ObjectDisposedException) { break; }
@@ -159,6 +205,8 @@ namespace Corpus
         {
             using (client)
             {
+                client.ReceiveTimeout = 60_000;
+                client.SendTimeout = 60_000;
                 var stream = client.GetStream();
                 var hs = new byte[18];
                 BinaryPrimitives.WriteUInt64BigEndian(hs.AsSpan(0, 8), NbdMagic);
@@ -175,7 +223,8 @@ namespace Corpus
         private async Task<bool> NegotiateOptionsAsync(NetworkStream stream, CancellationToken ct)
         {
             var optHdr = new byte[16];
-            while (await ReadExactAsync(stream, optHdr, ct).ConfigureAwait(false))
+            int optCount = 0;
+            while (optCount++ < 32 && await ReadExactAsync(stream, optHdr, ct).ConfigureAwait(false))
             {
                 if (BinaryPrimitives.ReadUInt64BigEndian(optHdr.AsSpan(0, 8)) != OptMagic) return false;
                 var opt = BinaryPrimitives.ReadUInt32BigEndian(optHdr.AsSpan(8, 4));
@@ -255,7 +304,7 @@ namespace Corpus
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(data);
+                    ArrayPool<byte>.Shared.Return(data, clearArray: true);
                 }
             }
         }
@@ -277,12 +326,18 @@ namespace Corpus
             if (_disposed) return;
             _disposed = true;
             _cts.Cancel();
-            try { _listener.Stop(); } catch { }
-            try { _acceptLoop?.Wait(1000); } catch { }
+            try { _listener.Stop(); }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"NBD listener stop failed: {ex.Message}"); }
+            try { _acceptLoop?.Wait(1000); }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"NBD accept loop wait failed: {ex.Message}"); }
+            try { Task.WhenAll(_activeClients.Values).Wait(2000); }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"NBD client drain failed: {ex.Message}"); }
             foreach (var d in _owned)
             {
-                try { d.Dispose(); } catch { }
+                try { d.Dispose(); }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"NBD owned resource dispose failed: {ex.Message}"); }
             }
+            _clientSlots.Dispose();
             _cts.Dispose();
         }
     }

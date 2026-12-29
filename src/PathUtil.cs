@@ -10,14 +10,14 @@ namespace TicTack
 
         internal static string EnsureExtended(string path, bool isWindows)
         {
-            if (!isWindows || path.Length <= 240 || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            if (!isWindows || path.Length <= 240
+                || path.StartsWith(@"\\?\", StringComparison.Ordinal)
+                || path.StartsWith(@"\\.\", StringComparison.Ordinal))
                 return path;
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
                 return string.Concat(@"\\?\UNC\", path.AsSpan(2));
-            // Manual check so the Windows branch stays unit-testable on Linux:
-            // drive-letter root (C:...) gets the plain prefix; a relative path
-            // must not be prefixed into an invalid extended path.
-            if (path.Length >= 2 && path[1] == ':' && char.IsLetter(path[0]))
+            // Require drive-root separator (C:\...) so drive-relative C:foo is not rewritten.
+            if (path.Length >= 3 && path[1] == ':' && path[2] == '\\' && char.IsLetter(path[0]))
                 return @"\\?\" + path;
             return path;
         }
@@ -43,7 +43,16 @@ namespace TicTack
                 relative = string.Empty;
                 return false;
             }
-            relative = path.Substring(root.Length).TrimStart('\\', '/');
+            var rel = path.Substring(root.Length).TrimStart('\\', '/');
+            foreach (var seg in rel.Split('\\', '/'))
+            {
+                if (seg == "..")
+                {
+                    relative = string.Empty;
+                    return false;
+                }
+            }
+            relative = rel;
             return true;
         }
     }

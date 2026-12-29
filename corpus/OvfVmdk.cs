@@ -27,6 +27,176 @@ namespace Corpus
     // Pure-C# streamOptimized VMDK (VMware Virtual Disk Format 5.0) + DMTF OVF 1.1
     // (.ovf / .mf / .ova) edge exporter. Zero extra NuGet dependencies: uses built-in
     // ZLibStream (RFC 1950 DEFLATE) and System.Formats.Tar (POSIX ustar).
+    public sealed record OvfVmProfile(
+        bool Uefi = true,
+        string StorageController = "ahci",
+        string HardwareVersion = "vmx-22",
+        string GuestOsType = "windows11_64Guest",
+        string GuestOsId = "102",
+        int CpuCount = 2,
+        int MemoryMb = 4096,
+        string NetworkMode = "nat",
+        string NicModel = "e1000e",
+        bool EnableSound = true,
+        bool EnableUsb = true,
+        int VramMb = 128,
+        bool Enable3d = false,
+        bool EnableTpm = false,
+        bool EnableSecureBoot = false,
+        string TargetVm = "vmware")
+    {
+        public static OvfVmProfile Resolve(
+            bool uefi = true,
+            string? controller = null,
+            string? detectedController = null,
+            string? hardwareVersion = null,
+            string? guestOs = null,
+            int? cpus = null,
+            int? memoryMb = null,
+            string? networkMode = null,
+            string? nicModel = null,
+            bool enableSound = true,
+            bool enableUsb = true,
+            int? vramMb = null,
+            bool enable3d = false,
+            bool enableTpm = false,
+            bool enableSecureBoot = false,
+            string? targetVm = null)
+        {
+            var target = NormalizeTarget(targetVm);
+            var isVbox = string.Equals(target, "vbox", StringComparison.Ordinal);
+            var ctrl = isVbox && string.IsNullOrWhiteSpace(controller)
+                ? "ahci"
+                : OvfExporter.NormalizeController(controller, detectedController);
+            var hw = !string.IsNullOrWhiteSpace(hardwareVersion)
+                ? hardwareVersion.Trim()
+                : isVbox ? "virtualbox-2.2" : DetectHardwareVersion();
+            var osType = !string.IsNullOrWhiteSpace(guestOs)
+                ? guestOs.Trim()
+                : DetectGuestOs(uefi);
+            var (sysCpus, sysRamMb) = DetectHostCpuAndRam();
+            var finalCpus = Math.Clamp(cpus is > 0 ? cpus.Value : sysCpus, 1, 64);
+            var finalRam = Math.Clamp(memoryMb is > 0 ? memoryMb.Value : sysRamMb, 512, 262144);
+            var net = NormalizeNetworkMode(networkMode);
+            var nic = NormalizeNicModel(nicModel);
+            var vram = Math.Clamp(vramMb is > 0 ? vramMb.Value : 128, 16, 2048);
+            return new OvfVmProfile(
+                Uefi: uefi,
+                StorageController: ctrl,
+                HardwareVersion: hw,
+                GuestOsType: osType,
+                GuestOsId: "102",
+                CpuCount: finalCpus,
+                MemoryMb: finalRam,
+                NetworkMode: net,
+                NicModel: nic,
+                EnableSound: enableSound,
+                EnableUsb: enableUsb && !isVbox,
+                VramMb: vram,
+                Enable3d: enable3d,
+                EnableTpm: enableTpm,
+                EnableSecureBoot: enableSecureBoot,
+                TargetVm: target);
+        }
+
+        internal static string NormalizeTarget(string? raw) =>
+            string.Equals(raw?.Trim(), "vbox", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(raw?.Trim(), "virtualbox", StringComparison.OrdinalIgnoreCase)
+                ? "vbox"
+                : "vmware";
+
+        internal static string NormalizeNetworkMode(string? raw) =>
+            (raw?.Trim().ToLowerInvariant()) switch
+            {
+                "bridged" or "bridge" => "bridged",
+                "hostonly" or "host-only" => "hostonly",
+                "none" or "off" or "disabled" => "none",
+                _ => "nat",
+            };
+
+        internal static string NormalizeNicModel(string? raw) =>
+            string.Equals(raw?.Trim(), "vmxnet3", StringComparison.OrdinalIgnoreCase)
+                ? "vmxnet3"
+                : "e1000e";
+
+        private static readonly char[] VersionSeparators = { ' ', '\t', '\r', '\n', '-', ',' };
+
+        internal static string MapVmwareVersionToVmx(string? versionText)
+        {
+            if (string.IsNullOrWhiteSpace(versionText))
+                return "vmx-22";
+            if (versionText.Contains("25H", StringComparison.OrdinalIgnoreCase))
+                return "vmx-22";
+            var major = 0;
+            var minor = 0;
+            foreach (var tok in versionText.Split(VersionSeparators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = tok.Split('.');
+                if (parts.Length >= 2
+                    && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ma)
+                    && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var mi))
+                {
+                    major = ma;
+                    minor = mi;
+                    break;
+                }
+            }
+            if (major >= 25) return "vmx-22";
+            if (major > 17 || (major == 17 && minor >= 6)) return "vmx-21";
+            if (major == 17) return "vmx-20";
+            if (major == 16 && minor >= 2) return "vmx-19";
+            if (major == 16) return "vmx-18";
+            return "vmx-22";
+        }
+
+        internal static string DetectHardwareVersion()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var regVer = TryReadWindowsVmwareVersion();
+                if (!string.IsNullOrWhiteSpace(regVer))
+                    return MapVmwareVersionToVmx(regVer);
+            }
+            return "vmx-22";
+        }
+
+        private static string? TryReadWindowsVmwareVersion()
+        {
+            if (!OperatingSystem.IsWindows()) return null;
+            try
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\VMware, Inc.\VMware Workstation")
+                    ?? Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\VMware, Inc.\VMware Workstation");
+                return key?.GetValue("ProductVersion") as string ?? key?.GetValue("Version") as string;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException)
+            {
+                return null;
+            }
+        }
+
+        internal static string DetectGuestOs(bool uefi)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var build = Environment.OSVersion.Version.Build;
+                if (build >= 22000) return "windows11_64Guest";
+                if (build >= 10240) return "windows9_64Guest";
+            }
+            return uefi ? "windows11_64Guest" : "windows9_64Guest";
+        }
+
+        internal static (int Cpus, int MemoryMb) DetectHostCpuAndRam()
+        {
+            var cpus = Math.Max(1, Environment.ProcessorCount);
+            var totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            var mb = totalBytes > 0 ? (int)Math.Clamp(totalBytes / (1024L * 1024L), 1024L, 262144L) : 4096;
+            // Round to nearest 512 MB so OVF memory stays clean and aligned.
+            var alignedMb = Math.Max(1024, ((mb + 256) / 512) * 512);
+            return (cpus, alignedMb);
+        }
+    }
+
     public static class OvfExporter
     {
         internal const int SectorSize = 512;
@@ -46,9 +216,9 @@ namespace Corpus
 
         public static long AlignedCapacity(long volumeLength)
         {
-            if (volumeLength <= 0)
-                throw new InvalidDataException("cannot export an empty snapshot to VMDK/OVF/OVA");
-            return ((volumeLength + GrainBytes - 1) / GrainBytes) * GrainBytes;
+            if (volumeLength <= 0 || volumeLength > long.MaxValue - (GrainBytes - 1))
+                throw new InvalidDataException($"cannot export snapshot with invalid length {volumeLength} to VMDK/OVF/OVA");
+            return checked(((volumeLength + GrainBytes - 1) / GrainBytes) * GrainBytes);
         }
 
         private const int IoBufferBytes = 4 * 1024 * 1024;
@@ -70,10 +240,14 @@ namespace Corpus
             return new VmdkExportResult(capacity, vmdk.PopulatedBytes, file.Length, hashStream.FinishHex());
         }
 
-        public static OvfExportResult ExportOvf(string outPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci")
+        public static OvfExportResult ExportOvf(string outPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci") =>
+            ExportOvf(outPath, vmName, volumeLength, writeContent, OvfVmProfile.Resolve(uefi: uefi, controller: storageController));
+
+        public static OvfExportResult ExportOvf(string outPath, string vmName, long volumeLength, Action<Stream> writeContent, OvfVmProfile profile)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(outPath);
             ArgumentNullException.ThrowIfNull(writeContent);
+            ArgumentNullException.ThrowIfNull(profile);
             var full = Path.GetFullPath(outPath);
             string dir;
             string stem;
@@ -93,7 +267,7 @@ namespace Corpus
             var mfPath = Path.Combine(dir, stem + ".mf");
 
             var vmdk = ExportVmdk(vmdkPath, volumeLength, writeContent);
-            var ovfXml = BuildOvfXml(stem, Path.GetFileName(vmdkPath), vmdk.CapacityBytes, vmdk.PopulatedBytes, vmdk.FileBytes, uefi, storageController);
+            var ovfXml = OvfXmlBuilder.Build(stem, Path.GetFileName(vmdkPath), vmdk.CapacityBytes, vmdk.PopulatedBytes, vmdk.FileBytes, profile);
             var ovfBytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(ovfXml);
             File.WriteAllBytes(ovfPath, ovfBytes);
 
@@ -106,12 +280,15 @@ namespace Corpus
             return new OvfExportResult(ovfPath, vmdkPath, mfPath, vmdk.CapacityBytes, vmdk.PopulatedBytes, vmdk.FileBytes);
         }
 
-        public static OvfExportResult ExportOva(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci")
+        public static OvfExportResult ExportOva(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci") =>
+            ExportOva(ovaPath, vmName, volumeLength, writeContent, OvfVmProfile.Resolve(uefi: uefi, controller: storageController));
+
+        public static OvfExportResult ExportOva(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, OvfVmProfile profile)
         {
             var sw = CorpusEventSource.Log.IsEnabled() ? System.Diagnostics.Stopwatch.StartNew() : null;
             try
             {
-                return ExportOvaCore(ovaPath, vmName, volumeLength, writeContent, uefi, storageController);
+                return ExportOvaCore(ovaPath, vmName, volumeLength, writeContent, profile);
             }
             finally
             {
@@ -119,10 +296,11 @@ namespace Corpus
             }
         }
 
-        private static OvfExportResult ExportOvaCore(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, bool uefi = false, string storageController = "ahci")
+        private static OvfExportResult ExportOvaCore(string ovaPath, string vmName, long volumeLength, Action<Stream> writeContent, OvfVmProfile profile)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(ovaPath);
             ArgumentNullException.ThrowIfNull(writeContent);
+            ArgumentNullException.ThrowIfNull(profile);
             var fullOva = Path.GetFullPath(ovaPath);
             var dir = Path.GetDirectoryName(fullOva) ?? ".";
             Directory.CreateDirectory(dir);
@@ -131,7 +309,7 @@ namespace Corpus
             Directory.CreateDirectory(stage);
             try
             {
-                var ovf = ExportOvf(Path.Combine(stage, stem + ".ovf"), stem, volumeLength, writeContent, uefi, storageController);
+                var ovf = ExportOvf(Path.Combine(stage, stem + ".ovf"), stem, volumeLength, writeContent, profile);
                 PackOvaArchive(fullOva, ovf.OvfPath, ovf.ManifestPath, ovf.VmdkPath);
                 return ovf;
             }
@@ -199,14 +377,35 @@ namespace Corpus
 
         // Direct storeless whole-disk export (bypasses chunk store completely):
         // synthesizes Protective MBR + Primary/Backup GPT and streams each non-skipped partition.
+        public static string NormalizeController(string? requested, string? detected = null)
+        {
+            var raw = !string.IsNullOrWhiteSpace(requested) && !string.Equals(requested.Trim(), "auto", StringComparison.OrdinalIgnoreCase)
+                ? requested.Trim()
+                : !string.IsNullOrWhiteSpace(detected) ? detected.Trim() : "ahci";
+            return raw.ToLowerInvariant() switch
+            {
+                "nvme" => "nvme",
+                "lsisas" => "lsisas",
+                "scsi" => "scsi",
+                "sata" or "ahci" => "ahci",
+                _ => "ahci",
+            };
+        }
+
         public static OvfExportResult ExportDiskPlanDirect(
             string format, string outPath, string vmName, DiskCapturePlan plan,
-            IReadOnlyList<string> excludeNames, ILogger log)
+            IReadOnlyList<string> excludeNames, ILogger log) =>
+            ExportDiskPlanDirect(format, outPath, vmName, plan, excludeNames, log, null);
+
+        public static OvfExportResult ExportDiskPlanDirect(
+            string format, string outPath, string vmName, DiskCapturePlan plan,
+            IReadOnlyList<string> excludeNames, ILogger log, OvfVmProfile? profile)
         {
             ArgumentNullException.ThrowIfNull(plan);
             ArgumentNullException.ThrowIfNull(log);
             var layout = BuildLayoutFromPlan(plan);
             var capacity = ComputeDiskCapacity(layout);
+            var resolved = profile ?? OvfVmProfile.Resolve(uefi: true, detectedController: plan.StorageController);
             var partByNum = new Dictionary<int, PartitionImageInput>();
             foreach (var p in plan.Partitions)
                 partByNum[p.PartitionNumber] = p;
@@ -221,8 +420,8 @@ namespace Corpus
                 return format switch
                 {
                     "vmdk" => WrapVmdkResult(outPath, ExportVmdk(outPath, capacity, writer)),
-                    "ovf" => ExportOvf(outPath, vmName, capacity, writer, uefi: true),
-                    "ova" => ExportOva(outPath, vmName, capacity, writer, uefi: true),
+                    "ovf" => ExportOvf(outPath, vmName, capacity, writer, resolved),
+                    "ova" => ExportOva(outPath, vmName, capacity, writer, resolved),
                     _ => throw new ArgumentOutOfRangeException(nameof(format)),
                 };
             }
@@ -330,8 +529,11 @@ namespace Corpus
             var result = sb.ToString().Trim('-');
             return result.Length > 0 ? result : "corpus-disk";
         }
+    }
 
-        private static string BuildOvfXml(string vmName, string vmdkFileName, long capacityBytes, long populatedBytes, long vmdkFileBytes, bool uefi, string storageController = "ahci")
+    internal static class OvfXmlBuilder
+    {
+        public static string Build(string vmName, string vmdkFileName, long capacityBytes, long populatedBytes, long vmdkFileBytes, OvfVmProfile profile)
         {
             var inv = CultureInfo.InvariantCulture;
             var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -371,23 +573,46 @@ namespace Corpus
                 w.WriteEndElement();
                 w.WriteEndElement();
 
-                WriteVirtualSystem(w, ovfNs, rasdNs, vssdNs, vmwNs, vmName, uefi, storageController);
+                if (!string.Equals(profile.NetworkMode, "none", StringComparison.Ordinal))
+                    WriteNetworkSection(w, ovfNs, profile.NetworkMode);
+                WriteVirtualSystem(w, ovfNs, rasdNs, vssdNs, vmwNs, vmName, profile);
                 w.WriteEndElement();
                 w.WriteEndDocument();
             }
             return utf8.GetString(ms.ToArray()) + "\n";
         }
 
-        private static void WriteVirtualSystem(XmlWriter w, string ovfNs, string rasdNs, string vssdNs, string vmwNs, string vmName, bool uefi, string storageController = "ahci")
+        private static string FormatNetworkName(string mode) => mode switch
         {
+            "bridged" => "Bridged",
+            "hostonly" => "HostOnly",
+            _ => "NAT",
+        };
+
+        private static void WriteNetworkSection(XmlWriter w, string ovfNs, string networkMode)
+        {
+            var netName = FormatNetworkName(networkMode);
+            w.WriteStartElement("NetworkSection", ovfNs);
+            w.WriteElementString("Info", ovfNs, "Logical networks used in the package");
+            w.WriteStartElement("Network", ovfNs);
+            w.WriteAttributeString("name", ovfNs, netName);
+            w.WriteElementString("Description", ovfNs, netName + " network");
+            w.WriteEndElement();
+            w.WriteEndElement();
+        }
+
+        private static void WriteVirtualSystem(XmlWriter w, string ovfNs, string rasdNs, string vssdNs, string vmwNs, string vmName, OvfVmProfile profile)
+        {
+            var inv = CultureInfo.InvariantCulture;
             w.WriteStartElement("VirtualSystem", ovfNs);
             w.WriteAttributeString("id", ovfNs, vmName);
             w.WriteElementString("Info", ovfNs, "Corpus exported virtual machine");
             w.WriteElementString("Name", ovfNs, vmName);
 
             w.WriteStartElement("OperatingSystemSection", ovfNs);
-            w.WriteAttributeString("id", ovfNs, "1");
-            w.WriteElementString("Info", ovfNs, "Guest operating system");
+            w.WriteAttributeString("id", ovfNs, profile.GuestOsId);
+            w.WriteAttributeString("osType", vmwNs, profile.GuestOsType);
+            w.WriteElementString("Info", ovfNs, "Microsoft Windows 64-Bit");
             w.WriteEndElement();
 
             w.WriteStartElement("VirtualHardwareSection", ovfNs);
@@ -397,23 +622,88 @@ namespace Corpus
             w.WriteElementString("ElementName", vssdNs, "Virtual Hardware Family");
             w.WriteElementString("InstanceID", vssdNs, "0");
             w.WriteElementString("VirtualSystemIdentifier", vssdNs, vmName);
-            w.WriteElementString("VirtualSystemType", vssdNs, "vmx-14");
+            w.WriteElementString("VirtualSystemType", vssdNs, profile.HardwareVersion);
             w.WriteEndElement();
 
-            WriteHardwareItem(w, ovfNs, rasdNs, "2 virtual CPU(s)", "1", "3", virtualQuantity: "2");
-            WriteHardwareItem(w, ovfNs, rasdNs, "4096MB of memory", "2", "4", allocationUnits: "byte * 2^20", virtualQuantity: "4096");
-            WriteStorageController(w, ovfNs, rasdNs, storageController);
+            WriteHardwareItem(w, ovfNs, rasdNs, $"{profile.CpuCount} virtual CPU(s)", "1", "3", virtualQuantity: profile.CpuCount.ToString(inv));
+            WriteHardwareItem(w, ovfNs, rasdNs, $"{profile.MemoryMb}MB of memory", "2", "4", allocationUnits: "byte * 2^20", virtualQuantity: profile.MemoryMb.ToString(inv));
+            WriteStorageController(w, ovfNs, rasdNs, profile.StorageController);
             WriteHardwareItem(w, ovfNs, rasdNs, "Hard Disk 1", "4", "17", hostResource: "ovf:/disk/vmdisk1", parent: "3", addressOnParent: "0");
-            if (uefi)
-            {
-                w.WriteStartElement("Config", vmwNs);
-                w.WriteAttributeString("required", ovfNs, "false");
-                w.WriteAttributeString("key", vmwNs, "firmware");
-                w.WriteAttributeString("value", vmwNs, "efi");
-                w.WriteEndElement();
-            }
+            WriteOptionalDevicesAndConfigs(w, ovfNs, rasdNs, vmwNs, profile);
 
             w.WriteEndElement();
+            w.WriteEndElement();
+        }
+
+        private static void WriteOptionalDevicesAndConfigs(XmlWriter w, string ovfNs, string rasdNs, string vmwNs, OvfVmProfile profile)
+        {
+            if (!string.Equals(profile.NetworkMode, "none", StringComparison.Ordinal))
+                WriteNetworkAdapter(w, ovfNs, rasdNs, profile.NetworkMode, profile.NicModel);
+            if (profile.EnableUsb)
+                WriteUsbXhciController(w, ovfNs, rasdNs);
+            if (profile.EnableTpm)
+                WriteVirtualTpm(w, ovfNs, rasdNs);
+            if (profile.EnableSound)
+            {
+                WriteVmwConfig(w, ovfNs, vmwNs, "sound.present", "true");
+                WriteVmwConfig(w, ovfNs, vmwNs, "sound.virtualDev", "hdaudio");
+                WriteVmwConfig(w, ovfNs, vmwNs, "sound.autoDetect", "true");
+            }
+            WriteVmwConfig(w, ovfNs, vmwNs, "svga.autodetect", "true");
+            WriteVmwConfig(w, ovfNs, vmwNs, "svga.vramSize", ((long)profile.VramMb * 1024L * 1024L).ToString(CultureInfo.InvariantCulture));
+            if (profile.Enable3d)
+                WriteVmwConfig(w, ovfNs, vmwNs, "mks.enable3d", "true");
+            WriteVmwConfig(w, ovfNs, vmwNs, "tools.syncTime", "TRUE");
+            if (profile.Uefi)
+                WriteVmwConfig(w, ovfNs, vmwNs, "firmware", "efi");
+            if (profile.EnableSecureBoot)
+                WriteVmwConfig(w, ovfNs, vmwNs, "uefi.secureBoot.enabled", "TRUE");
+        }
+
+        private static void WriteNetworkAdapter(XmlWriter w, string ovfNs, string rasdNs, string networkMode, string nicModel)
+        {
+            var subType = string.Equals(nicModel, "vmxnet3", StringComparison.OrdinalIgnoreCase) ? "VmxNet3" : "E1000e";
+            w.WriteStartElement("Item", ovfNs);
+            w.WriteElementString("AddressOnParent", rasdNs, "0");
+            w.WriteElementString("AutomaticAllocation", rasdNs, "true");
+            w.WriteElementString("Connection", rasdNs, FormatNetworkName(networkMode));
+            w.WriteElementString("ElementName", rasdNs, "Network Adapter 1");
+            w.WriteElementString("InstanceID", rasdNs, "5");
+            w.WriteElementString("ResourceSubType", rasdNs, subType);
+            w.WriteElementString("ResourceType", rasdNs, "10");
+            w.WriteEndElement();
+        }
+
+        private static void WriteUsbXhciController(XmlWriter w, string ovfNs, string rasdNs)
+        {
+            w.WriteStartElement("Item", ovfNs);
+            w.WriteAttributeString("required", ovfNs, "false");
+            w.WriteElementString("Address", rasdNs, "0");
+            w.WriteElementString("ElementName", rasdNs, "USB xHCI Controller");
+            w.WriteElementString("InstanceID", rasdNs, "6");
+            w.WriteElementString("ResourceSubType", rasdNs, "vmware.usb.xhci");
+            w.WriteElementString("ResourceType", rasdNs, "23");
+            w.WriteEndElement();
+        }
+
+        private static void WriteVirtualTpm(XmlWriter w, string ovfNs, string rasdNs)
+        {
+            w.WriteStartElement("Item", ovfNs);
+            w.WriteAttributeString("required", ovfNs, "false");
+            w.WriteElementString("AutomaticAllocation", rasdNs, "false");
+            w.WriteElementString("ElementName", rasdNs, "Virtual TPM");
+            w.WriteElementString("InstanceID", rasdNs, "7");
+            w.WriteElementString("ResourceSubType", rasdNs, "vmware.vtpm");
+            w.WriteElementString("ResourceType", rasdNs, "1");
+            w.WriteEndElement();
+        }
+
+        private static void WriteVmwConfig(XmlWriter w, string ovfNs, string vmwNs, string key, string value)
+        {
+            w.WriteStartElement("Config", vmwNs);
+            w.WriteAttributeString("required", ovfNs, "false");
+            w.WriteAttributeString("key", vmwNs, key);
+            w.WriteAttributeString("value", vmwNs, value);
             w.WriteEndElement();
         }
 
@@ -785,12 +1075,10 @@ namespace Corpus
     // Pure-C# streamOptimized VMDK reader for round-trip verification in tests and CLI checks.
     internal static class VmdkVerifier
     {
-        public static byte[] ReadAllBytes(string vmdkPath, long logicalLength)
-        {
-            using var fs = new FileStream(vmdkPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (fs.Length < OvfExporter.SectorSize * 3)
-                throw new InvalidDataException("VMDK file too short");
+        private const long MaxVerifyLogicalBytes = 512L * 1024 * 1024;
 
+        private static byte[] ReadFooterAndGd(FileStream fs, out int numGts, out ulong fileSectors)
+        {
             var footerBuf = new byte[OvfExporter.SectorSize];
             fs.Seek(-2L * OvfExporter.SectorSize, SeekOrigin.End);
             fs.ReadExactly(footerBuf);
@@ -798,20 +1086,29 @@ namespace Corpus
                 throw new InvalidDataException("VMDK footer magic mismatch");
             var capacitySectors = BinaryPrimitives.ReadUInt64LittleEndian(footerBuf.AsSpan(12, 8));
             var gdOffset = BinaryPrimitives.ReadUInt64LittleEndian(footerBuf.AsSpan(56, 8));
-            if (gdOffset == OvfExporter.GdAtEnd)
-                throw new InvalidDataException("VMDK footer has unset gdOffset");
-
-            var totalGrains = (long)(capacitySectors / OvfExporter.GrainSectors);
-            var numGtsLong = (totalGrains + OvfExporter.GtesPerGt - 1) / OvfExporter.GtesPerGt;
+            if (gdOffset == OvfExporter.GdAtEnd) throw new InvalidDataException("VMDK footer has unset gdOffset");
+            var totalGrains = capacitySectors / OvfExporter.GrainSectors;
+            if (totalGrains > (ulong)(long.MaxValue - OvfExporter.GtesPerGt))
+                throw new InvalidDataException("VMDK capacity arithmetic overflow");
+            var numGtsLong = ((long)totalGrains + OvfExporter.GtesPerGt - 1) / OvfExporter.GtesPerGt;
             if (numGtsLong <= 0 || numGtsLong > 1_048_576)
                 throw new InvalidDataException($"VMDK grain table count {numGtsLong} out of bounds");
-            var numGts = (int)numGtsLong;
-            if (gdOffset > (ulong)(fs.Length / OvfExporter.SectorSize))
-                throw new InvalidDataException($"VMDK gdOffset {gdOffset} exceeds file length");
-            var gdRaw = new byte[numGts * 4];
-            fs.Seek((long)(gdOffset * OvfExporter.SectorSize), SeekOrigin.Begin);
+            numGts = (int)numGtsLong;
+            fileSectors = (ulong)(fs.Length / OvfExporter.SectorSize);
+            if (gdOffset >= fileSectors) throw new InvalidDataException($"VMDK gdOffset {gdOffset} exceeds file length");
+            var gdRaw = new byte[checked(numGts * 4)];
+            fs.Seek(checked((long)(gdOffset * (ulong)OvfExporter.SectorSize)), SeekOrigin.Begin);
             fs.ReadExactly(gdRaw);
+            return gdRaw;
+        }
 
+        public static byte[] ReadAllBytes(string vmdkPath, long logicalLength)
+        {
+            if (logicalLength < 0 || logicalLength > MaxVerifyLogicalBytes)
+                throw new InvalidDataException($"VMDK logicalLength {logicalLength} out of bounds (max {MaxVerifyLogicalBytes})");
+            using var fs = new FileStream(vmdkPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (fs.Length < OvfExporter.SectorSize * 3) throw new InvalidDataException("VMDK file too short");
+            var gdRaw = ReadFooterAndGd(fs, out var numGts, out var fileSectors);
             var result = new byte[logicalLength];
             var gtRaw = new byte[OvfExporter.GtesPerGt * 4];
             Span<byte> grainHdr = stackalloc byte[12];
@@ -819,7 +1116,8 @@ namespace Corpus
             {
                 var gtSec = BinaryPrimitives.ReadUInt32LittleEndian(gdRaw.AsSpan(gi * 4, 4));
                 if (gtSec == 0) continue;
-                fs.Seek((long)gtSec * OvfExporter.SectorSize, SeekOrigin.Begin);
+                if (gtSec >= fileSectors) throw new InvalidDataException($"VMDK grain table sector {gtSec} exceeds file length");
+                fs.Seek(checked((long)gtSec * OvfExporter.SectorSize), SeekOrigin.Begin);
                 fs.ReadExactly(gtRaw);
                 ReadGrainTable(fs, gtRaw, gi, grainHdr, result);
             }
@@ -828,6 +1126,7 @@ namespace Corpus
 
         private static void ReadGrainTable(FileStream fs, byte[] gtRaw, int gi, Span<byte> grainHdr, byte[] result)
         {
+            var plain = new byte[OvfExporter.GrainBytes];
             for (var e = 0; e < OvfExporter.GtesPerGt; e++)
             {
                 var grainSec = BinaryPrimitives.ReadUInt32LittleEndian(gtRaw.AsSpan(e * 4, 4));
@@ -838,19 +1137,14 @@ namespace Corpus
                 var compSizeRaw = BinaryPrimitives.ReadUInt32LittleEndian(grainHdr.Slice(8, 4));
                 if (compSizeRaw == 0 || compSizeRaw > OvfExporter.GrainBytes * 2)
                     throw new InvalidDataException($"VMDK grain compressed size {compSizeRaw} out of bounds");
-                var compSize = (int)compSizeRaw;
                 var expectedLba = (ulong)((long)gi * OvfExporter.GtesPerGt + e) * OvfExporter.GrainSectors;
-                if (lba != expectedLba)
-                    throw new InvalidDataException($"VMDK grain LBA mismatch: got {lba}, expected {expectedLba}");
-                var comp = new byte[compSize];
+                if (lba != expectedLba) throw new InvalidDataException($"VMDK grain LBA mismatch: got {lba}, expected {expectedLba}");
+                var comp = new byte[(int)compSizeRaw];
                 fs.ReadExactly(comp);
-                using var ms = new MemoryStream(comp, writable: false);
-                using var zlib = new ZLibStream(ms, CompressionMode.Decompress);
-                var plain = new byte[OvfExporter.GrainBytes];
+                using var zlib = new ZLibStream(new MemoryStream(comp, writable: false), CompressionMode.Decompress);
                 zlib.ReadExactly(plain);
                 var dstOff = (long)lba * OvfExporter.SectorSize;
-                if (dstOff < result.Length)
-                    Buffer.BlockCopy(plain, 0, result, (int)dstOff, (int)Math.Min(plain.Length, result.Length - dstOff));
+                if (dstOff < result.Length) Buffer.BlockCopy(plain, 0, result, (int)dstOff, (int)Math.Min(plain.Length, result.Length - dstOff));
             }
         }
     }

@@ -1,8 +1,11 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -50,93 +53,45 @@ namespace TicTack.Tests
         }
 
         [Fact]
-        public async Task TlsAndPskAuth_SucceedsOnMatch_AndRejectsWrongPsk()
+        public void TlsOptions_DefaultIsTls13Only_AndTls12NeedsExplicitOverride()
         {
-            using var cert = RemoteProto.CreateEphemeralCert();
-            var serverPsk = RemoteProto.ResolvePsk("correct-horse-battery", null, null);
-            var wrongPsk = RemoteProto.ResolvePsk("wrong-key", null, null);
-
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-
-            // 1. Valid PSK succeeds over TLS
-            var s1 = Task.Run(() =>
-            {
-                using var c = listener.AcceptTcpClient();
-                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), cert);
-                RemoteProto.AuthServer(ssl, null, serverPsk);
-            });
-
-            using (var c1 = new TcpClient())
-            {
-                c1.Connect(IPAddress.Loopback, port);
-                using var ssl = RemoteProto.WrapClientTls(c1.GetStream(), "127.0.0.1");
-                RemoteProto.AuthClient(ssl, null, serverPsk);
-            }
-            await s1;
-
-            // 2. Wrong PSK fails closed
-            var s2 = Task.Run(() =>
-            {
-                using var c = listener.AcceptTcpClient();
-                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), cert);
-                Assert.Throws<AuthenticationException>(() => RemoteProto.AuthServer(ssl, null, serverPsk));
-            });
-
-            using (var c2 = new TcpClient())
-            {
-                c2.Connect(IPAddress.Loopback, port);
-                using var ssl = RemoteProto.WrapClientTls(c2.GetStream(), "127.0.0.1");
-                Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(ssl, null, wrongPsk));
-            }
-            await s2;
+            Assert.Equal(SslProtocols.Tls13, default(RemoteTlsOptions).Protocols);
+            Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, new RemoteTlsOptions(false, true).Protocols);
+            Assert.Equal(SslProtocols.Tls13, new RemoteTlsOptions(true, false).Protocols);
         }
 
         [Fact]
-        public async Task TlsSpkiChannelBinding_RejectsMismatchedCertBinding()
+        public void DefaultCert_IsMlDsa87_NeverEcOrRsa_AndNeverFallsBack()
         {
-            using var serverCert = RemoteProto.CreateEphemeralCert();
-            using var mitmCert = RemoteProto.CreateEphemeralCert();
-            var serverBinding = RemoteProto.GetCertSpkiHash(serverCert);
-            var mitmBinding = RemoteProto.GetCertSpkiHash(mitmCert);
-            Assert.NotNull(serverBinding);
-            Assert.NotNull(mitmBinding);
-            Assert.NotEqual(serverBinding, mitmBinding);
+            if (!MLDsa.IsSupported)
+            {
+                Assert.Throws<PlatformNotSupportedException>(() => RemoteProto.CreateEphemeralCert());
+                return;
+            }
+            using var cert = RemoteProto.CreateEphemeralCert();
+            Assert.Equal("2.16.840.1.101.3.4.3.19", cert.PublicKey.Oid.Value);
+            Assert.Null(cert.GetECDsaPublicKey());
+            Assert.Null(cert.GetRSAPublicKey());
+        }
 
-            var psk = RemoteProto.ResolvePsk("binding-test-psk", null, null);
+        internal static async Task RunLoopbackPairAsync(Action<NetworkStream> server, Action<NetworkStream> client)
+        {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
-            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var srv = Task.Run(() => { using var c = listener.AcceptTcpClient(); server(c.GetStream()); });
+            using (var c = new TcpClient()) { c.Connect(IPAddress.Loopback, port); client(c.GetStream()); }
+            await srv;
+        }
 
-            var s1 = Task.Run(() =>
-            {
-                using var c = listener.AcceptTcpClient();
-                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), serverCert);
-                RemoteProto.AuthServer(ssl, null, psk, serverBinding);
-            });
-            using (var c1 = new TcpClient())
-            {
-                c1.Connect(IPAddress.Loopback, port);
-                using var ssl = RemoteProto.WrapClientTls(c1.GetStream(), "127.0.0.1");
-                var clientBinding = RemoteProto.GetCertSpkiHash(((System.Net.Security.SslStream)ssl).RemoteCertificate);
-                RemoteProto.AuthClient(ssl, null, psk, clientBinding);
-            }
-            await s1;
-
-            var s2 = Task.Run(() =>
-            {
-                using var c = listener.AcceptTcpClient();
-                using var ssl = RemoteProto.WrapServerTls(c.GetStream(), serverCert);
-                Assert.Throws<AuthenticationException>(() => RemoteProto.AuthServer(ssl, null, psk, serverBinding));
-            });
-            using (var c2 = new TcpClient())
-            {
-                c2.Connect(IPAddress.Loopback, port);
-                using var ssl = RemoteProto.WrapClientTls(c2.GetStream(), "127.0.0.1");
-                Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(ssl, null, psk, mitmBinding));
-            }
-            await s2;
+        [Fact]
+        public void RsaOverride_ProducesRsa4096Pss_NoEcKey()
+        {
+            using var cert = RemoteProto.CreateEphemeralCert(new RemoteTlsOptions(true, false));
+            using var rsa = cert.GetRSAPublicKey();
+            Assert.NotNull(rsa);
+            Assert.Equal(4096, rsa!.KeySize);
+            Assert.Null(cert.GetECDsaPublicKey());
         }
     }
 }

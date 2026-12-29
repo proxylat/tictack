@@ -3,11 +3,13 @@
 
 Compares current perf-summary.json against a baseline JSON, prints an
 aligned ASCII perf_delta_sum table, and exits non-zero on regressions.
+Replaces baseline automatically when faster with zero warnings on full local runs.
 Stdlib only.
 """
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -238,28 +240,61 @@ def compare(current_path, baseline_path, mode):
     return table, regressions
 
 
+def can_auto_ratchet(cur_obj, base_obj):
+    cur_rt = (cur_obj.get("meta") or {}).get("runtime")
+    base_rt = (base_obj.get("meta") or {}).get("runtime", "jit")
+    if cur_rt == "aot" and base_rt != "aot":
+        return False, ""
+    if len(cur_obj.get("unit_metrics", [])) < len(base_obj.get("unit_metrics", [])):
+        return False, "fewer unit_metrics than baseline"
+    base_suites = {suite for suite, _ in extract_metrics(base_obj)}
+    cur_suites = {suite for suite, _ in extract_metrics(cur_obj)}
+    missing_suites = sorted(base_suites - cur_suites)
+    if missing_suites:
+        return False, f"missing suites: {', '.join(missing_suites)}"
+    return True, ""
+
+
+def _write_baseline(current_path, baseline_path, label):
+    Path(baseline_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(baseline_path).write_text(Path(current_path).read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"{label} {current_path} -> {baseline_path}")
+
+
+def _maybe_auto_ratchet(args, table):
+    if "\n" in table and " WARN" in table:
+        return
+    if " IMPROVED" not in table:
+        return
+    cur_obj = json.loads(Path(args.current).read_text(encoding="utf-8"))
+    base_obj = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+    ok, reason = can_auto_ratchet(cur_obj, base_obj)
+    if not ok:
+        if reason:
+            print(f"WARN: Skipping auto-ratchet ({reason}).", file=sys.stderr)
+        return
+    _write_baseline(args.current, args.baseline, "Auto-ratcheted")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Compare perf-summary.json against baseline")
     ap.add_argument("current", help="Path to current perf-summary.json")
     ap.add_argument("baseline", help="Path to baseline JSON")
     ap.add_argument("--mode", choices=["ci", "lab"], default="ci")
     ap.add_argument("--adopt", action="store_true", help="Copy current summary to baseline path and exit 0")
-    ap.add_argument("--auto-ratchet", action="store_true", help="Auto-adopt locally when PASS with no WARN and at least one IMPROVED")
     args = ap.parse_args(argv)
 
+    auto_ratchet = not (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"))
+
     if args.adopt:
-        Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
-        print(f"Adopted {args.current} -> {args.baseline}")
+        _write_baseline(args.current, args.baseline, "Adopted")
         return
 
     if not Path(args.baseline).is_file():
-        if args.auto_ratchet:
-            Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
-            print(f"Auto-seeded {args.current} -> {args.baseline}")
-            return
-        print(f"No baseline at {args.baseline} — run with --adopt to seed it.")
+        if auto_ratchet:
+            _write_baseline(args.current, args.baseline, "Auto-seeded")
+        else:
+            print(f"No baseline at {args.baseline} — run with --adopt to seed it.")
         return
 
     table, regressions = compare(args.current, args.baseline, args.mode)
@@ -267,16 +302,8 @@ def main(argv):
     if regressions:
         print(f"FAILED: {len(regressions)} regression(s) exceeded {args.mode} gate.", file=sys.stderr)
         sys.exit(1)
-
-    if args.auto_ratchet:
-        has_warn = "\n" in table and " WARN" in table
-        has_imp = " IMPROVED" in table
-        cur_obj = json.loads(Path(args.current).read_text(encoding="utf-8"))
-        base_obj = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-        keeps_unit = len(cur_obj.get("unit_metrics", [])) >= len(base_obj.get("unit_metrics", []))
-        if not has_warn and has_imp and keeps_unit:
-            Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
-            print(f"Auto-ratcheted {args.current} -> {args.baseline}")
+    if auto_ratchet:
+        _maybe_auto_ratchet(args, table)
 
 
 if __name__ == "__main__":

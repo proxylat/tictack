@@ -10,7 +10,6 @@ using BenchmarkDotNet.Attributes;
 namespace TicTack.Benchmarks;
 
 [MemoryDiagnoser]
-[MediumRunJob]
 public class FilterBenchmarks
 {
     private static readonly string[] Patterns =
@@ -55,7 +54,6 @@ public class FilterBenchmarks
 }
 
 [MemoryDiagnoser]
-[ShortRunJob]
 public class FileActionArgsBenchmarks
 {
     private const string SourceBase = "/data/src";
@@ -89,8 +87,7 @@ public class FileActionArgsBenchmarks
 }
 
 [MemoryDiagnoser]
-[MediumRunJob]
-public sealed class StateDbBenchmarks : IDisposable
+public class StateDbBenchmarks : IDisposable
 {
     private const int Rows = 151_000;
     private string _dir = null!;
@@ -124,7 +121,11 @@ public sealed class StateDbBenchmarks : IDisposable
         try { Directory.Delete(_dir, true); } catch { }
     }
 
-    public void Dispose() => _db?.Dispose();
+    public void Dispose()
+    {
+        _db?.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Benchmark]
     public async Task UpsertBatch1000() => await _db.UpsertBatchAsync(_batch);
@@ -143,8 +144,7 @@ public sealed class StateDbBenchmarks : IDisposable
 }
 
 [MemoryDiagnoser]
-[MediumRunJob]
-public sealed class WarmPathBenchmarks : IDisposable
+public class WarmPathBenchmarks : IDisposable
 {
     private const int N = 1000;
     private string _dir = null!;
@@ -183,7 +183,11 @@ public sealed class WarmPathBenchmarks : IDisposable
         try { Directory.Delete(_dir, true); } catch { }
     }
 
-    public void Dispose() => _db?.Dispose();
+    public void Dispose()
+    {
+        _db?.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Benchmark(OperationsPerInvoke = N)]
     public int TryReadLoop()
@@ -222,7 +226,6 @@ public sealed class WarmPathBenchmarks : IDisposable
 }
 
 [MemoryDiagnoser]
-[ShortRunJob]
 public class DriveGuardBenchmarks
 {
     private List<(string Root, bool Ready)> _mounts = null!;
@@ -256,7 +259,6 @@ public class DriveGuardBenchmarks
 }
 
 [MemoryDiagnoser]
-[MediumRunJob]
 public class ReadyQueueBenchmarks
 {
     private ReadyDrain _drain = null!;

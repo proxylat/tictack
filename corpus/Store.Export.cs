@@ -99,30 +99,37 @@ namespace Corpus
             }
         }
 
-        public OvfExportResult ExportOvf(int generation, string outPath, string storageController = "ahci")
+        public OvfExportResult ExportOvf(int generation, string outPath, string storageController = "ahci") =>
+            ExportOvf(generation, outPath, OvfVmProfile.Resolve(uefi: false, controller: storageController));
+
+        public OvfExportResult ExportOvf(int generation, string outPath, OvfVmProfile profile)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var manifest = GetManifest(generation);
-            var r = OvfExporter.ExportOvf(outPath, manifest.Name, manifest.VolumeLength, content => ExportToStream(generation, content), storageController: storageController);
+            var r = OvfExporter.ExportOvf(outPath, manifest.Name, manifest.VolumeLength, content => ExportToStream(generation, content), profile);
             _log.Info($"exported snapshot {generation} ({manifest.Chunks.Count} chunks) to OVF {r.OvfPath} (+ {Path.GetFileName(r.VmdkPath)}, {Path.GetFileName(r.ManifestPath)})");
             return r;
         }
 
-        public OvfExportResult ExportOva(int generation, string outPath, string storageController = "ahci")
+        public OvfExportResult ExportOva(int generation, string outPath, string storageController = "ahci") =>
+            ExportOva(generation, outPath, OvfVmProfile.Resolve(uefi: false, controller: storageController));
+
+        public OvfExportResult ExportOva(int generation, string outPath, OvfVmProfile profile)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var manifest = GetManifest(generation);
-            try
+            return RunCleanupExport(outPath, () =>
             {
-                var r = OvfExporter.ExportOva(outPath, manifest.Name, manifest.VolumeLength, content => ExportToStream(generation, content), storageController: storageController);
+                var r = OvfExporter.ExportOva(outPath, manifest.Name, manifest.VolumeLength, content => ExportToStream(generation, content), profile);
                 _log.Info($"exported snapshot {generation} ({manifest.Chunks.Count} chunks) to OVA {outPath}");
                 return r;
-            }
-            catch (Exception ex)
-            {
-                DeletePartialExport(outPath, ex);
-                throw;
-            }
+            });
+        }
+
+        private T RunCleanupExport<T>(string outPath, Func<T> work)
+        {
+            try { return work(); }
+            catch (Exception ex) { DeletePartialExport(outPath, ex); throw; }
         }
 
         public DiskLayout GetLayout(int layoutGen)
@@ -152,18 +159,30 @@ namespace Corpus
             catch (Exception ex) { DeletePartialExport(outPath, ex); throw; }
         }
 
-        public OvfExportResult ExportDiskOvf(int layoutGen, string outPath, bool skipRecovery = false, string storageController = "ahci")
+        public OvfExportResult ExportDiskOvf(int layoutGen, string outPath, bool skipRecovery = false, string? storageController = null)
+        {
+            var layout = GetLayout(layoutGen);
+            return ExportDiskOvf(layoutGen, outPath, skipRecovery, OvfVmProfile.Resolve(uefi: true, controller: storageController, detectedController: layout.StorageController));
+        }
+
+        public OvfExportResult ExportDiskOvf(int layoutGen, string outPath, bool skipRecovery, OvfVmProfile profile)
         {
             var layout = GetLayout(layoutGen);
             if (skipRecovery) DiskCapture.ApplyCaptureFilters(layout, skipRecovery: true, null, _log);
             var capacity = OvfExporter.ComputeDiskCapacity(layout);
             var r = OvfExporter.ExportOvf(outPath, $"disk{layout.DiskNumber}", capacity,
-                s => GptWriter.WriteWholeDisk(s, layout, capacity, (gen, dst) => ExportToStream(gen, dst)), uefi: true, storageController: storageController);
-            _log.Info($"exported disk layout {layoutGen} ({layout.Partitions.Count} partitions, UEFI/GPT) to OVF {r.OvfPath}");
+                s => GptWriter.WriteWholeDisk(s, layout, capacity, (gen, dst) => ExportToStream(gen, dst)), profile);
+            _log.Info($"exported disk layout {layoutGen} ({layout.Partitions.Count} partitions, UEFI/GPT, hw={profile.HardwareVersion}, controller={profile.StorageController}) to OVF {r.OvfPath}");
             return r;
         }
 
-        public OvfExportResult ExportDiskOva(int layoutGen, string outPath, bool skipRecovery = false, string storageController = "ahci")
+        public OvfExportResult ExportDiskOva(int layoutGen, string outPath, bool skipRecovery = false, string? storageController = null)
+        {
+            var layout = GetLayout(layoutGen);
+            return ExportDiskOva(layoutGen, outPath, skipRecovery, OvfVmProfile.Resolve(uefi: true, controller: storageController, detectedController: layout.StorageController));
+        }
+
+        public OvfExportResult ExportDiskOva(int layoutGen, string outPath, bool skipRecovery, OvfVmProfile profile)
         {
             var layout = GetLayout(layoutGen);
             if (skipRecovery) DiskCapture.ApplyCaptureFilters(layout, skipRecovery: true, null, _log);
@@ -171,8 +190,8 @@ namespace Corpus
             try
             {
                 var r = OvfExporter.ExportOva(outPath, $"disk{layout.DiskNumber}", capacity,
-                    s => GptWriter.WriteWholeDisk(s, layout, capacity, (gen, dst) => ExportToStream(gen, dst)), uefi: true, storageController: storageController);
-                _log.Info($"exported disk layout {layoutGen} ({layout.Partitions.Count} partitions, UEFI/GPT) to OVA {outPath}");
+                    s => GptWriter.WriteWholeDisk(s, layout, capacity, (gen, dst) => ExportToStream(gen, dst)), profile);
+                _log.Info($"exported disk layout {layoutGen} ({layout.Partitions.Count} partitions, UEFI/GPT, hw={profile.HardwareVersion}, controller={profile.StorageController}) to OVA {outPath}");
                 return r;
             }
             catch (Exception ex) { DeletePartialExport(outPath, ex); throw; }
@@ -235,6 +254,8 @@ namespace Corpus
             FlushDecodeBatch(manifest, pending, output, ref reported, progress);
         }
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> RepairLocks = new(StringComparer.OrdinalIgnoreCase);
+
         private void FlushDecodeBatch(
             SnapshotManifest manifest,
             List<(string DigestHex, long Size, string? PackPath, long PackOffset, int StoredBytes)> batch,
@@ -254,7 +275,10 @@ namespace Corpus
                     plain = Compression.Decode(blob.Payload, blob.Codec);
                     if (plain.Length != item.Size || !string.Equals(ChunkId.ToHex(ChunkId.ComputeId(plain, _key)), item.DigestHex, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!PackEcc.TryRepairPack(resolvedPack))
+                        bool repaired;
+                        lock (RepairLocks.GetOrAdd(Path.GetFullPath(resolvedPack), _ => new object()))
+                            repaired = PackEcc.TryRepairPack(resolvedPack);
+                        if (!repaired)
                             throw new InvalidDataException($"chunk {item.DigestHex} of snapshot {manifest.Generation} failed digest/size verification");
                         blob = PackReader.ReadBlob(resolvedPack, item.PackOffset, item.StoredBytes);
                         plain = Compression.Decode(blob.Payload, blob.Codec);
@@ -380,7 +404,9 @@ namespace Corpus
             byte[] plain;
             try
             {
-                var blob = PackReader.ReadBlob(_packCache.Resolve(Path.Combine(_packsDir, row.Pack)), row.PackOffset, (int)row.StoredBytes);
+                var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                var blob = PackReader.ReadBlob(_packCache.Resolve(packPath), row.PackOffset, storedBytes);
                 plain = Compression.Decode(blob.Payload, blob.Codec);
             }
             catch (Exception ex)
@@ -406,12 +432,19 @@ namespace Corpus
         // unrecoverable; the caller keeps its own error. Never throws.
         private byte[]? TryEccSecondChance(ChunkRow row, ManifestEntry entry, byte[] digest)
         {
-            var packPath = Path.Combine(_packsDir, row.Pack);
+            string packPath;
+            int storedBytes;
+            try
+            {
+                packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+            }
+            catch { return null; }
             if (!PackEcc.TryRepairPack(packPath))
                 return null;
             try
             {
-                var blob = PackReader.ReadBlob(packPath, row.PackOffset, (int)row.StoredBytes);
+                var blob = PackReader.ReadBlob(packPath, row.PackOffset, storedBytes);
                 var plain = Compression.Decode(blob.Payload, blob.Codec);
                 if (plain.Length != entry.Size
                     || !CryptographicOperations.FixedTimeEquals(ChunkId.ComputeId(plain, _key), digest))
@@ -439,10 +472,16 @@ namespace Corpus
             var known = new HashSet<int>();
             foreach (var (gen, _) in ManifestStore.List(_manifestsDir))
                 known.Add(gen);
+            var visited = new HashSet<int> { generation };
             var current = LoadGeneration(generation);
             while (current.ParentGeneration > 0)
             {
                 var parentGen = current.ParentGeneration;
+                if (!visited.Add(parentGen))
+                {
+                    _log.Error($"snapshot {generation} chain: cyclic ParentGeneration detected at gen {parentGen}");
+                    return false;
+                }
                 if (!known.Contains(parentGen))
                 {
                     _log.Error($"snapshot {generation} chain: provenance gap (parent gen {parentGen} of gen {current.Generation} missing; standalone verify of the target still passes)");

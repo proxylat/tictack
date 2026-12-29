@@ -281,19 +281,23 @@ public class ExecutorTests : IDisposable
         Assert.True(result.Success);
     }
 
+    private Task<ActionResult> RunRenameAsync(string newRel, string oldRel, IDeletionStrategy? deletion = null, IVersioningStrategy? versioning = null)
+    {
+        var action = deletion != null
+            ? new RenameAction(deletion, new RecordingLogger()) { Versioning = versioning }
+            : new RenameAction() { Versioning = versioning };
+        var ev = new FileChangedEventArgs(ChangeType.Renamed, Src(newRel), Src(oldRel));
+        return action.ExecuteAsync(new FileActionArgs(ev, _srcDir, _dstDir), CancellationToken.None);
+    }
+
     [Fact]
     public async Task RenameAction_DirCollision_WithoutStrategy_PreservesOldTree()
     {
         Directory.CreateDirectory(Dst("old"));
         File.WriteAllText(Path.Combine(Dst("old"), "keep.txt"), "x");
         Directory.CreateDirectory(Dst("new"));
-
-        var action = new RenameAction();
-        var e = new FileChangedEventArgs(ChangeType.Renamed, Src("new"), Src("old"));
-        var result = await action.ExecuteAsync(new FileActionArgs(e, _srcDir, _dstDir), CancellationToken.None);
-
+        var result = await RunRenameAsync("new", "old");
         Assert.False(result.Success);
-        Assert.True(Directory.Exists(Dst("old")));
         Assert.True(File.Exists(Path.Combine(Dst("old"), "keep.txt")));
     }
 
@@ -303,12 +307,8 @@ public class ExecutorTests : IDisposable
         Directory.CreateDirectory(Dst("old"));
         File.WriteAllText(Path.Combine(Dst("old"), "gone.txt"), "x");
         Directory.CreateDirectory(Dst("new"));
-
         var deletion = new RecordingDeletion(new MirrorDeletion());
-        var action = new RenameAction(deletion, new RecordingLogger());
-        var e = new FileChangedEventArgs(ChangeType.Renamed, Src("new"), Src("old"));
-        var result = await action.ExecuteAsync(new FileActionArgs(e, _srcDir, _dstDir), CancellationToken.None);
-
+        var result = await RunRenameAsync("new", "old", deletion);
         Assert.True(result.Success);
         Assert.False(Directory.Exists(Dst("old")));
         Assert.Single(deletion.Calls);
@@ -320,11 +320,7 @@ public class ExecutorTests : IDisposable
         Directory.CreateDirectory(Dst("old"));
         File.WriteAllText(Path.Combine(Dst("old"), "keep.txt"), "archive me");
         Directory.CreateDirectory(Dst("new"));
-
-        var action = new RenameAction(new ArchiveDeletion(Path.Combine(_dstDir, ".archive"), _dstDir), new RecordingLogger());
-        var e = new FileChangedEventArgs(ChangeType.Renamed, Src("new"), Src("old"));
-        var result = await action.ExecuteAsync(new FileActionArgs(e, _srcDir, _dstDir), CancellationToken.None);
-
+        var result = await RunRenameAsync("new", "old", new ArchiveDeletion(Path.Combine(_dstDir, ".archive"), _dstDir));
         Assert.True(result.Success);
         Assert.True(File.Exists(Path.Combine(_dstDir, ".archive", "old", "keep.txt")));
     }
@@ -334,14 +330,80 @@ public class ExecutorTests : IDisposable
     {
         File.WriteAllText(Dst("old.txt"), "old");
         File.WriteAllText(Dst("new.txt"), "new");
-
-        var action = new RenameAction();
-        var e = new FileChangedEventArgs(ChangeType.Renamed, Src("new.txt"), Src("old.txt"));
-        var result = await action.ExecuteAsync(new FileActionArgs(e, _srcDir, _dstDir), CancellationToken.None);
-
+        var result = await RunRenameAsync("new.txt", "old.txt");
         Assert.False(result.Success);
         Assert.Equal("old", File.ReadAllText(Dst("old.txt")));
         Assert.Equal("new", File.ReadAllText(Dst("new.txt")));
+    }
+
+    [Fact]
+    public async Task RenameAction_FileCollision_WithVersioning_SavesToVersionsNotArchive()
+    {
+        File.WriteAllText(Dst("old.txt"), "new-body");
+        File.WriteAllText(Dst("target.txt"), "old-body");
+        var archiveDir = Path.Combine(_dstDir, ".archive");
+        var versionsDir = Path.Combine(_dstDir, ".versions");
+        var result = await RunRenameAsync("target.txt", "old.txt",
+            new ArchiveDeletion(archiveDir, _dstDir), new TimestampVersioning(versionsDir, _dstDir, keepLast: 5));
+        Assert.True(result.Success);
+        Assert.False(File.Exists(Dst("old.txt")));
+        Assert.Equal("new-body", File.ReadAllText(Dst("target.txt")));
+        Assert.False(Directory.Exists(archiveDir));
+        var versions = Directory.GetFiles(versionsDir, "*", SearchOption.AllDirectories);
+        Assert.Single(versions);
+        Assert.Equal("old-body", File.ReadAllText(versions[0]));
+    }
+
+    [Fact]
+    public async Task RenameAction_FileCollision_WithNoVersioning_OverwritesInPlaceWithoutArchiving()
+    {
+        File.WriteAllText(Dst("old.txt"), "new-body");
+        File.WriteAllText(Dst("target.txt"), "old-body");
+        var archiveDir = Path.Combine(_dstDir, ".archive");
+        var result = await RunRenameAsync("target.txt", "old.txt",
+            new ArchiveDeletion(archiveDir, _dstDir), new NoVersioning());
+        Assert.True(result.Success);
+        Assert.False(File.Exists(Dst("old.txt")));
+        Assert.Equal("new-body", File.ReadAllText(Dst("target.txt")));
+        Assert.False(Directory.Exists(archiveDir));
+    }
+
+    [Fact]
+    public void DurableIo_NestedDirAndAtomicCommit_PreservesDurabilityInvariants()
+    {
+        var nested = Path.Combine(_dstDir, "lvl1", "lvl2", "lvl3");
+        Assert.True(DurableIo.EnsureDirectoryDurable(nested, _dstDir));
+        Assert.True(Directory.Exists(nested));
+        Assert.True(DurableIo.EnsureDirectoryDurable(nested, _dstDir));
+
+        var target = Path.Combine(nested, "ro-target.txt");
+        var tmp = target + ".tictack.tmp";
+        File.WriteAllText(target, "old-ro");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        File.WriteAllText(tmp, "new-atomic");
+        DurableIo.FlushFilePath(tmp);
+
+        DurableIo.CommitTempFile(tmp, target, overwrite: true);
+        Assert.Equal("new-atomic", File.ReadAllText(target));
+        Assert.False(File.Exists(tmp));
+
+        var marker = Path.Combine(_dstDir, "nested-marker", ".tictack-churn-hold");
+        DurableIo.WriteAtomicText(marker, "hold-body");
+        Assert.Equal("hold-body", File.ReadAllText(marker));
+        Assert.False(File.Exists(marker + ".tictack.tmp"));
+    }
+
+    [Fact]
+    public void DurableIo_PurgePoisonedTemp_RemovesTempAndResumeSidecar()
+    {
+        var tmp = Dst("poison.bin.tictack.tmp");
+        var resume = tmp + ".resume";
+        File.WriteAllText(tmp, "partial");
+        File.WriteAllText(resume, "100|1|50");
+
+        DurableIo.PurgePoisonedTemp(tmp);
+        Assert.False(File.Exists(tmp));
+        Assert.False(File.Exists(resume));
     }
 
     private sealed class StubDeletion : IDeletionStrategy

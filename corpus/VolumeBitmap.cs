@@ -115,9 +115,12 @@ namespace Corpus
                 var start = BitConverter.ToInt64(outBuf, 0);
                 var size = BitConverter.ToInt64(outBuf, 8);
                 var valid = WindowBits(ok, size, ret);
-                if (valid == 0) break;
+                if (valid <= 0) break;
                 AppendRuns(runs, start, outBuf, 16, ret - 16, valid);
-                lcn = start + valid;
+                var nextLcn = checked(start + valid);
+                if (nextLcn <= lcn)
+                    throw new IOException($"FSCTL_GET_VOLUME_BITMAP made no forward progress @LCN {lcn}");
+                lcn = nextLcn;
             }
             return runs;
         }
@@ -125,8 +128,12 @@ namespace Corpus
         // Returned bit count per window. On success BitmapSize is authoritative
         // (clamped to what fits); on MORE_DATA BitmapSize is the total remaining,
         // so the count comes from the filled prefix instead. Pure for tests.
-        internal static long WindowBits(bool ok, long bitmapSize, int ret) =>
-            ok ? Math.Min(bitmapSize, (long)(ret - 16) * 8) : (long)(ret - 16) * 8;
+        internal static long WindowBits(bool ok, long bitmapSize, int ret)
+        {
+            if (ret < 16 || bitmapSize < 0) return 0;
+            long maxBits = (long)(ret - 16) * 8;
+            return ok ? Math.Min(bitmapSize, maxBits) : maxBits;
+        }
 
         // Pure bit→run parser: buf holds bitmap bytes for validBits clusters
         // starting at startLcn, LSB-first per NTFS.

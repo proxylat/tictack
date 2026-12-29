@@ -20,7 +20,7 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 Pull requests run these checks (secret scans and commit policy also run on direct pushes to `main`):
 
 - Zero-warning Release builds and formatting verification.
-- 10 structural rules via `ast-grep` (blocks warning suppressions, shell execution, TLS bypasses, secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs).
+- 12 structural rules via `ast-grep` (blocks warning suppressions, shell execution, TLS bypasses, TLS 1.2, banned elliptic curves, secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs).
 - Semgrep security scan on C# code with inline ignores disabled.
 - Secret scans (Gitleaks and TruffleHog) and commit policy.
 - Workflow security and SHA-pin verification (`zizmor` and `pinact`).
@@ -28,5 +28,5 @@ Pull requests run these checks (secret scans and commit policy also run on direc
 - SharpFuzz smoke harness and Stryker.NET mutation testing (80% minimum score).
 - Microsoft BinSkim PE/ELF binary hardening checks on NativeAOT release binaries (`release.yml`).
 - Windows Application Verifier (`perf/windows/run-appverif.ps1`) runtime handle, heap, lock, and TLS checks in the Windows 11 lab.
-- Local code-structure delta checks via `./perf/verify-commit.sh`.
+- Local security, policy, and code-structure delta checks via `./perf/verify-commit.sh` (delegates to `lab-check --full` + `--project-only`; perf runs via `lab-check --perf-only`).
 

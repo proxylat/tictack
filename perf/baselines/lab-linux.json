@@ -1,0 +1,3154 @@
+{
+  "schema": "tictack.perf.v1",
+  "meta": {
+    "timestamp": "20261229-040417",
+    "os": "linux",
+    "arch": "x86_64",
+    "cpus": 6,
+    "mode": "lab",
+    "runtime": "jit",
+    "git_sha": "cba58cf",
+    "pmu": "unlocked",
+    "cache_dropped": false
+  },
+  "quality": {
+    "build_warnings": 0,
+    "tests_failed": 0,
+    "semgrep_findings": null,
+    "ast_grep_findings": null,
+    "ripwire_gating": null
+  },
+  "perf_stat": {},
+  "wpa": {},
+  "procmon": [],
+  "workloads": [
+    {
+      "id": "tt-idle",
+      "target": "TicTackSv",
+      "name": "idle",
+      "phase": "idle",
+      "elapsed_ms": 8273.82,
+      "samples_ms": [
+        8273.82
+      ],
+      "cpu_1c_pct": 12.09,
+      "cpu_all_pct": 2.02,
+      "private_mb": 10.1,
+      "peak_ws_mb": 56.1,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 40960,
+      "handles": 0,
+      "threads": 16,
+      "mbps": null,
+      "stats": {
+        "calls": 1,
+        "total_ms": 8273.82,
+        "avg_ms": 8273.82,
+        "med_ms": 8273.82,
+        "min_ms": 8273.82,
+        "max_ms": 8273.82,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "System.Runtime",
+          "TicTack"
+        ],
+        "gc_gen0": 0,
+        "gc_gen1": 0,
+        "gc_gen2": 0,
+        "gc_pause_pct": 0.0,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 16,
+        "thread_states": "Sl+:15, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 0,
+        "top_managed_frame": "TicTackSv!TicTack.Program.RunCli",
+        "counters": {
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 42.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 2121728.0,
+            "last": 2121728.0,
+            "min": 2121728.0,
+            "max": 2121728.0,
+            "avg": 2121728.0,
+            "sum": 14852096.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 4.0,
+            "last": 4.0,
+            "min": 4.0,
+            "max": 4.0,
+            "avg": 4.0,
+            "sum": 28.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 456.0,
+            "last": 456.0,
+            "min": 456.0,
+            "max": 456.0,
+            "avg": 456.0,
+            "sum": 3192.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 6720.0,
+            "last": 6720.0,
+            "min": 6720.0,
+            "max": 6720.0,
+            "avg": 6720.0,
+            "sum": 47040.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 58683392.0,
+            "last": 58822656.0,
+            "min": 58683392.0,
+            "max": 58822656.0,
+            "avg": 58802761.14285714,
+            "sum": 411619328.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 41.0,
+            "last": 41.0,
+            "min": 41.0,
+            "max": 41.0,
+            "avg": 41.0,
+            "sum": 287.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 5.0,
+            "last": 5.0,
+            "min": 5.0,
+            "max": 5.0,
+            "avg": 5.0,
+            "sum": 35.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 560.0,
+            "last": 560.0,
+            "min": 560.0,
+            "max": 560.0,
+            "avg": 560.0,
+            "sum": 3920.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 520024.0,
+            "last": 520024.0,
+            "min": 520024.0,
+            "max": 520024.0,
+            "avg": 520024.0,
+            "sum": 3640168.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 8184.0,
+            "last": 8184.0,
+            "min": 8184.0,
+            "max": 8184.0,
+            "avg": 8184.0,
+            "sum": 57288.0,
+            "samples": 7
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 515.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 515.0,
+            "avg": 85.83333333333333,
+            "sum": 515.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 23.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 23.0,
+            "avg": 3.8333333333333335,
+            "sum": 23.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 54704.0,
+            "last": 28432.0,
+            "min": 28432.0,
+            "max": 54704.0,
+            "avg": 36441.333333333336,
+            "sum": 218648.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.007182900000000103,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.007182900000000103,
+            "avg": 0.0011971500000000173,
+            "sum": 0.007182900000000103,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 0.01109899999999997,
+            "last": 0.0018080000000000318,
+            "min": 0.0017020000000000923,
+            "max": 0.01109899999999997,
+            "avg": 0.003655499999999997,
+            "sum": 0.02193299999999998,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.0014510000000000078,
+            "last": 0.0004599999999999882,
+            "min": 0.0003100000000000047,
+            "max": 0.0017280000000000073,
+            "avg": 0.0007843333333333313,
+            "sum": 0.004705999999999988,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Files copied (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 7
+          },
+          "TicTack/Bytes copied (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Copy errors (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Lock waits (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Lock timeouts (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Copy time (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Fsync time (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Directory walk (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/USN journal read (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/StateDb batch (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Hash verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Versioning (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Deletion (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Scrub (ms)": {
+            "first": 40.56660079956055,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 40.56660079956055,
+            "avg": 6.761100133260091,
+            "sum": 40.56660079956055,
+            "samples": 6
+          },
+          "TicTack/Pending events": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          },
+          "TicTack/Deferred holds (Count)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "tt-cold",
+      "target": "TicTackSv",
+      "name": "cold-initial-3000",
+      "phase": "load",
+      "elapsed_ms": 271442.24,
+      "samples_ms": [
+        271442.24
+      ],
+      "cpu_1c_pct": 2.79,
+      "cpu_all_pct": 0.47,
+      "private_mb": 20.3,
+      "peak_ws_mb": 71.2,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 0,
+      "threads": 19,
+      "mbps": 0.0,
+      "stats": {
+        "calls": 1,
+        "total_ms": 271442.24,
+        "avg_ms": 271442.24,
+        "med_ms": 271442.24,
+        "min_ms": 271442.24,
+        "max_ms": 271442.24,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "System.Runtime",
+          "TicTack"
+        ],
+        "gc_gen0": 2,
+        "gc_gen1": 1,
+        "gc_gen2": 0,
+        "gc_pause_pct": 0.0,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 13,
+        "thread_states": "Sl+:12, Dl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 30,
+        "top_managed_frame": "TicTackSv!TicTack.Program.<Main>",
+        "counters": {
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 360.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 2187264.0,
+            "last": 8802304.0,
+            "min": 2187264.0,
+            "max": 8802304.0,
+            "avg": 8610133.333333334,
+            "sum": 516608000.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 4.0,
+            "max": 7.0,
+            "avg": 6.5,
+            "sum": 390.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 6456.0,
+            "last": 15072.0,
+            "min": 6456.0,
+            "max": 15072.0,
+            "avg": 14928.4,
+            "sum": 895704.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 224.0,
+            "min": 0.0,
+            "max": 224.0,
+            "avg": 207.46666666666667,
+            "sum": 12448.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 456.0,
+            "last": 187216.0,
+            "min": 456.0,
+            "max": 300176.0,
+            "avg": 193016.13333333333,
+            "sum": 11580968.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 62132224.0,
+            "last": 65974272.0,
+            "min": 62132224.0,
+            "max": 66035712.0,
+            "avg": 65813640.53333333,
+            "sum": 3948818432.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 41.0,
+            "last": 41.0,
+            "min": 41.0,
+            "max": 41.0,
+            "avg": 41.0,
+            "sum": 2460.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 5.0,
+            "last": 5.0,
+            "min": 5.0,
+            "max": 5.0,
+            "avg": 5.0,
+            "sum": 300.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 507480.0,
+            "last": 904752.0,
+            "min": 507480.0,
+            "max": 904752.0,
+            "avg": 898130.8,
+            "sum": 53887848.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 917896.0,
+            "min": 0.0,
+            "max": 917896.0,
+            "avg": 850146.5333333333,
+            "sum": 51008792.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 8184.0,
+            "last": 24528.0,
+            "min": 8184.0,
+            "max": 24528.0,
+            "avg": 24255.6,
+            "sum": 1455336.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 560.0,
+            "last": 316728.0,
+            "min": 560.0,
+            "max": 316728.0,
+            "avg": 311458.5333333333,
+            "sum": 18687512.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 453296.0,
+            "min": 0.0,
+            "max": 453296.0,
+            "avg": 445741.06666666665,
+            "sum": 26744464.0,
+            "samples": 60
+          },
+          "TicTack/Files copied (Count / 1 sec)": {
+            "first": 74.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 142.0,
+            "avg": 15.067796610169491,
+            "sum": 889.0,
+            "samples": 59
+          },
+          "TicTack/Bytes copied (B / 1 sec)": {
+            "first": 179968.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 345344.0,
+            "avg": 36644.8813559322,
+            "sum": 2162048.0,
+            "samples": 59
+          },
+          "TicTack/Copy errors (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Lock waits (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Lock timeouts (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Copy time (ms)": {
+            "first": 0.9354121496246474,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.9354121496246474,
+            "avg": 0.040951039834763205,
+            "sum": 2.416111350251029,
+            "samples": 59
+          },
+          "TicTack/Fsync time (ms)": {
+            "first": 14.514190629323323,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 15294.3681640625,
+            "avg": 263.6395873450175,
+            "sum": 15554.735653356032,
+            "samples": 59
+          },
+          "TicTack/Directory walk (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/USN journal read (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/StateDb batch (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 22.22559928894043,
+            "avg": 0.3767050726939056,
+            "sum": 22.22559928894043,
+            "samples": 59
+          },
+          "TicTack/Hash verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Versioning (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Deletion (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Scrub (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Pending events": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Deferred holds (Count)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 515.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 3533.0,
+            "avg": 72.37288135593221,
+            "sum": 4270.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 23.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 43.0,
+            "avg": 1.1355932203389831,
+            "sum": 67.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.006943,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.006943,
+            "avg": 0.00019840677966101697,
+            "sum": 0.011706000000000001,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 2475416.0,
+            "last": 39032.0,
+            "min": 21800.0,
+            "max": 2817888.0,
+            "avg": 320357.1525423729,
+            "sum": 18901072.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.006685000000000052,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.020412600000000003,
+            "avg": 0.0004910949152542385,
+            "sum": 0.028974600000000073,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 6.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 7.0,
+            "avg": 0.5084745762711864,
+            "sum": 30.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.17652400000000001,
+            "last": 0.0016860000000000763,
+            "min": 0.0003909999999999192,
+            "max": 0.203793,
+            "avg": 0.02274842372881356,
+            "sum": 1.342157,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 0.07164899999999996,
+            "last": 0.0006740000000000634,
+            "min": 0.0,
+            "max": 0.07164899999999996,
+            "avg": 0.007164610169491527,
+            "sum": 0.4227120000000001,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 309.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 329.0,
+            "avg": 35.101694915254235,
+            "sum": 2071.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 1.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.01694915254237288,
+            "sum": 1.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.03389830508474576,
+            "sum": 2.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          }
+        }
+      }
+    },
+    {
+      "id": "tt-warm",
+      "target": "TicTackSv",
+      "name": "warm-noop-3000",
+      "phase": "load",
+      "elapsed_ms": 34024.09,
+      "samples_ms": [
+        34024.09
+      ],
+      "cpu_1c_pct": 4.97,
+      "cpu_all_pct": 0.83,
+      "private_mb": 18.1,
+      "peak_ws_mb": 68.1,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 97,
+      "threads": 18,
+      "mbps": null,
+      "stats": {
+        "calls": 1,
+        "total_ms": 34024.09,
+        "avg_ms": 34024.09,
+        "med_ms": 34024.09,
+        "min_ms": 34024.09,
+        "max_ms": 34024.09,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "System.Runtime",
+          "TicTack"
+        ],
+        "gc_gen0": 1,
+        "gc_gen1": 0,
+        "gc_gen2": 0,
+        "gc_pause_pct": 0.01,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 5,
+        "thread_states": "Sl+:4, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 0,
+        "top_managed_frame": null,
+        "counters": {
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 7032.0,
+            "last": 7032.0,
+            "min": 7032.0,
+            "max": 7032.0,
+            "avg": 7032.0,
+            "sum": 232056.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 32.0,
+            "last": 96.0,
+            "min": 32.0,
+            "max": 96.0,
+            "avg": 94.06060606060606,
+            "sum": 3104.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 1280520.0,
+            "last": 1010560.0,
+            "min": 1010560.0,
+            "max": 1280520.0,
+            "avg": 1018740.6060606061,
+            "sum": 33618440.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 41.0,
+            "last": 41.0,
+            "min": 41.0,
+            "max": 41.0,
+            "avg": 41.0,
+            "sum": 1353.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 24528.0,
+            "last": 24528.0,
+            "min": 24528.0,
+            "max": 24528.0,
+            "avg": 24528.0,
+            "sum": 809424.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 613024.0,
+            "last": 613024.0,
+            "min": 613024.0,
+            "max": 613024.0,
+            "avg": 613024.0,
+            "sum": 20229792.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 129624.0,
+            "last": 400960.0,
+            "min": 129624.0,
+            "max": 400960.0,
+            "avg": 392737.69696969696,
+            "sum": 12960344.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 641464.0,
+            "last": 641464.0,
+            "min": 641464.0,
+            "max": 641464.0,
+            "avg": 641464.0,
+            "sum": 21168312.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 1297072.0,
+            "last": 1297072.0,
+            "min": 1297072.0,
+            "max": 1297072.0,
+            "avg": 1297072.0,
+            "sum": 42803376.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 6.0,
+            "last": 3.0,
+            "min": 1.0,
+            "max": 6.0,
+            "avg": 4.212121212121212,
+            "sum": 139.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 69861376.0,
+            "last": 70504448.0,
+            "min": 69861376.0,
+            "max": 71057408.0,
+            "avg": 70467708.12121212,
+            "sum": 2325434368.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 8474624.0,
+            "last": 8744960.0,
+            "min": 8474624.0,
+            "max": 8744960.0,
+            "avg": 8736768.0,
+            "sum": 288313344.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 198.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 5.0,
+            "last": 5.0,
+            "min": 5.0,
+            "max": 5.0,
+            "avg": 5.0,
+            "sum": 165.0,
+            "samples": 33
+          },
+          "TicTack/Files copied (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Bytes copied (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Copy errors (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Lock waits (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Lock timeouts (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Copy time (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Fsync time (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Directory walk (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/USN journal read (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/StateDb batch (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Hash verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Versioning (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Deletion (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Scrub (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Pending events": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "TicTack/Deferred holds (Count)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 33
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.004571400000000003,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.004571400000000003,
+            "avg": 0.00018159687500000216,
+            "sum": 0.005811100000000069,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 23.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 23.0,
+            "avg": 0.75,
+            "sum": 24.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 0.0,
+            "last": 1.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.0625,
+            "sum": 2.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 515.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 515.0,
+            "avg": 23.03125,
+            "sum": 737.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.04942200000000002,
+            "last": 0.04588500000000001,
+            "min": 6.20000000000065e-05,
+            "max": 0.04942200000000002,
+            "avg": 0.00358621875,
+            "sum": 0.114759,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 0.026734999999999953,
+            "last": 0.020372000000000057,
+            "min": 0.0003380000000001715,
+            "max": 0.026734999999999953,
+            "avg": 0.002512187499999999,
+            "sum": 0.08038999999999996,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 885304.0,
+            "last": 1203144.0,
+            "min": 28520.0,
+            "max": 1203144.0,
+            "avg": 98535.0,
+            "sum": 3153120.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 1.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.03125,
+            "sum": 1.0,
+            "samples": 32
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.0030889999999999997,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0030889999999999997,
+            "avg": 9.653124999999999e-05,
+            "sum": 0.0030889999999999997,
+            "samples": 32
+          }
+        }
+      }
+    },
+    {
+      "id": "tt-hash",
+      "target": "TicTackSv",
+      "name": "hash-verify-3000",
+      "phase": "load",
+      "elapsed_ms": 248946.4,
+      "samples_ms": [
+        248946.4
+      ],
+      "cpu_1c_pct": 3.09,
+      "cpu_all_pct": 0.52,
+      "private_mb": 19.3,
+      "peak_ws_mb": 69.8,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 97,
+      "threads": 19,
+      "mbps": 0.0,
+      "stats": {
+        "calls": 1,
+        "total_ms": 248946.4,
+        "avg_ms": 248946.4,
+        "med_ms": 248946.4,
+        "min_ms": 248946.4,
+        "max_ms": 248946.4,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "System.Runtime",
+          "TicTack"
+        ],
+        "gc_gen0": 3,
+        "gc_gen1": 1,
+        "gc_gen2": 0,
+        "gc_pause_pct": 0.01,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 5,
+        "thread_states": "Sl+:4, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 92,
+        "top_managed_frame": null,
+        "counters": {
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 41.0,
+            "last": 41.0,
+            "min": 41.0,
+            "max": 41.0,
+            "avg": 41.0,
+            "sum": 2460.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 0.0,
+            "last": 9723904.0,
+            "min": 0.0,
+            "max": 9723904.0,
+            "avg": 8906820.266666668,
+            "sum": 534409216.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 65724416.0,
+            "last": 71639040.0,
+            "min": 65724416.0,
+            "max": 71639040.0,
+            "avg": 70531481.6,
+            "sum": 4231888896.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 224.0,
+            "min": 0.0,
+            "max": 224.0,
+            "avg": 190.4,
+            "sum": 11424.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 0.0,
+            "last": 1310456.0,
+            "min": 0.0,
+            "max": 4171048.0,
+            "avg": 1453291.0666666667,
+            "sum": 87197464.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 2880.0,
+            "min": 0.0,
+            "max": 18552.0,
+            "avg": 9785.2,
+            "sum": 587112.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 0.0,
+            "last": 917896.0,
+            "min": 0.0,
+            "max": 917896.0,
+            "avg": 780211.6,
+            "sum": 46812696.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 0.0,
+            "last": 1327008.0,
+            "min": 0.0,
+            "max": 4187872.0,
+            "avg": 1469584.2666666666,
+            "sum": 88175056.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 1095560.0,
+            "min": 0.0,
+            "max": 1095560.0,
+            "avg": 584298.6666666666,
+            "sum": 35057920.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 24528.0,
+            "min": 0.0,
+            "max": 24528.0,
+            "avg": 24119.2,
+            "sum": 1447152.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 324384.0,
+            "min": 0.0,
+            "max": 1183904.0,
+            "avg": 693844.0,
+            "sum": 41630640.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 5.0,
+            "last": 5.0,
+            "min": 5.0,
+            "max": 5.0,
+            "avg": 5.0,
+            "sum": 300.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 6.0,
+            "last": 4.0,
+            "min": 4.0,
+            "max": 7.0,
+            "avg": 6.0,
+            "sum": 360.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 360.0,
+            "samples": 60
+          },
+          "TicTack/Files copied (Count / 1 sec)": {
+            "first": 59.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 164.0,
+            "avg": 17.8135593220339,
+            "sum": 1051.0,
+            "samples": 59
+          },
+          "TicTack/Bytes copied (B / 1 sec)": {
+            "first": 143488.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 398848.0,
+            "avg": 43322.57627118644,
+            "sum": 2556032.0,
+            "samples": 59
+          },
+          "TicTack/Copy errors (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Lock waits (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Lock timeouts (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Copy time (ms)": {
+            "first": 0.8952644261515746,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.8952644261515746,
+            "avg": 0.04034682975918796,
+            "sum": 2.38046295579209,
+            "samples": 59
+          },
+          "TicTack/Fsync time (ms)": {
+            "first": 15.102934956550598,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 615.1838504279532,
+            "avg": 12.58349168432487,
+            "sum": 742.4260093751673,
+            "samples": 59
+          },
+          "TicTack/Directory walk (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/USN journal read (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/StateDb batch (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 26.5669002532959,
+            "avg": 0.721867803799904,
+            "sum": 42.590200424194336,
+            "samples": 59
+          },
+          "TicTack/Hash verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Versioning (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Deletion (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Scrub (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Pending events": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "TicTack/Deferred holds (Count)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.005495,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.005495,
+            "avg": 0.00022849152542372882,
+            "sum": 0.013481,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 23.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 43.0,
+            "avg": 1.1355932203389831,
+            "sum": 67.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.003842000000000012,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.016005999999999965,
+            "avg": 0.0003564322033898311,
+            "sum": 0.021029500000000034,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 4.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 21.0,
+            "avg": 1.5593220338983051,
+            "sum": 92.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 313.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 409.0,
+            "avg": 44.49152542372882,
+            "sum": 2625.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.15012599999999998,
+            "last": 0.0007230000000000292,
+            "min": 1.2000000000123023e-05,
+            "max": 0.29220400000000013,
+            "avg": 0.028298525423728814,
+            "sum": 1.669613,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 0.086696,
+            "last": 0.0005110000000001502,
+            "min": 0.0003690000000000637,
+            "max": 0.086696,
+            "avg": 0.009103593220338983,
+            "sum": 0.537112,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 1.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.05084745762711865,
+            "sum": 3.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.01694915254237288,
+            "sum": 1.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 515.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 3533.0,
+            "avg": 72.37288135593221,
+            "sum": 4270.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 2790376.0,
+            "last": 28528.0,
+            "min": 24664.0,
+            "max": 3303000.0,
+            "avg": 410289.4915254237,
+            "sum": 24207080.0,
+            "samples": 59
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-full",
+      "target": "Corpus",
+      "name": "image-full-256MiB",
+      "phase": "load",
+      "elapsed_ms": 63265.89,
+      "samples_ms": [
+        63265.89
+      ],
+      "cpu_1c_pct": 5.85,
+      "cpu_all_pct": 0.97,
+      "private_mb": 266.5,
+      "peak_ws_mb": 342.4,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 4096,
+      "handles": 0,
+      "threads": 18,
+      "mbps": 4.0,
+      "stats": {
+        "calls": 1,
+        "total_ms": 63265.89,
+        "avg_ms": 63265.89,
+        "med_ms": 63265.89,
+        "min_ms": 63265.89,
+        "max_ms": 63265.89,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "Corpus",
+          "System.Runtime"
+        ],
+        "gc_gen0": 0,
+        "gc_gen1": 0,
+        "gc_gen2": 1,
+        "gc_pause_pct": 0.01,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 12,
+        "thread_states": "Sl+:11, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 0,
+        "top_managed_frame": "Corpus!Corpus.PackWriter.Add",
+        "counters": {
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 38.0,
+            "last": 38.0,
+            "min": 38.0,
+            "max": 38.0,
+            "avg": 38.0,
+            "sum": 2280.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 3.0,
+            "last": 3.0,
+            "min": 3.0,
+            "max": 3.0,
+            "avg": 3.0,
+            "sum": 180.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 64.0,
+            "last": 416.0,
+            "min": 64.0,
+            "max": 416.0,
+            "avg": 240.0,
+            "sum": 14400.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 41464.0,
+            "last": 42904.0,
+            "min": 41464.0,
+            "max": 42904.0,
+            "avg": 42184.0,
+            "sum": 2531040.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 50968.0,
+            "last": 842696.0,
+            "min": 50968.0,
+            "max": 842696.0,
+            "avg": 446832.0,
+            "sum": 26809920.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 93175808.0,
+            "last": 115785728.0,
+            "min": 93175808.0,
+            "max": 115859456.0,
+            "avg": 105282833.06666666,
+            "sum": 6316969984.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 2.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 6.0,
+            "avg": 2.6666666666666665,
+            "sum": 160.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 10706944.0,
+            "last": 82022400.0,
+            "min": 10706944.0,
+            "max": 82022400.0,
+            "avg": 46364672.0,
+            "sum": 2781880320.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 8184.0,
+            "last": 24528.0,
+            "min": 8184.0,
+            "max": 24528.0,
+            "avg": 16356.0,
+            "sum": 981360.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 8388720.0,
+            "last": 79692504.0,
+            "min": 8388720.0,
+            "max": 79692504.0,
+            "avg": 44040612.0,
+            "sum": 2642436720.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 555680.0,
+            "last": 555680.0,
+            "min": 555680.0,
+            "max": 555680.0,
+            "avg": 555680.0,
+            "sum": 33340800.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 70120.0,
+            "last": 973832.0,
+            "min": 70120.0,
+            "max": 973832.0,
+            "avg": 521976.0,
+            "sum": 31318560.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 360.0,
+            "samples": 60
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "avg": 0.01694915254237288,
+            "sum": 1.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 32800.0,
+            "last": 28840.0,
+            "min": 16400.0,
+            "max": 56831488.0,
+            "avg": 991038.779661017,
+            "sum": 58471288.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.0369391,
+            "last": 0.005627700000000013,
+            "min": 0.0,
+            "max": 0.12677709999999998,
+            "avg": 0.011068313559322035,
+            "sum": 0.6530305000000001,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 8370.0,
+            "last": 796.0,
+            "min": 0.0,
+            "max": 19689.0,
+            "avg": 1730.7966101694915,
+            "sum": 102117.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.004457000000000001,
+            "avg": 7.554237288135595e-05,
+            "sum": 0.004457000000000001,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 83.0,
+            "last": 22.0,
+            "min": 0.0,
+            "max": 194.0,
+            "avg": 16.1864406779661,
+            "sum": 955.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 14.0,
+            "avg": 0.23728813559322035,
+            "sum": 14.0,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 0.03824300000000003,
+            "last": 0.0070270000000001165,
+            "min": 3.500000000000725e-05,
+            "max": 0.26898599999999995,
+            "avg": 0.014162406779661017,
+            "sum": 0.835582,
+            "samples": 59
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.0019510000000000083,
+            "last": 0.0005730000000000457,
+            "min": 0.0,
+            "max": 0.05796800000000002,
+            "avg": 0.0018068644067796616,
+            "sum": 0.10660500000000003,
+            "samples": 59
+          },
+          "Corpus/Chunks read (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Chunks written (Count / 1 sec)": {
+            "first": 5.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 5.0,
+            "avg": 0.1724137931034483,
+            "sum": 5.0,
+            "samples": 29
+          },
+          "Corpus/Chunks deduped (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Bytes in (B / 1 sec)": {
+            "first": 20971520.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 20971520.0,
+            "avg": 723155.8620689656,
+            "sum": 20971520.0,
+            "samples": 29
+          },
+          "Corpus/Bytes stored (B / 1 sec)": {
+            "first": 20971520.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 20971520.0,
+            "avg": 723155.8620689656,
+            "sum": 20971520.0,
+            "samples": 29
+          },
+          "Corpus/GC reclaimed bytes (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/VSS snapshot (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/NTFS $Bitmap (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/NTFS USN delta (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/NTFS $MFT parse (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Chunk split (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Compress (ms)": {
+            "first": 20.73393376668294,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 20.73393376668294,
+            "avg": 0.7149632333338946,
+            "sum": 20.73393376668294,
+            "samples": 29
+          },
+          "Corpus/Zstd delta encode (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/RS parity (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Pack write (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Export (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/Verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          },
+          "Corpus/GC (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 29
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-inc",
+      "target": "Corpus",
+      "name": "image-inc-256MiB",
+      "phase": "load",
+      "elapsed_ms": 1491.29,
+      "samples_ms": [
+        1491.29
+      ],
+      "cpu_1c_pct": 134.11,
+      "cpu_all_pct": 22.35,
+      "private_mb": 118.7,
+      "peak_ws_mb": 173.0,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 92,
+      "threads": 19,
+      "mbps": 171.7,
+      "stats": {
+        "calls": 1,
+        "total_ms": 1491.29,
+        "avg_ms": 1491.29,
+        "med_ms": 1491.29,
+        "min_ms": 1491.29,
+        "max_ms": 1491.29,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": null,
+        "counters": {}
+      }
+    },
+    {
+      "id": "cp-verify",
+      "target": "Corpus",
+      "name": "deep-verify",
+      "phase": "load",
+      "elapsed_ms": 861.42,
+      "samples_ms": [
+        861.42
+      ],
+      "cpu_1c_pct": 8.13,
+      "cpu_all_pct": 1.36,
+      "private_mb": 3.5,
+      "peak_ws_mb": 29.0,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 92,
+      "threads": 6,
+      "mbps": 297.2,
+      "stats": {
+        "calls": 1,
+        "total_ms": 861.42,
+        "avg_ms": 861.42,
+        "med_ms": 861.42,
+        "min_ms": 861.42,
+        "max_ms": 861.42,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": null,
+        "counters": {}
+      }
+    },
+    {
+      "id": "cp-vhdx",
+      "target": "Corpus",
+      "name": "export-vhdx-256MiB",
+      "phase": "load",
+      "elapsed_ms": 1712.64,
+      "samples_ms": [
+        1712.64
+      ],
+      "cpu_1c_pct": 134.88,
+      "cpu_all_pct": 22.48,
+      "private_mb": 166.0,
+      "peak_ws_mb": 220.8,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 16384,
+      "handles": 92,
+      "threads": 19,
+      "mbps": 149.5,
+      "stats": {
+        "calls": 1,
+        "total_ms": 1712.64,
+        "avg_ms": 1712.64,
+        "med_ms": 1712.64,
+        "min_ms": 1712.64,
+        "max_ms": 1712.64,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "System.Runtime"
+        ],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": null,
+        "counters": {
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 48242904.0,
+            "last": 48242904.0,
+            "min": 48242904.0,
+            "max": 48242904.0,
+            "avg": 48242904.0,
+            "sum": 48242904.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 875520.0,
+            "last": 875520.0,
+            "min": 875520.0,
+            "max": 875520.0,
+            "avg": 875520.0,
+            "sum": 875520.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 109065184.0,
+            "last": 109065184.0,
+            "min": 109065184.0,
+            "max": 109065184.0,
+            "avg": 109065184.0,
+            "sum": 109065184.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 1588096.0,
+            "last": 1588096.0,
+            "min": 1588096.0,
+            "max": 1588096.0,
+            "avg": 1588096.0,
+            "sum": 1588096.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 24528.0,
+            "last": 24528.0,
+            "min": 24528.0,
+            "max": 24528.0,
+            "avg": 24528.0,
+            "sum": 24528.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 231755776.0,
+            "last": 231755776.0,
+            "min": 231755776.0,
+            "max": 231755776.0,
+            "avg": 231755776.0,
+            "sum": 231755776.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 2.0,
+            "last": 2.0,
+            "min": 2.0,
+            "max": 2.0,
+            "avg": 2.0,
+            "sum": 2.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 165466112.0,
+            "last": 165466112.0,
+            "min": 165466112.0,
+            "max": 165466112.0,
+            "avg": 165466112.0,
+            "sum": 165466112.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 44.0,
+            "last": 44.0,
+            "min": 44.0,
+            "max": 44.0,
+            "avg": 44.0,
+            "sum": 44.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 7.0,
+            "last": 7.0,
+            "min": 7.0,
+            "max": 7.0,
+            "avg": 7.0,
+            "sum": 7.0,
+            "samples": 1
+          },
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 6.0,
+            "samples": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-ova",
+      "target": "Corpus",
+      "name": "export-ova-256MiB",
+      "phase": "load",
+      "elapsed_ms": 13334.22,
+      "samples_ms": [
+        13334.22
+      ],
+      "cpu_1c_pct": 34.27,
+      "cpu_all_pct": 5.71,
+      "private_mb": 240.6,
+      "peak_ws_mb": 299.7,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 91,
+      "threads": 22,
+      "mbps": 19.2,
+      "stats": {
+        "calls": 1,
+        "total_ms": 13334.22,
+        "avg_ms": 13334.22,
+        "med_ms": 13334.22,
+        "min_ms": 13334.22,
+        "max_ms": 13334.22,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [
+          "Corpus",
+          "System.Runtime"
+        ],
+        "gc_gen0": 2,
+        "gc_gen1": 10,
+        "gc_gen2": 2,
+        "gc_pause_pct": 0.12,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": 0,
+        "top_managed_frame": null,
+        "counters": {
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen0": {
+            "first": 1301032.0,
+            "last": 560.0,
+            "min": 560.0,
+            "max": 1301032.0,
+            "avg": 108932.66666666667,
+            "sum": 1307192.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen2": {
+            "first": 611320.0,
+            "last": 672976.0,
+            "min": 611320.0,
+            "max": 672976.0,
+            "avg": 667838.0,
+            "sum": 8014056.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=loh": {
+            "first": 81550264.0,
+            "last": 111315528.0,
+            "min": 81550264.0,
+            "max": 111315528.0,
+            "avg": 108835089.33333333,
+            "sum": 1306021072.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=poh": {
+            "first": 24528.0,
+            "last": 24528.0,
+            "min": 24528.0,
+            "max": 24528.0,
+            "avg": 24528.0,
+            "sum": 294336.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.size (By)|gc.heap.generation=gen1": {
+            "first": 2170088.0,
+            "last": 2058576.0,
+            "min": 2058576.0,
+            "max": 2170088.0,
+            "avg": 2067868.6666666667,
+            "sum": 24814424.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.thread_pool.thread.count ({thread})": {
+            "first": 7.0,
+            "last": 10.0,
+            "min": 7.0,
+            "max": 10.0,
+            "avg": 9.75,
+            "sum": 117.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.process.cpu.count ({cpu})": {
+            "first": 6.0,
+            "last": 6.0,
+            "min": 6.0,
+            "max": 6.0,
+            "avg": 6.0,
+            "sum": 72.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.process.memory.working_set (By)": {
+            "first": 290676736.0,
+            "last": 310140928.0,
+            "min": 290676736.0,
+            "max": 310140928.0,
+            "avg": 308430848.0,
+            "sum": 3701170176.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.assembly.count ({assembly})": {
+            "first": 39.0,
+            "last": 40.0,
+            "min": 39.0,
+            "max": 40.0,
+            "avg": 39.916666666666664,
+            "sum": 479.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.memory.committed_size (By)": {
+            "first": 202137600.0,
+            "last": 250261504.0,
+            "min": 202137600.0,
+            "max": 250261504.0,
+            "avg": 246251178.66666666,
+            "sum": 2955014144.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.thread_pool.queue.length ({work_item})": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen0": {
+            "first": 1300656.0,
+            "last": 456.0,
+            "min": 456.0,
+            "max": 1300656.0,
+            "avg": 108806.0,
+            "sum": 1305672.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen2": {
+            "first": 4104.0,
+            "last": 4976.0,
+            "min": 4104.0,
+            "max": 4976.0,
+            "avg": 4903.333333333333,
+            "sum": 58840.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=loh": {
+            "first": 135536.0,
+            "last": 134168.0,
+            "min": 134168.0,
+            "max": 135536.0,
+            "avg": 134282.0,
+            "sum": 1611384.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=poh": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.last_collection.heap.fragmentation.size (By)|gc.heap.generation=gen1": {
+            "first": 816.0,
+            "last": 888.0,
+            "min": 816.0,
+            "max": 888.0,
+            "avg": 882.0,
+            "sum": 10584.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.timer.count ({timer})": {
+            "first": 2.0,
+            "last": 2.0,
+            "min": 2.0,
+            "max": 2.0,
+            "avg": 2.0,
+            "sum": 24.0,
+            "samples": 12
+          },
+          "Corpus/Chunks read (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Chunks written (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Chunks deduped (Count / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Bytes in (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Bytes stored (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/GC reclaimed bytes (B / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/VSS snapshot (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/NTFS $Bitmap (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/NTFS USN delta (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/NTFS $MFT parse (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Chunk split (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Compress (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Zstd delta encode (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/RS parity (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Pack write (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Export (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/Verify (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "Corpus/GC (ms)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 12
+          },
+          "System.Runtime/dotnet.gc.heap.total_allocated (By / 1 sec)": {
+            "first": 200043744.0,
+            "last": 28936.0,
+            "min": 28936.0,
+            "max": 200043744.0,
+            "avg": 18217622.545454547,
+            "sum": 200393848.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.thread_pool.work_item.count ({work_item} / 1 sec)": {
+            "first": 179.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 179.0,
+            "avg": 16.272727272727273,
+            "sum": 179.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen0": {
+            "first": 2.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 2.0,
+            "avg": 0.18181818181818182,
+            "sum": 2.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen2": {
+            "first": 2.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 2.0,
+            "avg": 0.18181818181818182,
+            "sum": 2.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.gc.collections ({collection} / 1 sec)|gc.heap.generation=gen1": {
+            "first": 10.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 10.0,
+            "avg": 0.9090909090909091,
+            "sum": 10.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.jit.compilation.time (s / 1 sec)": {
+            "first": 0.40814890000000004,
+            "last": 0.004703400000000135,
+            "min": 0.0,
+            "max": 0.40814890000000004,
+            "avg": 0.059687972727272734,
+            "sum": 0.6565677000000001,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.jit.compiled_methods ({method} / 1 sec)": {
+            "first": 742.0,
+            "last": 10.0,
+            "min": 0.0,
+            "max": 742.0,
+            "avg": 102.18181818181819,
+            "sum": 1124.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=user": {
+            "first": 1.1379199999999998,
+            "last": 0.004925999999999764,
+            "min": 0.0009420000000002204,
+            "max": 1.1379199999999998,
+            "avg": 0.12656990909090907,
+            "sum": 1.3922689999999998,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.process.cpu.time (s / 1 sec)|cpu.mode=system": {
+            "first": 0.22408499999999998,
+            "last": 0.0016959999999999198,
+            "min": 0.0,
+            "max": 0.22408499999999998,
+            "avg": 0.021249181818181816,
+            "sum": 0.23374099999999998,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.monitor.lock_contentions ({contention} / 1 sec)": {
+            "first": 0.0,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "avg": 0.0,
+            "sum": 0.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.jit.compiled_il.size (By / 1 sec)": {
+            "first": 66933.0,
+            "last": 739.0,
+            "min": 0.0,
+            "max": 66933.0,
+            "avg": 9728.90909090909,
+            "sum": 107018.0,
+            "samples": 11
+          },
+          "System.Runtime/dotnet.gc.pause.time (s / 1 sec)": {
+            "first": 0.016590999999999995,
+            "last": 0.0,
+            "min": 0.0,
+            "max": 0.016590999999999995,
+            "avg": 0.0015082727272727268,
+            "sum": 0.016590999999999995,
+            "samples": 11
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-gc",
+      "target": "Corpus",
+      "name": "gc-prune",
+      "phase": "load",
+      "elapsed_ms": 939.9,
+      "samples_ms": [
+        939.9
+      ],
+      "cpu_1c_pct": 7.45,
+      "cpu_all_pct": 1.24,
+      "private_mb": 3.5,
+      "peak_ws_mb": 29.1,
+      "io_bytes": 0,
+      "io_rate_mbps": null,
+      "hard_fault_bytes": 0,
+      "handles": 92,
+      "threads": 6,
+      "mbps": null,
+      "stats": {
+        "calls": 1,
+        "total_ms": 939.9,
+        "avg_ms": 939.9,
+        "med_ms": 939.9,
+        "min_ms": 939.9,
+        "max_ms": 939.9,
+        "stddev_ms": 0.0
+      },
+      "telemetry": {
+        "providers": [],
+        "gc_gen0": null,
+        "gc_gen1": null,
+        "gc_gen2": null,
+        "gc_pause_pct": null,
+        "gcstats_events": null,
+        "gcstats_alloc_large": null,
+        "heap_delta_kb": null,
+        "pstacks_threads": null,
+        "pstacks_contention": null,
+        "os_threads": 6,
+        "thread_states": "Sl+:5, Rl+:1",
+        "tp_threads_max": null,
+        "tp_queue_max": null,
+        "lock_contentions": null,
+        "top_managed_frame": null,
+        "counters": {}
+      }
+    }
+  ],
+  "unit_metrics": [],
+  "ascii_summary": "# TicTack & Corpus Performance Summary \u2014 20261229-040417\n\n- os: `linux` | mode: `lab` | git_sha: `cba58cf` | cpus: `6` | pmu: `unlocked` | cache_dropped: `False`\n\n ** Binary Footprint Summary (binary_footprint_sum):\n\n CPU 1c (%)  CPU All (%)  Cycles Delta  Private (MB)  Peak WS (MB)  IO (MB/s)  GC 0/1/2  GC Pause%  Heap Delta (KB)  Handles  Threads  Target / Phase               \n ----------  -----------  ------------  ------------  ------------  ---------  --------  ---------  ---------------  -------  -------  -----------------------------\n       12.1          2.0           n/a          10.1          56.1        n/a  0/0/0          0.00              n/a        0       16  TicTackSv (idle)             \n        2.8          0.5           n/a          20.3          71.2        n/a  2/1/0          0.00              n/a        0       19  TicTackSv (cold-initial-3000)\n        5.0          0.8           n/a          18.1          68.1        n/a  1/0/0          0.01              n/a       97       18  TicTackSv (warm-noop-3000)   \n        3.1          0.5           n/a          19.3          69.8        n/a  3/1/0          0.01              n/a       97       19  TicTackSv (hash-verify-3000) \n        5.8          1.0           n/a         266.5         342.4        n/a  0/0/1          0.01              n/a        0       18  Corpus (image-full-256MiB)   \n      134.1         22.4           n/a         118.7         173.0        n/a  n/a             n/a              n/a       92       19  Corpus (image-inc-256MiB)    \n        8.1          1.4           n/a           3.5          29.0        n/a  n/a             n/a              n/a       92        6  Corpus (deep-verify)         \n      134.9         22.5           n/a         166.0         220.8        n/a  n/a             n/a              n/a       92       19  Corpus (export-vhdx-256MiB)  \n       34.3          5.7           n/a         240.6         299.7        n/a  2/10/2         0.12              n/a       91       22  Corpus (export-ova-256MiB)   \n        7.5          1.2           n/a           3.5          29.1        n/a  n/a             n/a              n/a       92        6  Corpus (gc-prune)            \n\n ** TicTack File Sync Summary (tictack_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MB/s  IO Ampl  Name             \n --------  ----------  -----  --------  --------  --------  --------  -----------  ----  -------  -----------------\n     49.0    271442.2      1  271442.2  271442.2  271442.2  271442.2          0.0   0.0      n/a  cold-initial-3000\n     44.9    248946.4      1  248946.4  248946.4  248946.4  248946.4          0.0   0.0      n/a  hash-verify-3000 \n      6.1     34024.1      1   34024.1   34024.1   34024.1   34024.1          0.0   n/a      n/a  warm-noop-3000   \n\n ** Corpus VSS / NTFS / Export Summary (corpus_subsystem_sum):\n\n Time (%)  Total (ms)  Calls  Avg (ms)  Med (ms)  Min (ms)  Max (ms)  StdDev (ms)  MiB/s  Ratio%  Name              \n --------  ----------  -----  --------  --------  --------  --------  -----------  -----  ------  ------------------\n     77.5     63265.9      1   63265.9   63265.9   63265.9   63265.9          0.0    4.0     n/a  image-full-256MiB \n     16.3     13334.2      1   13334.2   13334.2   13334.2   13334.2          0.0   19.2     n/a  export-ova-256MiB \n      2.1      1712.6      1    1712.6    1712.6    1712.6    1712.6          0.0  149.5     n/a  export-vhdx-256MiB\n      1.8      1491.3      1    1491.3    1491.3    1491.3    1491.3          0.0  171.7     n/a  image-inc-256MiB  \n      1.2       939.9      1     939.9     939.9     939.9     939.9          0.0    n/a     n/a  gc-prune          \n      1.1       861.4      1     861.4     861.4     861.4     861.4          0.0  297.2     n/a  deep-verify       \n\n ** Threads Usage Summary (threads_usage_sum):\n\n Total  TP Threads  TP Queue  Contentions  Top States/Waits  Top Managed Frame                 Target / Phase               \n -----  ----------  --------  -----------  ----------------  --------------------------------  -----------------------------\n    16         n/a       n/a            0  Sl+:15, Rl+:1     TicTackSv!TicTack.Program.RunCli  TicTackSv (idle)             \n    19         n/a       n/a           30  Sl+:12, Dl+:1     TicTackSv!TicTack.Program.<Main>  TicTackSv (cold-initial-3000)\n    18         n/a       n/a            0  Sl+:4, Rl+:1      n/a                               TicTackSv (warm-noop-3000)   \n    19         n/a       n/a           92  Sl+:4, Rl+:1      n/a                               TicTackSv (hash-verify-3000) \n    18         n/a       n/a            0  Sl+:11, Rl+:1     Corpus!Corpus.PackWriter.Add      Corpus (image-full-256MiB)   \n    19         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                               Corpus (image-inc-256MiB)    \n     6         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                               Corpus (deep-verify)         \n    19         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                               Corpus (export-vhdx-256MiB)  \n    22         n/a       n/a            0  Sl+:5, Rl+:1      n/a                               Corpus (export-ova-256MiB)   \n     6         n/a       n/a          n/a  Sl+:5, Rl+:1      n/a                               Corpus (gc-prune)            \n\n ** Code Quality & Static Gate Summary (code_quality_sum):\n\n Check                            Result  Status\n -------------------------------  ------  ------\n Build warnings (TicTack+Corpus)       0  PASS  \n Unit + Soak tests failed              0  PASS  \n semgrep r/csharp (src+corpus)      None  SKIP  \n ast-grep scan (rules/)             None  SKIP  \n ripwire --quality-delta gating     None  PASS  \n"
+}

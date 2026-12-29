@@ -34,6 +34,7 @@ public class ChurnTests : IDisposable
         churn.ReportCopy(10);
         Assert.True(churn.IsHeld());
         Assert.True(File.Exists(_marker));
+        Assert.False(File.Exists(_marker + ".tictack.tmp"));
         Assert.Contains(_log.Messages, m => m.Contains("Spike guard tripped"));
     }
 

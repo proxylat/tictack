@@ -11,7 +11,10 @@ namespace Corpus
     internal static class AtomicFile
     {
         private const int O_RDONLY = 0;
-        private const int O_DIRECTORY = 0x10000;
+        private static int LinuxOpenDirFlags =>
+            RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? (O_RDONLY | 0x4000 /* O_DIRECTORY */ | 0x8000 /* O_NOFOLLOW */ | 0x80000 /* O_CLOEXEC */)
+                : (O_RDONLY | 0x10000 /* O_DIRECTORY */ | 0x20000 /* O_NOFOLLOW */ | 0x80000 /* O_CLOEXEC */);
 
         [DllImport("libc", SetLastError = true, CharSet = CharSet.Ansi)]
         private static extern int open(string pathname, int flags);
@@ -27,10 +30,18 @@ namespace Corpus
             var tmp = path + "." + Guid.NewGuid().ToString("n") + ".tmp";
             try
             {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.None))
+                var opts = new FileStreamOptions
                 {
-                    if (ownerOnlyOnLinux && OperatingSystem.IsLinux())
-                        File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = 4096,
+                    Options = FileOptions.None
+                };
+                if (ownerOnlyOnLinux && OperatingSystem.IsLinux())
+                    opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using (var fs = new FileStream(tmp, opts))
+                {
                     fs.Write(data);
                     fs.Flush(flushToDisk: true);
                 }
@@ -52,7 +63,7 @@ namespace Corpus
             if (!OperatingSystem.IsLinux()) return;
             var dir = Path.GetDirectoryName(path);
             if (string.IsNullOrEmpty(dir)) return;
-            int fd = open(dir, O_RDONLY | O_DIRECTORY);
+            int fd = open(dir, LinuxOpenDirFlags);
             if (fd < 0) return;
             try { _ = fsync(fd); }
             finally { _ = close(fd); }

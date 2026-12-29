@@ -9,6 +9,7 @@ if sudo systemctl is-active --quiet tictack; then
   exit 1
 fi
 sudo rm -f /etc/systemd/system/tictack.service
+sudo rm -rf /etc/systemd/system/tictack.service.d
 sudo systemctl daemon-reload
 
 if [ -d "$DEPLOY" ]; then

@@ -18,6 +18,8 @@ namespace TicTack
         private readonly int _port;
         private readonly bool _useTls;
         private readonly byte[] _psk;
+        internal RemoteTlsOptions TlsOptions { get; init; }
+        internal byte[]? ExpectedSpkiSha256 { get; init; }
         private TcpClient? _tcp;
         private Stream? _stream;
         private Socket? _rawSock;
@@ -49,27 +51,38 @@ namespace TicTack
             tcp.Client.ReceiveTimeout = 30000;
             tcp.Client.SendTimeout = 30000;
 
-            var net = tcp.GetStream();
-            Stream stream;
-            Socket? rawSock = null;
-            byte[]? channelBinding = null;
-            if (_useTls)
+            Stream? stream = null;
+            try
             {
-                stream = RemoteProto.WrapClientTls(net, _host);
-                if (stream is System.Net.Security.SslStream ssl)
-                    channelBinding = RemoteProto.GetCertSpkiHash(ssl.RemoteCertificate);
+                var net = tcp.GetStream();
+                Socket? rawSock = null;
+                byte[]? channelBinding = null;
+                if (_useTls)
+                {
+                    stream = RemoteProto.WrapClientTls(net, _host, TlsOptions, ExpectedSpkiSha256);
+                    if (stream is System.Net.Security.SslStream ssl)
+                        channelBinding = RemoteProto.GetCertSpkiHash(ssl.RemoteCertificate);
+                }
+                else
+                {
+                    stream = net;
+                    rawSock = tcp.Client;
+                }
+
+                RemoteProto.AuthClient(stream, rawSock, _psk, channelBinding);
+
+                _tcp = tcp;
+                _stream = stream;
+                _rawSock = rawSock;
             }
-            else
+            catch
             {
-                stream = net;
-                rawSock = tcp.Client;
+                try { stream?.Dispose(); }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"RemoteConn stream cleanup failed: {ex.Message}"); }
+                try { tcp.Dispose(); }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"RemoteConn socket cleanup failed: {ex.Message}"); }
+                throw;
             }
-
-            RemoteProto.AuthClient(stream, rawSock, _psk, channelBinding);
-
-            _tcp = tcp;
-            _stream = stream;
-            _rawSock = rawSock;
         }
 
         public (uint Op, byte[] Payload) Request(RemoteOp op, byte[]? payload = null)
@@ -150,6 +163,9 @@ namespace TicTack
 
         public string BaseUri => _basePrefix;
 
+        internal RemoteTlsOptions TlsOptions { get; init; }
+        internal byte[]? ExpectedSpkiSha256 { get; init; }
+
         public RemoteFileAccessor(string endpoint, bool useTls, byte[] psk)
         {
             if (psk == null || psk.Length == 0)
@@ -163,7 +179,7 @@ namespace TicTack
         }
 
         internal RemoteConn LeaseConn() =>
-            _pool.TryTake(out var conn) ? conn : new RemoteConn(_host, _port, _useTls, _psk);
+            _pool.TryTake(out var conn) ? conn : new RemoteConn(_host, _port, _useTls, _psk) { TlsOptions = TlsOptions, ExpectedSpkiSha256 = ExpectedSpkiSha256 };
 
         internal void ReturnConn(RemoteConn conn, bool broken)
         {
@@ -206,10 +222,12 @@ namespace TicTack
                 if (payload.Length < 21)
                     throw new InvalidDataException("Truncated OP_STAT payload.");
                 long len = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(1, 8));
+                if (len < 0)
+                    throw new InvalidDataException("Negative file length in OP_STAT.");
                 long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(9, 8));
                 var attr = (FileAttributes)BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(17, 4));
                 snapshot = new FileSnapshot(len, ticks, attr);
-                _statCache[rel] = snapshot;
+                CacheStat(rel, snapshot);
                 return true;
             }
             catch
@@ -249,10 +267,28 @@ namespace TicTack
             }
         }
 
+        private const int MaxStatCacheEntries = 200_000;
+        private const int MaxListEntries = 2_000_000;
+
+        private void CacheStat(string rel, FileSnapshot snap)
+        {
+            if (_statCache.Count >= MaxStatCacheEntries)
+                _statCache.Clear();
+            _statCache[rel] = snap;
+        }
+
+        private static byte[] EncodeRelPathChecked(string rel)
+        {
+            var bytes = Encoding.UTF8.GetBytes(rel);
+            if (bytes.Length > ushort.MaxValue)
+                throw new ArgumentException($"Relative path UTF-8 length ({bytes.Length}) exceeds protocol limit ({ushort.MaxValue}).", nameof(rel));
+            return bytes;
+        }
+
         public bool TryComputePrefixHash(string path, long prefixLen, out string hexHash)
         {
             var rel = ToRelative(path);
-            var relBytes = Encoding.UTF8.GetBytes(rel);
+            var relBytes = EncodeRelPathChecked(rel);
             var req = new byte[10 + relBytes.Length];
             BinaryPrimitives.WriteInt64LittleEndian(req.AsSpan(0, 8), prefixLen);
             BinaryPrimitives.WriteUInt16LittleEndian(req.AsSpan(8, 2), (ushort)relBytes.Length);
@@ -312,34 +348,8 @@ namespace TicTack
                     var (op, payload) = conn.ReadNext();
                     if (op == (uint)RemoteOp.Error)
                         throw new IOException("Remote list error: " + Encoding.UTF8.GetString(payload));
-                    if (payload.Length < 5)
-                        throw new InvalidDataException("Invalid OP_LIST response.");
-
-                    bool hasMore = payload[0] != 0;
-                    uint count = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(1, 4));
-                    int off = 5;
-                    for (uint i = 0; i < count; i++)
-                    {
-                        if (off + 2 > payload.Length)
-                            throw new InvalidDataException("Truncated OP_LIST entry header.");
-                        ushort relLen = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(off, 2));
-                        off += 2;
-                        if (off + relLen + 20 > payload.Length)
-                            throw new InvalidDataException("Truncated OP_LIST entry payload.");
-                        var rel = Encoding.UTF8.GetString(payload, off, relLen);
-                        if (!RemoteFileMonitor.IsSafeRelativePath(rel))
-                            throw new InvalidDataException("Unsafe relative path in OP_LIST.");
-                        off += relLen;
-                        long len = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off, 8));
-                        long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off + 8, 8));
-                        var attr = (FileAttributes)BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(off + 16, 4));
-                        off += 20;
-
-                        _statCache[rel] = new FileSnapshot(len, ticks, attr);
-                        list.Add($"{_basePrefix}/{rel}");
-                    }
-
-                    if (!hasMore) break;
+                    if (!ParseListBatch(payload, list))
+                        break;
                 }
             }
             catch
@@ -354,9 +364,45 @@ namespace TicTack
             return list;
         }
 
+        private bool ParseListBatch(byte[] payload, List<string> list)
+        {
+            if (payload.Length < 5)
+                throw new InvalidDataException("Invalid OP_LIST response.");
+            bool hasMore = payload[0] != 0;
+            uint count = BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(1, 4));
+            if (hasMore && count == 0)
+                throw new InvalidDataException("Empty OP_LIST batch with hasMore=true.");
+            int off = 5;
+            for (uint i = 0; i < count; i++)
+            {
+                if (list.Count >= MaxListEntries)
+                    throw new InvalidDataException("OP_LIST entry count exceeded safety cap.");
+                if (off + 2 > payload.Length)
+                    throw new InvalidDataException("Truncated OP_LIST entry header.");
+                ushort relLen = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(off, 2));
+                off += 2;
+                if (off + relLen + 20 > payload.Length)
+                    throw new InvalidDataException("Truncated OP_LIST entry payload.");
+                var rel = Encoding.UTF8.GetString(payload, off, relLen);
+                if (!RemoteFileMonitor.IsSafeRelativePath(rel))
+                    throw new InvalidDataException("Unsafe relative path in OP_LIST.");
+                off += relLen;
+                long len = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off, 8));
+                if (len < 0)
+                    throw new InvalidDataException("Negative file length in OP_LIST.");
+                long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(off + 8, 8));
+                var attr = (FileAttributes)BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(off + 16, 4));
+                off += 20;
+
+                CacheStat(rel, new FileSnapshot(len, ticks, attr));
+                list.Add($"{_basePrefix}/{rel}");
+            }
+            return hasMore;
+        }
+
         internal int ReadChunk(string rel, long offset, byte[] dst, int dstOffset, int count)
         {
-            var relBytes = Encoding.UTF8.GetBytes(rel);
+            var relBytes = EncodeRelPathChecked(rel);
             var req = new byte[14 + relBytes.Length];
             BinaryPrimitives.WriteInt64LittleEndian(req.AsSpan(0, 8), offset);
             BinaryPrimitives.WriteInt32LittleEndian(req.AsSpan(8, 4), count);
@@ -500,7 +546,7 @@ namespace TicTack
             }
 
             int total = 0;
-            while (total < count && !_eof)
+            while (total < count && _pos < _length && !_eof)
             {
                 if (_bufPos >= _bufLen)
                 {
@@ -516,7 +562,8 @@ namespace TicTack
                 }
 
                 int avail = _bufLen - _bufPos;
-                int copy = Math.Min(avail, count - total);
+                long remaining = _length - _pos;
+                int copy = (int)Math.Min(Math.Min(avail, count - total), remaining);
                 Buffer.BlockCopy(_buf!, _bufPos, buffer, offset + total, copy);
                 _bufPos += copy;
                 _pos += copy;
@@ -560,7 +607,7 @@ namespace TicTack
                 }
                 if (_buf != null)
                 {
-                    ArrayPool<byte>.Shared.Return(_buf);
+                    ArrayPool<byte>.Shared.Return(_buf, clearArray: true);
                     _buf = null;
                 }
             }
@@ -588,6 +635,9 @@ namespace TicTack
         public event EventHandler<FileChangedEventArgs>? Changed;
         public event EventHandler<MonitorErrorEventArgs>? Error;
         public event EventHandler? GapDetected;
+
+        internal RemoteTlsOptions TlsOptions { get; init; }
+        internal byte[]? ExpectedSpkiSha256 { get; init; }
 
         public RemoteFileMonitor(string endpoint, bool useTls, byte[] psk, int restartDelaySeconds, ILogger log)
         {
@@ -629,7 +679,7 @@ namespace TicTack
             bool connectedOnce = false;
             while (!ct.IsCancellationRequested)
             {
-                using var conn = new RemoteConn(_host, _port, _useTls, _psk);
+                using var conn = new RemoteConn(_host, _port, _useTls, _psk) { TlsOptions = TlsOptions, ExpectedSpkiSha256 = ExpectedSpkiSha256 };
                 using var reg = ct.Register(conn.Close);
                 try
                 {
@@ -670,8 +720,11 @@ namespace TicTack
         {
             if (string.IsNullOrEmpty(rel) || rel[0] == '/' || rel[0] == '\\')
                 return false;
-            if (rel.Length >= 2 && rel[1] == ':')
-                return false;
+            foreach (var c in rel)
+            {
+                if (c < 0x20 || c == ':' || c == '\0')
+                    return false;
+            }
             foreach (var seg in rel.Split('/', '\\'))
             {
                 if (seg == "..") return false;

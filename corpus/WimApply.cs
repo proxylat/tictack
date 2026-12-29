@@ -79,12 +79,17 @@ namespace Corpus
             ArgumentException.ThrowIfNullOrWhiteSpace(windowsDir);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("bcdboot needs Windows.");
-            var espArgs = string.IsNullOrWhiteSpace(espDrive)
-                ? ""
-                : $" /s {espDrive.TrimEnd(':', '\\')}: /f UEFI";
-            var cmd = $"bcdboot \"{windowsDir}\"{espArgs}";
-            _log.Info($"installing bootloader: {cmd}");
-            var r = ProcessRunner.RunAsync(cmd, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
+            var args = new System.Collections.Generic.List<string> { windowsDir };
+            if (!string.IsNullOrWhiteSpace(espDrive))
+            {
+                args.Add("/s");
+                args.Add(espDrive.TrimEnd(':', '\\') + ":");
+                args.Add("/f");
+                args.Add("UEFI");
+            }
+            var exe = Path.Combine(Environment.SystemDirectory, "bcdboot.exe");
+            _log.Info($"installing bootloader: {exe} {string.Join(" ", args)}");
+            var r = ProcessRunner.RunDirectAsync(exe, args, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
             if (r.TimedOut || r.ExitCode != 0)
                 throw new WimApplyBootException(windowsDir, r.ExitCode, $"bcdboot failed (exit {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}): {(r.Stderr + r.Stdout).TrimEnd()}");
         }

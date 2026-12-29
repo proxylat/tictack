@@ -9,8 +9,9 @@ namespace TicTack
 {
     public static partial class VolumeResolver
     {
-        // Linear-time pattern, no ReDoS shape; 100ms timeout satisfies MA0009 without a pragma.
-        [GeneratedRegex(@"\[(?<label>[^\]]+)\]", RegexOptions.None, matchTimeoutMilliseconds: 100)]
+        // Match [Label] only at the start of a path (index 0) followed by a separator or end-of-string,
+        // so mid-path directories named "[Backup]" are never rewritten.
+        [GeneratedRegex(@"^\[(?<label>[^\]]+)\](?=$|[\\/])", RegexOptions.None, matchTimeoutMilliseconds: 100)]
         private static partial Regex VolumePattern();
 
         public static string Resolve(string path)

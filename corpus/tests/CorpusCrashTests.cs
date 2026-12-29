@@ -88,7 +88,8 @@ namespace Corpus.Tests
                 $"store_path: '{storeRoot}'\n" +
                 $"state_db_path: '{Path.Combine(_dir, "state")}'\n" +
                 $"chunk_mib: 1\n" +
-                $"compression:\n  level: 3\n");
+                $"compression:\n  level: 3\n" +
+                $"logging:\n  os_notifications: false\n  os_prompts: false\n");
 
             var psi = new ProcessStartInfo("dotnet", $"\"{corpusDll}\" --config \"{cfgPath}\" --image --volume \"{vol2}\" --name gen2")
             {

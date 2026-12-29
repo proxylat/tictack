@@ -607,12 +607,24 @@ namespace Corpus
                     ?? throw new ExtractCorruptException(_generation, $"MFT record {rec} unparseable (needed for '{src}')");
             }
 
+            private static readonly HashSet<string> WindowsReservedNames = new(StringComparer.OrdinalIgnoreCase)
+            {
+                "CON", "PRN", "AUX", "NUL",
+                "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+            };
+
             // Every output segment is validated (crafted MFT names can hold
-            // separators/relatives) plus a full-path containment backstop.
+            // separators/relatives/ADS/reserved device names) plus a full-path containment backstop.
             private string CombineOrThrow(string parentOut, string name, string src)
             {
-                if (name.Length == 0 || name == "." || name == ".." || name.IndexOfAny(['/', '\\', '\0']) >= 0)
+                if (name.Length == 0 || name == "." || name == ".."
+                    || name.IndexOfAny(['/', '\\', '\0', ':']) >= 0
+                    || name.EndsWith(' ') || name.EndsWith('.'))
                     throw new ExtractRefusedException($"extract: entry '{src}' has an unrestorable name, refusing", src);
+                var stem = name.Split('.')[0];
+                if (WindowsReservedNames.Contains(stem))
+                    throw new ExtractRefusedException($"extract: entry '{src}' uses a Windows reserved device name, refusing", src);
                 var full = Path.GetFullPath(Path.Combine(parentOut, name));
                 if (!full.StartsWith(_outPrefix, _pathCmp))
                     throw new ExtractRefusedException($"extract: entry '{src}' escapes --out, refusing", src);
@@ -882,7 +894,9 @@ namespace Corpus
                 throw new InvalidDataException($"snapshot {_generation} chunk {index}: corrupt digest");
             if (_index.TryGet(digest, out var row))
             {
-                var blob = PackReader.ReadBlob(Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes);
+                var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                var blob = PackReader.ReadBlob(packPath, row.PackOffset, storedBytes);
                 if (entry.BaseDigestHex != null)
                 {
                     // Deltas resolve serially here (index IO is not

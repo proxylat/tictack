@@ -4,7 +4,6 @@ obj/
 *.log
 *.dbg
 TestResults/
-BenchmarkDotNet.Artifacts/
 /benchmarks/
 perf-out/
 diag-out/

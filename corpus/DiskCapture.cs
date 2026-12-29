@@ -122,7 +122,7 @@ namespace Corpus
                 }
                 var lifetime = new DiskCaptureLifetime(set, scopes, new List<string>(dataVol.Values));
                 var inputs = BuildPartitionInputs(layout, liveVol, dataVol, devices, byVolume, lifetime, openData, openLive);
-                return new DiskCapturePlan(layout.DiskGuid, layout.DiskSizeBytes, layout.SectorSizeBytes, inputs);
+                return new DiskCapturePlan(layout.DiskGuid, layout.DiskSizeBytes, layout.SectorSizeBytes, inputs, layout.StorageController);
             }
             catch
             {

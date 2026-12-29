@@ -22,6 +22,8 @@ namespace Corpus
                 throw new InvalidOperationException("ImageFast is full-capture only (incremental+landing is a later rung)");
             if (_chunker == "buzhash")
                 throw new InvalidOperationException("ImageFast (landing ingest) is fixed-chunker only; use Image for buzhash snapshots");
+            if (_encryptHook != null)
+                throw new InvalidOperationException("ImageFast (landing ingest) is refused when encrypt hook is configured because landing chunks are unencrypted; use Image instead");
             var generation = ManifestStore.NextGeneration(_manifestsDir);
             var existing = ManifestStore.List(_manifestsDir);
             var prevDigest = "";
@@ -529,7 +531,9 @@ namespace Corpus
             {
                 try
                 {
-                    var blob = PackReader.ReadBlob(Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes);
+                    var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                    var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                    var blob = PackReader.ReadBlob(packPath, row.PackOffset, storedBytes);
                     byte[] plain;
                     if (entry.BaseDigestHex != null)
                     {
@@ -565,7 +569,9 @@ namespace Corpus
                 throw new InvalidDataException($"snapshot {generation} chunk {chunkIndex}: delta entry needs codec {entry.DeltaCodec} (old reader cannot read deltas)");
             if (_index.TryGet(digest, out var row))
             {
-                var blob = PackReader.ReadBlob(Path.Combine(_packsDir, row.Pack), row.PackOffset, (int)row.StoredBytes);
+                var packPath = PackPathGuard.ResolveContained(_packsDir, row.Pack);
+                var storedBytes = PackPathGuard.CheckedStoredBytes(row.StoredBytes);
+                var blob = PackReader.ReadBlob(packPath, row.PackOffset, storedBytes);
                 if (blob.Codec != _deltaCodec.CodecId)
                     throw new InvalidDataException($"snapshot {generation} chunk {chunkIndex}: delta entry stored as codec {blob.Codec}, expected {_deltaCodec.CodecId}");
                 return _deltaReader.Resolve(entry, blob.Payload, generation, chunkIndex);

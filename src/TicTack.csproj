@@ -11,6 +11,11 @@
          TrimmerRootAssembly in src/Properties/PublishProfiles/Aot.pubxml, and
          the analyzer spike verified YamlDotNet emits no runtime codegen. -->
     <NoWarn>$(NoWarn);IL2104;IL3053</NoWarn>
+    <!-- SYSLIB5006: the only .NET API that binds an ML-DSA key to an X.509
+         certificate is marked evaluation-only. Remote TLS uses it for the
+         ML-DSA-87 ephemeral certificate (src/RemoteProto.cs). No stable
+         API exists. Remove this entry when the runtime stabilizes it. -->
+    <NoWarn>$(NoWarn);SYSLIB5006</NoWarn>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <TieredCompilation>false</TieredCompilation>
     <PublishReadyToRun>true</PublishReadyToRun>

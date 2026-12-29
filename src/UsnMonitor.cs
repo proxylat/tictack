@@ -197,7 +197,8 @@ namespace TicTack
         private readonly string _volumeDevice;
         private Thread? _worker;
         private volatile bool _stopping;
-        private IntPtr _volumeHandle = IntPtr.Zero;
+        private readonly object _handleLock = new();
+        private Microsoft.Win32.SafeHandles.SafeFileHandle? _volumeHandle;
         private readonly ManualResetEventSlim _armed = new(false);
         // Sleep gate for the poll loop.
         private readonly ManualResetEventSlim _wake = new(false);
@@ -348,25 +349,74 @@ namespace TicTack
                 }
                 finally
                 {
-                    // Exchange, not read-then-zero: Stop() closes from another thread, and a plain read here could double-close the.
-                    var h = Interlocked.Exchange(ref _volumeHandle, IntPtr.Zero);
-                    if (h != IntPtr.Zero && h != InvalidHandle)
-                        CloseHandle(h);
+                    CloseVolumeHandle(cancelIo: false);
                 }
                 if (!_stopping) SleepOrStop(_restartDelaySec * 1000);
             }
         }
 
+        private bool TryAcquireVolumeHandle(out Microsoft.Win32.SafeHandles.SafeFileHandle? handle, out bool addedRef)
+        {
+            addedRef = false;
+            lock (_handleLock)
+            {
+                handle = _volumeHandle;
+                if (handle == null || handle.IsInvalid || handle.IsClosed)
+                {
+                    handle = null;
+                    return false;
+                }
+                handle.DangerousAddRef(ref addedRef);
+                return addedRef;
+            }
+        }
+
+        private void CloseVolumeHandle(bool cancelIo)
+        {
+            Microsoft.Win32.SafeHandles.SafeFileHandle? h;
+            lock (_handleLock)
+            {
+                h = _volumeHandle;
+                _volumeHandle = null;
+            }
+            if (h == null || h.IsInvalid) return;
+            if (cancelIo)
+            {
+                bool added = false;
+                try
+                {
+                    h.DangerousAddRef(ref added);
+                    if (added) CancelIoEx(h.DangerousGetHandle(), IntPtr.Zero);
+                }
+                catch { }
+                finally
+                {
+                    if (added) h.DangerousRelease();
+                }
+            }
+            try { h.Dispose(); } catch { }
+        }
+
         private bool TryOpenVolume()
         {
-            _volumeHandle = CreateFile(_volumeDevice, GenericRead | GenericWrite, FileShareAll,
+            var raw = CreateFile(_volumeDevice, GenericRead | GenericWrite, FileShareAll,
                 IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-            if (_volumeHandle == InvalidHandle)
+            if (raw == InvalidHandle || raw == IntPtr.Zero)
             {
                 _armed.Set();
                 FireError(new IOException("Failed to open volume: " + _volumeDevice));
                 SleepOrStop(_restartDelaySec * 1000);
                 return false;
+            }
+            var sfh = new Microsoft.Win32.SafeHandles.SafeFileHandle(raw, ownsHandle: true);
+            lock (_handleLock)
+            {
+                if (_stopping)
+                {
+                    sfh.Dispose();
+                    return false;
+                }
+                _volumeHandle = sfh;
             }
             return true;
         }
@@ -377,19 +427,28 @@ namespace TicTack
             journalId = 0;
             lastUsn = 0;
             ulong journalMaxSize;
-            try { (journalId, lastUsn, journalMaxSize, _) = QueryJournal(_volumeHandle, _volumeDevice, priv); }
-            catch (Exception ex)
+            if (!TryAcquireVolumeHandle(out var vh, out var addedRef)) return false;
+            try
             {
-                _armed.Set();
-                FireError(ex);
-                SleepOrStop(_restartDelaySec * 1000);
-                return false;
+                var h = vh!.DangerousGetHandle();
+                try { (journalId, lastUsn, journalMaxSize, _) = QueryJournal(h, _volumeDevice, priv); }
+                catch (Exception ex)
+                {
+                    _armed.Set();
+                    FireError(ex);
+                    SleepOrStop(_restartDelaySec * 1000);
+                    return false;
+                }
+                // First run only: replay the offline window from the persisted checkpoint.
+                if (!_caughtUpOnce)
+                {
+                    _caughtUpOnce = true;
+                    lastUsn = TryCatchUpOffline(h, journalId, lastUsn, buf);
+                }
             }
-            // First run only: replay the offline window from the persisted checkpoint.
-            if (!_caughtUpOnce)
+            finally
             {
-                _caughtUpOnce = true;
-                lastUsn = TryCatchUpOffline(_volumeHandle, journalId, lastUsn, buf);
+                if (addedRef) vh!.DangerousRelease();
             }
 
             // Seed receipt: dir count proves the tree was covered, journal+head are the baseline the re-baseline line.
@@ -416,7 +475,16 @@ namespace TicTack
                 List<UsnRecord>? records = null;
                 try
                 {
-                    records = ReadJournal(_volumeHandle, journalId, ref lastUsn, buf, out var headJumped);
+                    if (!TryAcquireVolumeHandle(out var vh, out var addedRef)) break;
+                    bool headJumped;
+                    try
+                    {
+                        records = ReadJournal(vh!.DangerousGetHandle(), journalId, ref lastUsn, buf, out headJumped);
+                    }
+                    finally
+                    {
+                        if (addedRef) vh!.DangerousRelease();
+                    }
                     // A head jump skipped events the cursor can never revisit: same covering scan as a recreation.
                     if (headJumped) SignalGap();
                 }
@@ -642,10 +710,17 @@ namespace TicTack
 
         internal string? ResolvePath(ulong fileRef)
         {
-            var h = _volumeHandle;
-            if (h == IntPtr.Zero || h == InvalidHandle) return null;
-            var desc = new FileIdDescriptor { Size = FileIdDescriptorSize, Type = 0, FileId = (long)fileRef };
-            var fh = OpenFileById(h, ref desc, 0, FileShareAll, IntPtr.Zero, FileFlagBackupSemantics);
+            if (!TryAcquireVolumeHandle(out var vh, out var addedRef)) return null;
+            IntPtr fh;
+            try
+            {
+                var desc = new FileIdDescriptor { Size = FileIdDescriptorSize, Type = 0, FileId = (long)fileRef };
+                fh = OpenFileById(vh!.DangerousGetHandle(), ref desc, 0, FileShareAll, IntPtr.Zero, FileFlagBackupSemantics);
+            }
+            finally
+            {
+                if (addedRef) vh!.DangerousRelease();
+            }
             if (fh == InvalidHandle || fh == IntPtr.Zero) { Interlocked.Increment(ref ResolveFailures); return null; }
             try
             {
@@ -733,13 +808,20 @@ namespace TicTack
             return !_prefilterActive || _watchDirFrns.Contains(parentRef);
         }
 
+        private static readonly EnumerationOptions SafeDirEnumOpts = new()
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true
+        };
+
         private void AddSubtreeFrns(string? root)
         {
             if (root == null || !_prefilterActive) return;
             IEnumerable<string> dirs;
             try
             {
-                dirs = Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
+                dirs = Directory.EnumerateDirectories(root, "*", SafeDirEnumOpts)
                     .Prepend(root);
             }
             catch { return; }
@@ -756,14 +838,17 @@ namespace TicTack
         {
             record = null;
             // True USN_RECORD_V2 layout (winioctl.h): RecordLength@0, Major@4, FileRef@8, ParentRef@16, Usn@24, TimeStamp@32.
-            if (buf.Length - offset < 60) return false;
+            if (offset < 0 || offset > buf.Length || buf.Length - offset < 60) return false;
             uint recLen = BitConverter.ToUInt32(buf, offset);
-            if (recLen < 60 || offset + recLen > (uint)buf.Length) return false;
+            if (recLen < 60 || (uint)offset + recLen > (uint)buf.Length) return false;
             ushort major = BitConverter.ToUInt16(buf, offset + 4);
             if (major != 2) return false;
             ushort nameLen = BitConverter.ToUInt16(buf, offset + 56);
             ushort nameOff = BitConverter.ToUInt16(buf, offset + 58);
-            if (nameOff + nameLen > recLen) return false;
+            if (nameOff < 60 || (nameLen & 1) != 0 || nameOff + nameLen > recLen) return false;
+            var fileName = Encoding.Unicode.GetString(buf, offset + nameOff, nameLen);
+            if (fileName.Contains('\\') || fileName.Contains('/') || fileName.Contains('\0') || fileName == "..")
+                return false;
             record = new UsnRecord
             {
                 FileRef = BitConverter.ToUInt64(buf, offset + 8),
@@ -771,7 +856,7 @@ namespace TicTack
                 Usn = BitConverter.ToInt64(buf, offset + 24),
                 Reason = BitConverter.ToUInt32(buf, offset + 40),
                 Attributes = BitConverter.ToUInt32(buf, offset + 52),
-                FileName = Encoding.Unicode.GetString(buf, offset + nameOff, nameLen),
+                FileName = fileName,
             };
             return true;
         }
@@ -857,8 +942,8 @@ namespace TicTack
                     }
                     off += (int)recLen;
                 }
-                // Unparseable records (e.g.
-                if (records.Count == 0 && headUsn > lastUsn + 8 * 1024 * 1024)
+                // Unparseable records (overflow-safe delta check).
+                if (records.Count == 0 && headUsn > lastUsn && headUsn - lastUsn > 8 * 1024 * 1024)
                 {
                     lastUsn = headUsn;
                     headJumped = true;
@@ -975,14 +1060,8 @@ namespace TicTack
             _stopping = true;
             _armed.Set();
             _wake.Set();
-            // Exchange for the same reason as the worker finally below: whoever wins closes exactly once.
-            var h = Interlocked.Exchange(ref _volumeHandle, IntPtr.Zero);
-            // Cancel the blocked DeviceIoControl before closing: closing a handle with a pending synchronous read can stall.
-            if (h != IntPtr.Zero && h != InvalidHandle)
-            {
-                try { CancelIoEx(h, IntPtr.Zero); } catch { }
-                try { CloseHandle(h); } catch { }
-            }
+            // Cancel the blocked DeviceIoControl before releasing the SafeFileHandle.
+            CloseVolumeHandle(cancelIo: true);
             var worker = _worker;
             _worker = null;
             try { worker?.Join(TimeSpan.FromSeconds(10)); } catch { }

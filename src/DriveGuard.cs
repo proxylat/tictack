@@ -18,56 +18,61 @@ namespace TicTack
         private static List<(string Root, bool Ready)> GetCachedDrives(Func<DriveInfo[]>? getDrives)
         {
             getDrives ??= DefaultProbe;
+            var now = DateTime.UtcNow;
             lock (CacheLock)
             {
-                // Per-probe entries: concurrent callers with different probes
-                // (tests, future call sites) must not evict each other, or a
-                // second call within TTL reprobes and the count drifts.
                 if (_caches.TryGetValue(getDrives, out var hit)
-                    && DateTime.UtcNow - hit.At < TimeSpan.FromSeconds(30))
+                    && now - hit.At < TimeSpan.FromSeconds(30))
                     return hit.Drives;
-                var fresh = getDrives()
-                    .Select(d =>
-                    {
-                        bool ready;
-                        try { ready = d.IsReady; } catch { ready = false; }
-                        return (d.RootDirectory.FullName, ready);
-                    })
-                    .ToList();
-                _caches[getDrives] = (fresh, DateTime.UtcNow);
-                return fresh;
             }
+
+            // Probe outside CacheLock so one hung network mount does not stall other callers.
+            var fresh = getDrives().Select(d =>
+            {
+                try { return (d.RootDirectory.FullName, d.IsReady); }
+                catch { return (d.RootDirectory.FullName, false); }
+            }).ToList();
+
+            lock (CacheLock)
+            {
+                if (_caches.Count >= 16 && !_caches.ContainsKey(getDrives)) _caches.Clear();
+                _caches[getDrives] = (fresh, DateTime.UtcNow);
+            }
+            return fresh;
         }
 
         internal static bool IsReady(string path, Func<DriveInfo[]>? getDrives = null)
         {
-            try
-            {
-                var fullPath = Path.GetFullPath(path);
-                return SelectReady(fullPath, GetCachedDrives(getDrives));
-            }
-            catch { return false; }
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try { return SelectReady(Path.GetFullPath(path), GetCachedDrives(getDrives)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
         }
 
         // Pure reachability selection over a mount list, split out so the
         // benchmark measures the selection without the probe or cache.
         internal static bool SelectReady(string fullPath, IReadOnlyList<(string Root, bool Ready)> drives)
         {
+            var cmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             string? best = null;
-            foreach (var d in drives)
+            bool bestReady = false;
+            foreach (var (root, ready) in drives)
             {
-                if (!d.Ready) continue;
-                if (!fullPath.StartsWith(d.Root, StringComparison.OrdinalIgnoreCase)) continue;
-                if (best == null || d.Root.Length > best.Length) best = d.Root;
+                if (!MatchesMountRoot(fullPath, root, cmp) || (best != null && root.Length <= best.Length)) continue;
+                (best, bestReady) = (root, ready);
             }
-            if (best == null) return false;
-            if (OperatingSystem.IsLinux() && best == "/"
-                && (fullPath == "/srv" || fullPath.StartsWith("/srv/", StringComparison.Ordinal)
-                    || fullPath == "/mnt" || fullPath.StartsWith("/mnt/", StringComparison.Ordinal)
-                    || fullPath == "/media" || fullPath.StartsWith("/media/", StringComparison.Ordinal)
-                    || fullPath.StartsWith("/run/media/", StringComparison.Ordinal)))
-                return false;
-            return true;
+            if (best == null || !bestReady) return false;
+            return !(OperatingSystem.IsLinux() && best == "/" && IsLinuxMountPrefix(fullPath));
         }
+
+        private static bool IsLinuxMountPrefix(string p) =>
+            p == "/srv" || p.StartsWith("/srv/", StringComparison.Ordinal)
+            || p == "/mnt" || p.StartsWith("/mnt/", StringComparison.Ordinal)
+            || p == "/media" || p.StartsWith("/media/", StringComparison.Ordinal)
+            || p.StartsWith("/run/media/", StringComparison.Ordinal);
+
+        private static bool MatchesMountRoot(string fullPath, string root, StringComparison cmp) =>
+            !string.IsNullOrEmpty(root) && fullPath.StartsWith(root, cmp)
+            && (root.EndsWith('/') || root.EndsWith('\\') || fullPath.Length == root.Length
+                || fullPath[root.Length] == '/' || fullPath[root.Length] == '\\');
     }
 }

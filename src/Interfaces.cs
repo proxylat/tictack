@@ -30,6 +30,7 @@ namespace TicTack
     public class FileActionArgs
     {
         public FileChangedEventArgs ChangeEvent { get; }
+        public string SourceRoot { get; }
         public string DestPath { get; }
         public string? OldDestPath { get; }
         public FileSnapshot? SourceSnapshot { get; }
@@ -37,6 +38,7 @@ namespace TicTack
         public FileActionArgs(FileChangedEventArgs changeEvent, string sourceBase, string destBase, FileSnapshot? sourceSnapshot = null)
         {
             ChangeEvent = changeEvent;
+            SourceRoot = sourceBase;
             DestPath = MapPath(sourceBase, destBase, changeEvent.FullPath);
             SourceSnapshot = sourceSnapshot;
             if (changeEvent.ChangeType == ChangeType.Renamed && changeEvent.OldFullPath != null)

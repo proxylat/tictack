@@ -406,10 +406,18 @@ namespace Corpus
 
         internal static void RunAsync(IVssAsync async, string op)
         {
+            const uint WaitTimeoutMs = 300_000; // 5 minutes
+            const int VssSAsyncPending = 0x00042309;
             try
             {
-                Hr(async.Wait(0xFFFFFFFF), op + ".Wait");
+                Hr(async.Wait(WaitTimeoutMs), op + ".Wait");
                 Hr(async.QueryStatus(out var hr, out _), op + ".QueryStatus");
+                if (hr == VssSAsyncPending)
+                {
+                    try { _ = async.Cancel(); }
+                    catch (COMException ex) { System.Diagnostics.Trace.TraceWarning($"VSS {op}.Cancel failed: 0x{ex.HResult:X8}"); }
+                    throw new TimeoutException($"{op} timed out after {WaitTimeoutMs / 1000}s.");
+                }
                 Hr(hr, op);
             }
             finally

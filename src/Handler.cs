@@ -53,15 +53,21 @@ namespace TicTack
         [DllImport("libc", EntryPoint = "open", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
         static extern int OpenFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
+        [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+        static extern int FcntlGet(int fd, int cmd);
+
+        [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+        static extern int FcntlSet(int fd, int cmd, int arg);
+
+        [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+        static extern int CloseFile(int fd);
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern IntPtr CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool GetFileInformationByHandle(IntPtr hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
-
-        [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true, CharSet = CharSet.Unicode)]
-        static extern uint GetFinalPathNameByHandle(IntPtr hFile, [Out] char[] lpszFilePath, uint cchFilePath, uint dwFlags);
 
         [StructLayout(LayoutKind.Sequential)]
         struct BY_HANDLE_FILE_INFORMATION
@@ -98,32 +104,70 @@ namespace TicTack
             return OpenReadInternal(path, rootFull);
         }
 
+        private static FileStream OpenReadUnix(string path, string? rootFull)
+        {
+            const int fGetFl = 3;
+            const int fSetFl = 4;
+            int noFollow = OperatingSystem.IsMacOS()
+                ? 0x0100
+                : (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x10000 : 0x20000);
+            int nonBlock = OperatingSystem.IsMacOS() ? 0x0004 : 0x0800;
+            int eloop = OperatingSystem.IsMacOS() ? 62 : 40;
+
+            var fd = OpenFile(path, O_RDONLY | noFollow | nonBlock);
+            if (fd < 0)
+            {
+                int errno = Marshal.GetLastWin32Error();
+                if (errno == eloop)
+                    throw new UnauthorizedAccessException("Symlink/reparse point forbidden: " + path);
+                throw new IOException("Failed to open source file: " + path + " (errno " + errno + ")");
+            }
+            bool ownsFd = true;
+            try
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    try
+                    {
+                        if ((new FileInfo(path).Attributes & FileAttributes.Device) != FileAttributes.None)
+                            throw new UnauthorizedAccessException("Special device/FIFO forbidden: " + path);
+                    }
+                    catch (UnauthorizedAccessException) { throw; }
+                    catch { }
+                }
+                if (rootFull != null && !PathGuard.VerifyUnixHandleInRoot(fd, rootFull))
+                    throw new UnauthorizedAccessException("Opened file handle escapes configured root: " + path);
+
+                // Clear O_NONBLOCK before constructing SafeFileHandle so .NET does not mark
+                // IsAsync=true (which leaves Seek out of sync with the kernel fd offset).
+                int flags = FcntlGet(fd, fGetFl);
+                if (flags < 0)
+                    throw new IOException("Failed to read file flags on " + path + " (errno " + Marshal.GetLastWin32Error() + ")");
+                if ((flags & nonBlock) != 0 && FcntlSet(fd, fSetFl, flags & ~nonBlock) < 0)
+                    throw new IOException("Failed to clear O_NONBLOCK on " + path + " (errno " + Marshal.GetLastWin32Error() + ")");
+
+                var handle = new SafeFileHandle((IntPtr)fd, true);
+                ownsFd = false;
+                try
+                {
+                    return new FileStream(handle, FileAccess.Read);
+                }
+                catch
+                {
+                    handle.Dispose();
+                    throw;
+                }
+            }
+            finally
+            {
+                if (ownsFd) _ = CloseFile(fd);
+            }
+        }
+
         private static FileStream OpenReadInternal(string path, string? rootFull)
         {
             if (!OperatingSystem.IsWindows())
-            {
-                int noFollow = OperatingSystem.IsMacOS()
-                    ? 0x0100
-                    : (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x10000 : 0x20000);
-                int eloop = OperatingSystem.IsMacOS() ? 62 : 40;
-
-                // Bypass managed Unix sharing locks while refusing to follow symlinks.
-                var fd = OpenFile(path, O_RDONLY | noFollow);
-                if (fd < 0)
-                {
-                    int errno = Marshal.GetLastWin32Error();
-                    if (errno == eloop)
-                        throw new UnauthorizedAccessException("Symlink/reparse point forbidden: " + path);
-                    throw new IOException("Failed to open source file: " + path + " (errno " + errno + ")");
-                }
-                var handle = new SafeFileHandle((IntPtr)fd, true);
-                if (rootFull != null && !VerifyUnixHandleInRoot(fd, rootFull))
-                {
-                    handle.Dispose();
-                    throw new UnauthorizedAccessException("Opened file handle escapes configured root: " + path);
-                }
-                return new FileStream(handle, FileAccess.Read);
-            }
+                return OpenReadUnix(path, rootFull);
 
             var extPath = PathUtil.EnsureExtended(path);
             var rawHandle = CreateFile(
@@ -144,63 +188,12 @@ namespace TicTack
                 winHandle.Dispose();
                 throw new UnauthorizedAccessException("Symlink/reparse point forbidden: " + path);
             }
-            if (rootFull != null && !VerifyWindowsHandleInRoot(rawHandle, rootFull))
+            if (rootFull != null && !PathGuard.VerifyWindowsHandleInRoot(rawHandle, rootFull))
             {
                 winHandle.Dispose();
                 throw new UnauthorizedAccessException("Opened file handle escapes configured root: " + path);
             }
             return new FileStream(winHandle, FileAccess.Read);
-        }
-
-        private static bool VerifyUnixHandleInRoot(int fd, string rootFull)
-        {
-            if (!OperatingSystem.IsLinux())
-                return true;
-            var target = File.ResolveLinkTarget($"/proc/self/fd/{fd}", returnFinalTarget: false)?.FullName;
-            if (string.IsNullOrEmpty(target))
-                return false;
-            var canonicalRoot = CanonicalizeDir(rootFull);
-            return IsStrictlyInsideRoot(target, canonicalRoot, StringComparison.Ordinal);
-        }
-
-        private static bool VerifyWindowsHandleInRoot(IntPtr rawHandle, string rootFull)
-        {
-            var buf = new char[1024];
-            uint len = GetFinalPathNameByHandle(rawHandle, buf, (uint)buf.Length, 0);
-            if (len == 0) return false;
-            if (len >= buf.Length)
-            {
-                buf = new char[len + 1];
-                len = GetFinalPathNameByHandle(rawHandle, buf, (uint)buf.Length, 0);
-                if (len == 0 || len >= buf.Length) return false;
-            }
-            var finalPath = StripExtendedPrefix(new string(buf, 0, (int)len));
-            var canonicalRoot = StripExtendedPrefix(CanonicalizeDir(rootFull));
-            return IsStrictlyInsideRoot(finalPath, canonicalRoot, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string CanonicalizeDir(string dir)
-        {
-            var full = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            try
-            {
-                var resolved = new DirectoryInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName;
-                if (!string.IsNullOrEmpty(resolved))
-                    return Path.GetFullPath(resolved).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-            catch { }
-            return full;
-        }
-
-        private static string StripExtendedPrefix(string path) =>
-            path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path.Substring(4) : path;
-
-        private static bool IsStrictlyInsideRoot(string candidate, string root, StringComparison cmp)
-        {
-            return candidate.Length > root.Length
-                && candidate.StartsWith(root, cmp)
-                && (candidate[root.Length] == Path.DirectorySeparatorChar
-                    || candidate[root.Length] == Path.AltDirectorySeparatorChar);
         }
     }
 

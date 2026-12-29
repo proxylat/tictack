@@ -3,25 +3,36 @@ using System.Diagnostics.Eventing.Reader;
 
 namespace TicTack;
 
-// Admin-gated Windows tests. Skipped unless TICTACK_ELEVATED_TESTS=1
-// (set by perf/windows/capture-lab.ps1 when elevated and CI's Windows legs),
-// the shell is elevated, and the TicTackSv EventLog source is registered.
-// Uses EventLogReader (wevtapi) instead of legacy EventLog.Entries (which
-// throws RPC errors on locked-down hosts); skips if Application is unreadable.
+// Admin-gated Windows tests. Runs unconditionally on Windows; warns to stderr
+// when not elevated, the TicTackSv EventLog source is unregistered, or the
+// Application channel is unreadable. Uses EventLogReader (wevtapi) instead of
+// legacy EventLog.Entries (which throws RPC errors on locked-down hosts).
 [Trait("Category", "Windows")]
 [Trait("Category", "Elevated")]
 public sealed class WindowsElevatedTests
 {
     private const string Source = "TicTackSv";
 
-    private static bool Enabled =>
-        OperatingSystem.IsWindows() &&
-        Environment.GetEnvironmentVariable("TICTACK_ELEVATED_TESTS") == "1";
+    private static bool CanAccessEventLog()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (!SourceAvailable())
+        {
+            Console.Error.WriteLine($"WARN: EventLog source '{Source}' not registered; skipping elevated check.");
+            return false;
+        }
+        if (!ApplicationLogReadable())
+        {
+            Console.Error.WriteLine("WARN: Application EventLog unreadable (requires elevation); skipping elevated check.");
+            return false;
+        }
+        return true;
+    }
 
     [Fact]
     public void EventLogLogger_WritesToTicTackSvSource()
     {
-        if (!Enabled || !SourceAvailable() || !ApplicationLogReadable()) return;
+        if (!CanAccessEventLog()) return;
 
         var probe = "tictack-eventlog-probe-" + Guid.NewGuid().ToString("N");
         new EventLogLogger().Error(probe);
@@ -32,7 +43,7 @@ public sealed class WindowsElevatedTests
     [Fact]
     public void Service_OnStartFailure_WritesEventLog()
     {
-        if (!Enabled || !SourceAvailable() || !ApplicationLogReadable()) return;
+        if (!CanAccessEventLog()) return;
 
         var config = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".yaml");
         var service = new ElevatedTestService(config);

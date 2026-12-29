@@ -69,15 +69,15 @@ if not exist "%CFG%" (
 )
 
 :: Install the service (always). Flat gotos: no labels inside () blocks.
-sc query "%SERVICE_NAME%" >nul 2>&1
+"%SystemRoot%\System32\sc.exe" query "%SERVICE_NAME%" >nul 2>&1
 if errorlevel 1 goto :stage
 echo Stopping/removing existing %SERVICE_NAME% service...
-sc stop "%SERVICE_NAME%" >nul 2>&1
+"%SystemRoot%\System32\sc.exe" stop "%SERVICE_NAME%" >nul 2>&1
 
 for /L %%i in (1,1,20) do (
-    sc query "%SERVICE_NAME%" | find /i "STOPPED" >nul 2>&1
+    "%SystemRoot%\System32\sc.exe" query "%SERVICE_NAME%" | "%SystemRoot%\System32\find.exe" /i "STOPPED" >nul 2>&1
     if not errorlevel 1 goto :service_stopped
-    timeout /t 1 /nobreak >nul 2>&1
+    "%SystemRoot%\System32\timeout.exe" /t 1 /nobreak >nul 2>&1
 )
 
 echo ERROR: Service %SERVICE_NAME% did not stop. Aborting install.
@@ -85,7 +85,7 @@ pause
 exit /b 1
 
 :service_stopped
-sc delete "%SERVICE_NAME%" >nul 2>&1
+"%SystemRoot%\System32\sc.exe" delete "%SERVICE_NAME%" >nul 2>&1
 
 :stage
 if "%USE_PF%"=="0" goto :lock_acls
@@ -97,37 +97,37 @@ if not exist "%INSTALL_DIR%config.yaml" copy "%CFG%" "%INSTALL_DIR%config.yaml" 
 
 :lock_acls
 :: Lock service directory ACLs to SYSTEM + Administrators only (locale-safe SIDs).
-icacls "%INSTALL_DIR%." /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul
+"%SystemRoot%\System32\icacls.exe" "%INSTALL_DIR%." /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul
 if errorlevel 1 (echo WARNING: icacls lock failed & pause)
 
 echo Installing %SERVICE_NAME% service...
-sc create "%SERVICE_NAME%" binPath= "\"%EXE%\"" start= auto error= normal
+"%SystemRoot%\System32\sc.exe" create "%SERVICE_NAME%" binPath= "\"%EXE%\"" start= auto error= normal
 if errorlevel 1 (
     echo ERROR: Failed to create %SERVICE_NAME% service.
     pause
     exit /b 1
 )
 
-sc description "%SERVICE_NAME%" "%DESC%"
-sc sidtype "%SERVICE_NAME%" unrestricted
+"%SystemRoot%\System32\sc.exe" description "%SERVICE_NAME%" "%DESC%"
+"%SystemRoot%\System32\sc.exe" sidtype "%SERVICE_NAME%" unrestricted
 if errorlevel 1 (echo WARNING: sidtype failed & pause)
-sc privs "%SERVICE_NAME%" SeBackupPrivilege/SeRestorePrivilege/SeChangeNotifyPrivilege/SeManageVolumePrivilege
+"%SystemRoot%\System32\sc.exe" privs "%SERVICE_NAME%" SeBackupPrivilege/SeRestorePrivilege/SeChangeNotifyPrivilege/SeManageVolumePrivilege
 if errorlevel 1 (echo WARNING: privs failed & pause)
-sc failureflag "%SERVICE_NAME%" 1
+"%SystemRoot%\System32\sc.exe" failureflag "%SERVICE_NAME%" 1
 if errorlevel 1 (echo WARNING: failureflag failed & pause)
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\%SERVICE_NAME%" /v PreshutdownTimeout /t REG_DWORD /d 180000 /f
+"%SystemRoot%\System32\reg.exe" add "HKLM\SYSTEM\CurrentControlSet\Services\%SERVICE_NAME%" /v PreshutdownTimeout /t REG_DWORD /d 180000 /f
 if errorlevel 1 (echo WARNING: PreshutdownTimeout failed & pause)
-sc sdset "%SERVICE_NAME%" "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
+"%SystemRoot%\System32\sc.exe" sdset "%SERVICE_NAME%" "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
 if errorlevel 1 (echo WARNING: sdset failed & pause)
-sc failure "%SERVICE_NAME%" reset= 86400 actions= restart/60000/restart/60000/restart/60000 command= "\"%INSTALL_DIR%on-failure.cmd\""
+"%SystemRoot%\System32\sc.exe" failure "%SERVICE_NAME%" reset= 86400 actions= restart/60000/restart/60000/restart/60000 command= "\"%INSTALL_DIR%on-failure.cmd\""
 if errorlevel 1 (echo WARNING: failure command failed & pause)
-reg add "HKLM\SYSTEM\CurrentControlSet\Services\%SERVICE_NAME%" /v ServicesPipeTimeout /t REG_DWORD /d 120000 /f
+"%SystemRoot%\System32\reg.exe" add "HKLM\SYSTEM\CurrentControlSet\Control" /v ServicesPipeTimeout /t REG_DWORD /d 120000 /f
 if errorlevel 1 (echo WARNING: ServicesPipeTimeout failed & pause)
 
 echo Starting %SERVICE_NAME% service...
-sc start "%SERVICE_NAME%"
+"%SystemRoot%\System32\sc.exe" start "%SERVICE_NAME%"
 
 echo.
-sc query "%SERVICE_NAME%"
+"%SystemRoot%\System32\sc.exe" query "%SERVICE_NAME%"
 echo.
 pause

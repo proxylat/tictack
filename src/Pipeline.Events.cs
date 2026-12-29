@@ -22,7 +22,7 @@ namespace TicTack
                 _debounce[e.FullPath] = deadline;
                 _pendingEvents[e.FullPath] = e;
             }
-            _drain.Signal(e.FullPath, deadline);
+            _drain.Signal(e.FullPath, deadline, e.ChangeType);
             // Restore fast path: a reappearing file drops its hold row by indexed key.
             if (e.ChangeType != ChangeType.Deleted)
             {
@@ -193,11 +193,17 @@ namespace TicTack
             try
             {
                 var newDir = Path.GetDirectoryName(newDst);
-                if (!string.IsNullOrEmpty(newDir) && !Directory.Exists(newDir))
-                    Directory.CreateDirectory(PathUtil.EnsureExtended(newDir));
-                File.Move(PathUtil.EnsureExtended(oldDst), PathUtil.EnsureExtended(newDst));
+                if (!string.IsNullOrEmpty(newDir) && !DurableIo.EnsureDirectoryDurable(newDir, _config.Destination))
+                    throw new IOException("Could not fsync destination directory" + CopyAction.DirSyncDetail());
+                DurableIo.CommitTempFile(oldDst, newDst, overwrite: false);
+                if (!CopyAction.FlushDirectory(newDir) || !CopyAction.FlushDirectory(Path.GetDirectoryName(oldDst)))
+                {
+                    _log.Warn("Move replay directory sync failed, deferring state update: " + rel + CopyAction.DirSyncDetail());
+                    return false;
+                }
             }
             catch (Exception ex) { _log.Debug("Move replay failed, copying: " + rel + " (" + ex.Message + ")"); return false; }
+            _deletions.SuppressPath(Path.Combine(_config.Path, donorRel));
             try
             {
                 await FlushPendingUpsertsAsync(CancellationToken.None);
@@ -208,6 +214,14 @@ namespace TicTack
             _churn.ReportRename();
             _log.Info("Replayed move: " + donorRel + " -> " + rel + " [" + _config.Path + "]");
             return true;
+        }
+
+        // Parity-pass hook: a moved file whose event was dropped must replay as a move, never archive its old path.
+        private async Task<bool> ReplayMoveForParityAsync(string f)
+        {
+            if (!TryStatSource(f, out var snap)) return false;
+            if (!FileIdentity.TryGet(f, out var id, out var ctime) || id == null) return false;
+            return await TryReplayMoveAsync(f, PathUtil.Relative(f, _config.Path), snap, id, ctime);
         }
 
         private async Task<string?> FindMoveDonorAsync(string rel, FileSnapshot snap, string fileId)
@@ -454,6 +468,10 @@ namespace TicTack
                 _log.Warn("Source folder missing, deletion blocked: " + e.FullPath);
                 return;
             }
+            // Atomic save (delete-then-create): if the source already reappeared, ignore the stale delete so
+            // the upcoming Created/Modified event versions the old destination copy instead of archiving it.
+            if (_sourceStat == null && (File.Exists(e.FullPath) || _directoryExists(e.FullPath)))
+                return;
             var delRel = PathUtil.Relative(e.FullPath, _config.Path);
             long size = 0;
             if (_stateDb != null)
@@ -468,7 +486,8 @@ namespace TicTack
 
         private async Task HandleRenamedAsync(FileChangedEventArgs e, FileActionArgs args, CancellationToken ct)
         {
-            await _deletions.FlushAsync(ct);
+            if (e.OldFullPath != null) _deletions.CancelPath(e.OldFullPath);
+            _deletions.CancelPath(e.FullPath);
             if (args.OldDestPath != null && (File.Exists(args.OldDestPath) || _directoryExists(args.OldDestPath)))
             {
                 await _retry.ExecuteAsync(async () =>
@@ -559,11 +578,11 @@ namespace TicTack
 
         private async Task HandleCreatedOrModifiedAsync(FileChangedEventArgs e, FileActionArgs args, CancellationToken ct)
         {
-            await _deletions.FlushAsync(ct);
             if (_sourceStat == null && !File.Exists(e.FullPath))
             {
                 if (_directoryExists(e.FullPath))
                     return;
+                _deletions.CancelPath(e.FullPath);
                 if (File.Exists(args.DestPath))
                 {
                     // Route through TrackedDeleter so the state row is removed too; a stale row inflates CountAsync and skews the.
@@ -571,6 +590,7 @@ namespace TicTack
                 }
                 return;
             }
+            _deletions.CancelPath(e.FullPath);
             if (!TryStatSource(e.FullPath, out var sourceSnapshot))
             {
                 _log.Warn("Source unreadable, copy skipped: " + e.FullPath);

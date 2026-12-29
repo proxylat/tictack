@@ -29,9 +29,9 @@ namespace TicTack
             ILogger log,
             CancellationToken ct)
         {
-            int count = Math.Max(1, samples);
-            int maxRtt = Math.Max(50, maxRttMs);
-            var deadline = DateTime.UtcNow.AddSeconds(Math.Max(0, waitSeconds));
+            int count = Math.Clamp(samples, 1, 20);
+            int maxRtt = Math.Clamp(maxRttMs, 50, 60_000);
+            var deadline = DateTime.UtcNow.AddSeconds(Math.Clamp(waitSeconds, 0, 86_400));
 
             while (true)
             {
@@ -101,6 +101,7 @@ namespace TicTack
             long prevErrors = GetErrorCounter(nic);
             int pingOk = 0;
             int pingAttempted = 0;
+            int pingExceptions = 0;
             long worstRtt = 0;
 
             for (int i = 0; i < samples; i++)
@@ -130,7 +131,8 @@ namespace TicTack
                     }
                     catch
                     {
-                        // ICMP may be unprivileged/blocked on some systems; handled below.
+                        // ICMP may be unprivileged/blocked on some systems; tracked separately from timeouts.
+                        pingExceptions++;
                     }
                 }
 
@@ -138,16 +140,24 @@ namespace TicTack
                     await Task.Delay(150, ct).ConfigureAwait(false);
             }
 
-            if (pingAttempted > 0)
-            {
-                if (pingOk == 0)
-                    return new NetCheckResult(NetCheckSeverity.Healthy, string.Empty);
-                if (pingOk < pingAttempted)
-                    return new NetCheckResult(NetCheckSeverity.Severe, $"local gateway {gateway} packet loss ({pingAttempted - pingOk}/{pingAttempted} dropped)");
-                if (worstRtt > maxRttMs)
-                    return new NetCheckResult(NetCheckSeverity.Degraded, $"local gateway {gateway} high latency ({worstRtt}ms > {maxRttMs}ms)");
-            }
+            return EvaluateGatewayPings(gateway, pingAttempted, pingOk, pingExceptions, worstRtt, maxRttMs);
+        }
 
+        private static NetCheckResult EvaluateGatewayPings(
+            IPAddress? gateway, int pingAttempted, int pingOk, int pingExceptions, long worstRtt, int maxRttMs)
+        {
+            if (pingAttempted <= 0)
+                return new NetCheckResult(NetCheckSeverity.Healthy, string.Empty);
+            if (pingOk == 0)
+            {
+                if (pingExceptions == pingAttempted)
+                    return new NetCheckResult(NetCheckSeverity.Healthy, string.Empty);
+                return new NetCheckResult(NetCheckSeverity.Degraded, $"local gateway {gateway} did not reply to ICMP ({pingAttempted}/{pingAttempted} timed out)");
+            }
+            if (pingOk < pingAttempted)
+                return new NetCheckResult(NetCheckSeverity.Severe, $"local gateway {gateway} packet loss ({pingAttempted - pingOk}/{pingAttempted} dropped)");
+            if (worstRtt > maxRttMs)
+                return new NetCheckResult(NetCheckSeverity.Degraded, $"local gateway {gateway} high latency ({worstRtt}ms > {maxRttMs}ms)");
             return new NetCheckResult(NetCheckSeverity.Healthy, string.Empty);
         }
 
@@ -254,6 +264,13 @@ namespace TicTack
 
             int slash = s.IndexOf('/');
             if (slash >= 0) s = s.Substring(0, slash);
+
+            int at = s.LastIndexOf('@');
+            if (at >= 0) s = s.Substring(at + 1);
+
+            // Bare IPv6 literal without brackets (e.g. "::1").
+            if (!s.StartsWith('[') && IPAddress.TryParse(s, out _))
+                return (s, defaultPort);
 
             int colon = s.LastIndexOf(':');
             if (colon > 0 && colon < s.Length - 1

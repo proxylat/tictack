@@ -23,7 +23,6 @@ namespace TicTack
     public enum FileDurability
     {
         Full,
-        WriteThrough,
         FDataSync,
         RenameOnly
     }
@@ -52,11 +51,15 @@ namespace TicTack
             }
             foreach (var d in snapshot)
             {
+                if (!Directory.Exists(d)) continue;
                 if (CopyAction.FlushDirectory(d)) continue;
                 log?.Warn("Directory fsync failed: " + d + CopyAction.DirSyncDetail());
                 lock (_gate)
                 {
-                    foreach (var rest in snapshot) _dirs.Add(rest);
+                    foreach (var rest in snapshot)
+                    {
+                        if (Directory.Exists(rest)) _dirs.Add(rest);
+                    }
                 }
                 return false;
             }
@@ -192,9 +195,6 @@ namespace TicTack
                 var dst = PathUtil.EnsureExtended(args.DestPath);
                 var tmp = dst + ".tictack.tmp";
 
-                var dir = PathUtil.EnsureExtended(Path.GetDirectoryName(dst) ?? "");
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
                 if (MinFreeBytes > 0
                     && !DiskSpaceGuard.HasHeadroom(args.DestPath, args.SourceSnapshot?.Length ?? 0, MinFreeBytes, out var avail, FreeSpaceOverride))
                 {
@@ -206,15 +206,19 @@ namespace TicTack
                 var srcAttributes = args.SourceSnapshot?.Attributes;
                 if (!srcAttributes.HasValue && FileSnapshot.TryRead(src, out var currentSnap))
                     srcAttributes = currentSnap.Attributes;
-                if (IsReparseSource(src, srcAttributes))
+                if (IsReparseSource(src, args.SourceRoot, srcAttributes))
                     return TempCopyResult.Fail("Refusing to copy symlink/reparse point: " + src, retryable: false);
+
+                var dir = PathUtil.EnsureExtended(Path.GetDirectoryName(dst) ?? "");
+                if (!string.IsNullOrEmpty(dir) && !DurableIo.EnsureDirectoryDurable(dir))
+                    throw new IOException("Could not fsync destination directory" + DirSyncDetail());
 
                 using (var probe = _accessor.OpenRead(src))
                     probe.ReadByte();
 
                 var isSparse = (srcAttributes.GetValueOrDefault() & FileAttributes.SparseFile) == FileAttributes.SparseFile;
 
-                var (bytesCopied, copyMs, sourceHash) = await StreamToTempAsync(src, tmp, isSparse, args.SourceSnapshot, ct);
+                var (bytesCopied, copyMs, sourceHash) = await StreamToTempAsync(src, tmp, args.DestPath, isSparse, args.SourceSnapshot, ct);
                 StampTempMtime(tmp, src, args, dst);
                 return new TempCopyResult
                 {
@@ -254,13 +258,36 @@ namespace TicTack
             }
             catch { }
         }
-        private static bool IsReparseSource(string src, FileAttributes? snapAttrs)
+        private static bool HasReparseAncestor(string src, string sourceRoot)
+        {
+            var rootFull = Path.GetFullPath(sourceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var cur = Path.GetDirectoryName(Path.GetFullPath(src));
+            while (!string.IsNullOrEmpty(cur) && cur.Length > rootFull.Length && cur.StartsWith(rootFull, cmp))
+            {
+                try
+                {
+                    if ((File.GetAttributes(PathUtil.EnsureExtended(cur)) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        return true;
+                }
+                catch { return false; }
+                var parent = Path.GetDirectoryName(cur);
+                if (string.Equals(parent, cur, cmp)) break;
+                cur = parent;
+            }
+            return false;
+        }
+
+        private static bool IsReparseSource(string src, string? sourceRoot, FileAttributes? snapAttrs)
         {
             if ((snapAttrs.GetValueOrDefault() & FileAttributes.ReparsePoint) != FileAttributes.None)
                 return true;
-            return !src.StartsWith("remote://", StringComparison.OrdinalIgnoreCase)
-                && FileSnapshot.TryRead(src, out var live)
-                && (live.Attributes & FileAttributes.ReparsePoint) != FileAttributes.None;
+            if (src.StartsWith("remote://", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (FileSnapshot.TryRead(src, out var live)
+                && (live.Attributes & FileAttributes.ReparsePoint) != FileAttributes.None)
+                return true;
+            return !string.IsNullOrEmpty(sourceRoot) && HasReparseAncestor(src, sourceRoot);
         }
 
         private static void EnsureSafeTempTarget(string tmp, bool resumed)
@@ -272,15 +299,35 @@ namespace TicTack
                 File.Delete(tmp);
         }
 
+        private void PrepareTempStream(Stream srcStream, FileStream dstStream, string destPath, bool resumed, long resumeOffset, bool isSparse)
+        {
+            if (resumed)
+            {
+                srcStream.Seek(resumeOffset, SeekOrigin.Begin);
+                dstStream.Seek(resumeOffset, SeekOrigin.Begin);
+                return;
+            }
+            if (isSparse)
+            {
+                if (OperatingSystem.IsWindows())
+                    DeviceIoControl(dstStream.SafeFileHandle.DangerousGetHandle(),
+                        FSCTL_SET_SPARSE, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                return;
+            }
+            if (MinFreeBytes > 0
+                && !DiskSpaceGuard.HasHeadroom(destPath, srcStream.Length, MinFreeBytes, out var availNow, FreeSpaceOverride))
+                throw new IOException($"Destination low on free space ({availNow / (1024 * 1024)} MiB available) before preallocation.");
+            dstStream.SetLength(srcStream.Length);
+        }
+
         // Byte pump: sparse flag or preallocate, then hashed or plain copy.
-        private async Task<(long BytesCopied, double CopyMs, string? SourceHash)> StreamToTempAsync(string src, string tmp, bool isSparse, FileSnapshot? snap, CancellationToken ct)
+        private async Task<(long BytesCopied, double CopyMs, string? SourceHash)> StreamToTempAsync(string src, string tmp, string destPath, bool isSparse, FileSnapshot? snap, CancellationToken ct)
         {
             long bytesCopied = 0;
             double copyMs = -1;
             string? sourceHash = null;
+            EnsureSafeTempTarget(tmp, resumed: true);
             bool resumed = TryPrepareResume(src, tmp, snap, out long resumeOffset);
-
-            var dstOpts = _durability == FileDurability.WriteThrough ? FileOptions.WriteThrough : FileOptions.None;
             EnsureSafeTempTarget(tmp, resumed);
             using (var srcStream = _accessor.OpenRead(src))
             using (var dstStream = new FileStream(
@@ -289,29 +336,11 @@ namespace TicTack
                 resumed ? FileAccess.ReadWrite : FileAccess.Write,
                 FileShare.None,
                 4096,
-                dstOpts))
+                FileOptions.None))
             {
                 _checkpoint?.Invoke(CopyCheckpoint.TempCreated);
-                var timed = TicTackEventSource.Log.IsEnabled();
-                var sw = timed ? Stopwatch.StartNew() : null;
-                if (resumed)
-                {
-                    srcStream.Seek(resumeOffset, SeekOrigin.Begin);
-                    dstStream.Seek(resumeOffset, SeekOrigin.Begin);
-                }
-                else if (isSparse)
-                {
-                    if (OperatingSystem.IsWindows())
-                    {
-                        DeviceIoControl(dstStream.SafeFileHandle.DangerousGetHandle(),
-                            FSCTL_SET_SPARSE, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-                    }
-                }
-                else
-                {
-                    dstStream.SetLength(srcStream.Length);
-                }
-
+                var sw = TicTackEventSource.Log.IsEnabled() ? Stopwatch.StartNew() : null;
+                PrepareTempStream(srcStream, dstStream, destPath, resumed, resumeOffset, isSparse);
                 try
                 {
                     if (isSparse && !resumed)
@@ -376,6 +405,23 @@ namespace TicTack
             return hasher != null ? Convert.ToHexStringLower(hasher.GetHashAndReset()) : null;
         }
 
+        private static async Task CopyOneRangeAsync(
+            Stream srcStream, FileStream dstStream, FILE_ALLOCATED_RANGE_BUFFER range, byte[] buffer, IncrementalHash? hasher, CancellationToken ct)
+        {
+            srcStream.Seek(range.FileOffset, SeekOrigin.Begin);
+            dstStream.Seek(range.FileOffset, SeekOrigin.Begin);
+            long rem = range.Length;
+            while (rem > 0)
+            {
+                var take = (int)Math.Min(FileHasher.BufferSize, rem);
+                var read = await srcStream.ReadAsync(buffer.AsMemory(0, take), ct).ConfigureAwait(false);
+                if (read == 0) break;
+                hasher?.AppendData(buffer, 0, read);
+                await dstStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                rem -= read;
+            }
+        }
+
         private static async Task<string?> CopyAllocatedRangesAsync(
             Stream srcStream, FileStream dstStream, List<FILE_ALLOCATED_RANGE_BUFFER> ranges, bool computeHash, CancellationToken ct)
         {
@@ -386,28 +432,19 @@ namespace TicTack
                 long cursor = 0;
                 foreach (var range in ranges)
                 {
+                    if (range.Length < 0 || range.FileOffset < cursor)
+                        throw new InvalidDataException("Invalid or overlapping sparse range.");
                     if (range.FileOffset > cursor && hasher != null)
                         HashZeros(hasher, buffer, range.FileOffset - cursor);
-                    srcStream.Seek(range.FileOffset, SeekOrigin.Begin);
-                    dstStream.Seek(range.FileOffset, SeekOrigin.Begin);
-                    long rem = range.Length;
-                    while (rem > 0)
-                    {
-                        var take = (int)Math.Min(FileHasher.BufferSize, rem);
-                        var read = await srcStream.ReadAsync(buffer.AsMemory(0, take), ct).ConfigureAwait(false);
-                        if (read == 0) break;
-                        hasher?.AppendData(buffer, 0, read);
-                        await dstStream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                        rem -= read;
-                    }
-                    cursor = range.FileOffset + range.Length;
+                    await CopyOneRangeAsync(srcStream, dstStream, range, buffer, hasher, ct).ConfigureAwait(false);
+                    cursor = checked(range.FileOffset + range.Length);
                 }
                 if (srcStream.Length > cursor && hasher != null)
                     HashZeros(hasher, buffer, srcStream.Length - cursor);
                 dstStream.SetLength(srcStream.Length);
                 dstStream.Seek(srcStream.Length, SeekOrigin.Begin);
             }
-            finally { ArrayPool<byte>.Shared.Return(buffer); }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
             return hasher != null ? Convert.ToHexStringLower(hasher.GetHashAndReset()) : null;
         }
 
@@ -420,6 +457,21 @@ namespace TicTack
                 hasher.AppendData(buffer, 0, step);
                 count -= step;
             }
+        }
+
+        private const int MaxSparseRanges = 100_000;
+
+        private static bool AppendValidatedRanges(
+            FILE_ALLOCATED_RANGE_BUFFER[] outBuf, int count, long offset, long fileLength, List<FILE_ALLOCATED_RANGE_BUFFER> ranges)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var r = outBuf[i];
+                if (r.FileOffset < offset || r.Length <= 0 || r.FileOffset > fileLength - r.Length || ranges.Count >= MaxSparseRanges)
+                    return false;
+                ranges.Add(r);
+            }
+            return true;
         }
 
         private static unsafe bool TryGetAllocatedRanges(
@@ -435,24 +487,19 @@ namespace TicTack
                 fixed (FILE_ALLOCATED_RANGE_BUFFER* pOut = outBuf)
                 {
                     bool ok = DeviceIoControl(
-                        handle.DangerousGetHandle(),
-                        FSCTL_QUERY_ALLOCATED_RANGES,
-                        new IntPtr(&query),
-                        (uint)sizeof(FILE_ALLOCATED_RANGE_BUFFER),
-                        new IntPtr(pOut),
-                        (uint)(outBuf.Length * sizeof(FILE_ALLOCATED_RANGE_BUFFER)),
-                        out uint bytesReturned,
-                        IntPtr.Zero);
-                    int err = ok ? 0 : Marshal.GetLastWin32Error();
-                    if (!ok && err != ERROR_MORE_DATA)
+                        handle.DangerousGetHandle(), FSCTL_QUERY_ALLOCATED_RANGES,
+                        new IntPtr(&query), (uint)sizeof(FILE_ALLOCATED_RANGE_BUFFER),
+                        new IntPtr(pOut), (uint)(outBuf.Length * sizeof(FILE_ALLOCATED_RANGE_BUFFER)),
+                        out uint bytesReturned, IntPtr.Zero);
+                    if (!ok && Marshal.GetLastWin32Error() != ERROR_MORE_DATA)
                         return false;
                     int count = (int)(bytesReturned / (uint)sizeof(FILE_ALLOCATED_RANGE_BUFFER));
-                    for (int i = 0; i < count; i++)
-                        ranges.Add(outBuf[i]);
-                    if (ok || count == 0)
-                        break;
-                    var last = outBuf[count - 1];
-                    offset = last.FileOffset + last.Length;
+                    if (!AppendValidatedRanges(outBuf, count, offset, fileLength, ranges))
+                        return false;
+                    if (ok || count == 0) break;
+                    long nextOffset = outBuf[count - 1].FileOffset + outBuf[count - 1].Length;
+                    if (nextOffset <= offset) return false;
+                    offset = nextOffset;
                 }
             }
             return true;
@@ -463,7 +510,14 @@ namespace TicTack
             try
             {
                 dstStream.Flush(true);
-                using var rs = new FileStream(tmp + ".resume", FileMode.Create, FileAccess.Write, FileShare.None, 256, FileOptions.WriteThrough);
+                var resumePath = tmp + ".resume";
+                if (File.Exists(resumePath))
+                {
+                    if ((File.GetAttributes(resumePath) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        return;
+                    File.Delete(resumePath);
+                }
+                using var rs = new FileStream(resumePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 256);
                 var payload = System.Text.Encoding.UTF8.GetBytes($"{snap.Length}|{snap.LastWriteTimeUtcTicks}|{dstStream.Position}");
                 rs.Write(payload);
                 rs.Flush(true);
@@ -480,6 +534,10 @@ namespace TicTack
 
             try
             {
+                if ((File.GetAttributes(resumePath) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                    return false;
+                if (new FileInfo(resumePath).Length > 256)
+                    return false;
                 var parts = File.ReadAllText(resumePath).Trim().Split('|');
                 if (parts.Length != 3) return false;
                 if (!long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long len)
@@ -531,27 +589,26 @@ namespace TicTack
                 ct.ThrowIfCancellationRequested();
                 var dst = tmp.Dst;
                 var timed = TicTackEventSource.Log.IsEnabled();
-                using (var s = File.Open(tmp.Tmp, FileMode.Open, FileAccess.ReadWrite,
-                    FileShare.ReadWrite | FileShare.Delete))
+                try
                 {
-                    var fsw = timed ? Stopwatch.StartNew() : null;
-                    FlushData(s);
-                    if (fsw != null) TicTackEventSource.Log.FsyncCompleted(fsw.Elapsed.TotalMilliseconds);
-                    _checkpoint?.Invoke(CopyCheckpoint.DataFlushed);
+                    if ((File.GetAttributes(tmp.Tmp) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                        throw new UnauthorizedAccessException("Refusing to flush reparse point temp file: " + tmp.Tmp);
+                    using (var s = File.Open(tmp.Tmp, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        var fsw = timed ? Stopwatch.StartNew() : null;
+                        FlushData(s);
+                        if (fsw != null) TicTackEventSource.Log.FsyncCompleted(fsw.Elapsed.TotalMilliseconds);
+                        _checkpoint?.Invoke(CopyCheckpoint.DataFlushed);
+                    }
+                }
+                catch (IOException)
+                {
+                    DurableIo.PurgePoisonedTemp(tmp.Tmp);
+                    throw;
                 }
 
                 _checkpoint?.Invoke(CopyCheckpoint.BeforeCommit);
-                if (File.Exists(dst))
-                {
-                    if ((File.GetAttributes(dst) & FileAttributes.ReparsePoint) != FileAttributes.None)
-                        return ActionResult.Fail("Refusing to overwrite reparse point destination: " + dst);
-                    File.SetAttributes(dst, FileAttributes.Normal);
-                    File.Replace(tmp.Tmp, dst, null);
-                }
-                else
-                {
-                    File.Move(tmp.Tmp, dst);
-                }
+                DurableIo.CommitTempFile(tmp.Tmp, dst, overwrite: true);
                 _checkpoint?.Invoke(CopyCheckpoint.AfterCommit);
                 try { var rp = tmp.Tmp + ".resume"; if (File.Exists(rp)) File.Delete(rp); } catch { }
 
@@ -613,12 +670,17 @@ namespace TicTack
         internal static string DirSyncDetail() =>
             DirSyncError != 0 ? " (os error " + DirSyncError + " at " + (DirSyncStep ?? "?") + ")" : "";
 
+        internal static int LinuxOpenDirFlags =>
+            RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? (O_RDONLY | 0x4000 /* O_DIRECTORY */ | 0x8000 /* O_NOFOLLOW */ | 0x80000 /* O_CLOEXEC */)
+                : (O_RDONLY | 0x10000 /* O_DIRECTORY */ | 0x20000 /* O_NOFOLLOW */ | 0x80000 /* O_CLOEXEC */);
+
         internal static bool FlushDirectory(string? path)
         {
             if (string.IsNullOrEmpty(path)) return true;
             if (OperatingSystem.IsLinux())
             {
-                var fd = OpenDirectory(path, O_RDONLY | O_DIRECTORY);
+                var fd = OpenDirectory(path, LinuxOpenDirFlags);
                 if (fd < 0) { DirSyncError = Marshal.GetLastSystemError(); DirSyncStep = "open"; return false; }
                 try
                 {
@@ -658,6 +720,7 @@ namespace TicTack
     {
         private readonly IDeletionStrategy? _deletion;
         private readonly ILogger? _log;
+        internal IVersioningStrategy? Versioning { get; init; }
 
         public RenameAction(IDeletionStrategy? deletion = null, ILogger? log = null)
         {
@@ -703,69 +766,90 @@ namespace TicTack
             if (Directory.Exists(oldDest))
             {
                 if (!Directory.Exists(dest))
+                    return MoveDirDurable(oldDest, dest);
+                // Collision: the old-name tree holds destination-only content.
+                if (_deletion == null)
                 {
-                    Directory.Move(oldDest, dest);
-                    SyncParents(oldDest, dest);
+                    var msg = "Rename target exists, old tree preserved: " + args.OldDestPath;
+                    _log?.Warn(msg);
+                    return ActionResult.Fail(msg);
                 }
-                else
+                var deleted = await _deletion.HandleDeletionAsync(null, args.OldDestPath!, ct); // null returns Ok() at method top
+                if (!deleted.Success)
                 {
-                    // Collision: the old-name tree holds destination-only content.
-                    if (_deletion == null)
-                    {
-                        var msg = "Rename target exists, old tree preserved: " + args.OldDestPath;
-                        _log?.Warn(msg);
-                        return ActionResult.Fail(msg);
-                    }
-                    var deleted = await _deletion.HandleDeletionAsync(null, args.OldDestPath!, ct); // null returns Ok() at method top
-                    if (!deleted.Success)
-                    {
-                        _log?.Error("Rename cleanup failed: " + args.OldDestPath + ": " + deleted.ErrorMessage);
-                        return deleted;
-                    }
-                    // The strategy consumed the old tree (mirror deletes, archive moves it aside); move only if something is left to.
-                    if (Directory.Exists(oldDest))
-                    {
-                        Directory.Move(oldDest, dest);
-                        SyncParents(oldDest, dest);
-                    }
+                    _log?.Error("Rename cleanup failed: " + args.OldDestPath + ": " + deleted.ErrorMessage);
+                    return deleted;
                 }
+                // The strategy consumed the old tree (mirror deletes, archive moves it aside); move only if something is left to.
+                if (Directory.Exists(oldDest))
+                    return MoveDirDurable(oldDest, dest);
             }
             return null;
         }
 
-        // File rename with the same collision rule as directories.
+        private ActionResult? MoveDirDurable(string oldDest, string dest)
+        {
+            var parent = Path.GetDirectoryName(dest);
+            if (!string.IsNullOrEmpty(parent) && !DurableIo.EnsureDirectoryDurable(parent))
+                throw new IOException("Could not fsync destination directory" + CopyAction.DirSyncDetail());
+            Directory.Move(oldDest, dest);
+            if (!SyncParents(oldDest, dest))
+                return ActionResult.Fail("Could not fsync rename directory" + CopyAction.DirSyncDetail(), retryable: true);
+            return null;
+        }
+
+        // File rename collision: version the overwritten target (or overwrite in place under NoVersioning) instead of archiving as a deletion.
         private async Task<ActionResult?> MoveFileAsync(string oldDest, string dest, FileActionArgs args, CancellationToken ct)
         {
-            if (File.Exists(oldDest))
+            if (!File.Exists(oldDest)) return null;
+            var dir = Path.GetDirectoryName(dest);
+            if (!string.IsNullOrEmpty(dir) && !DurableIo.EnsureDirectoryDurable(dir))
+                throw new IOException("Could not fsync destination directory" + CopyAction.DirSyncDetail());
+            var overwrite = false;
+            if (File.Exists(dest))
             {
-                var dir = Path.GetDirectoryName(dest);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                if (File.Exists(dest))
-                {
-                    if (_deletion == null)
-                    {
-                        var msg = "Rename target exists, old file preserved: " + args.OldDestPath;
-                        _log?.Warn(msg);
-                        return ActionResult.Fail(msg);
-                    }
-                    var deleted = await _deletion.HandleDeletionAsync(null, args.DestPath, ct);
-                    if (!deleted.Success)
-                    {
-                        _log?.Error("Rename cleanup failed: " + args.DestPath + ": " + deleted.ErrorMessage);
-                        return deleted;
-                    }
-                }
-                File.Move(oldDest, dest);
-                SyncParents(oldDest, dest);
+                var (error, allowOverwrite) = await ResolveFileCollisionAsync(args, ct);
+                if (error != null) return error;
+                overwrite = allowOverwrite;
             }
+            DurableIo.CommitTempFile(oldDest, dest, overwrite);
+            if (!SyncParents(oldDest, dest))
+                return ActionResult.Fail("Could not fsync rename directory" + CopyAction.DirSyncDetail(), retryable: true);
             return null;
+        }
+
+        private async Task<(ActionResult? Error, bool Overwrite)> ResolveFileCollisionAsync(FileActionArgs args, CancellationToken ct)
+        {
+            if (Versioning != null)
+            {
+                var versioned = await Versioning.ArchivePreviousVersionAsync(args.DestPath, ct);
+                if (!versioned.Success)
+                {
+                    _log?.Error("Rename versioning failed: " + args.DestPath + ": " + versioned.ErrorMessage);
+                    return (versioned, false);
+                }
+                return (null, true);
+            }
+            if (_deletion == null)
+            {
+                var msg = "Rename target exists, old file preserved: " + args.OldDestPath;
+                _log?.Warn(msg);
+                return (ActionResult.Fail(msg), false);
+            }
+            var deleted = await _deletion.HandleDeletionAsync(null, args.DestPath, ct);
+            if (!deleted.Success)
+            {
+                _log?.Error("Rename cleanup failed: " + args.DestPath + ": " + deleted.ErrorMessage);
+                return (deleted, false);
+            }
+            return (null, false);
         }
 
         // A directory fsync flushes every pending entry change in that dir, so one sync per affected parent covers the.
 
-        private void SyncParents(string oldPath, string newPath)
+        private bool SyncParents(string oldPath, string newPath)
         {
-
+            var ok = true;
             string? synced = null;
             foreach (var p in new[] { newPath, oldPath })
             {
@@ -775,9 +859,12 @@ namespace TicTack
                 if (parent.Equals(synced, StringComparison.Ordinal)) continue;
                 synced = parent;
                 if (!CopyAction.FlushDirectory(parent))
+                {
                     _log?.Debug("Rename directory sync failed: " + parent);
+                    ok = false;
+                }
             }
-
+            return ok;
         }
     }
 }

@@ -182,7 +182,10 @@ namespace Corpus
             var stored = m.Hmac ?? "";
             m.Hmac = "";
             var expected = ComputeHmac(JsonSerializer.Serialize(m, CorpusJsonContext.Default.SnapshotManifest), key);
-            if (!string.Equals(stored, expected, StringComparison.Ordinal))
+            var storedBytes = Encoding.UTF8.GetBytes(stored);
+            var expectedBytes = Encoding.UTF8.GetBytes(expected);
+            if (storedBytes.Length != expectedBytes.Length
+                || !CryptographicOperations.FixedTimeEquals(storedBytes, expectedBytes))
                 throw new InvalidDataException($"Manifest {path} failed HMAC verification.");
             m.Hmac = stored;
             return m;

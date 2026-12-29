@@ -29,11 +29,23 @@ namespace TicTack
             }
         }
 
+        private static readonly EnumerationOptions SafeEnumOpts = new()
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true
+        };
+
         private static void CleanDir(string dir, string? sourceBase, ILogger log)
         {
             try
             {
-                foreach (var res in Directory.EnumerateFiles(dir, "*.tictack.tmp.resume", SearchOption.AllDirectories))
+                if ((File.GetAttributes(PathUtil.EnsureExtended(dir)) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                {
+                    log.Warn("PowerGuard: skipping reparse point root " + dir);
+                    return;
+                }
+                foreach (var res in Directory.EnumerateFiles(dir, "*.tictack.tmp.resume", SafeEnumOpts))
                 {
                     var tmpPair = res.Substring(0, res.Length - ".resume".Length);
                     if (!File.Exists(tmpPair))
@@ -41,8 +53,7 @@ namespace TicTack
                         try { File.Delete(res); } catch { }
                     }
                 }
-                foreach (var tmp in Directory.EnumerateFiles(dir, "*.tictack.tmp",
-                    SearchOption.AllDirectories))
+                foreach (var tmp in Directory.EnumerateFiles(dir, "*.tictack.tmp", SafeEnumOpts))
                 {
                     if (File.Exists(tmp + ".resume"))
                     {
@@ -53,13 +64,17 @@ namespace TicTack
                     if (!File.Exists(dest) && sourceBase != null)
                     {
                         var source = Path.Combine(sourceBase, Path.GetRelativePath(dir, dest));
-                        // Only a proven mismatch may be deleted. A temp that
-                        // matches is recoverable; one that cannot be read right
-                        // now (killed writer's handle or a scanner) is unknown,
-                        // and unknown must never mean "stale".
-                        if (CompareToSource(source, tmp) != Match.No)
+                        // Only a proven match is committed; Unknown (locked/unreadable) stays
+                        // preserved on disk without promoting unverified bytes to dest.
+                        var match = CompareToSource(source, tmp);
+                        if (match == Match.Yes)
                         {
                             TryRecover(tmp, dest, log);
+                            continue;
+                        }
+                        if (match == Match.Unknown)
+                        {
+                            log.Debug("PowerGuard: preserving unreadable temp " + Path.GetFileName(tmp));
                             continue;
                         }
                     }
@@ -94,8 +109,9 @@ namespace TicTack
             {
                 try
                 {
-                    File.Move(tmp, dest);
-                    // Same barrier for the crash-recovery commit itself.
+                    // Flush before commit: the prior crash may have died after writing all bytes but before Flush(true).
+                    DurableIo.FlushFilePath(tmp);
+                    DurableIo.CommitTempFile(tmp, dest, overwrite: false);
                     CopyAction.FlushDirectory(Path.GetDirectoryName(dest));
                     log.Info(string.Format(CultureInfo.InvariantCulture, "Recovered {0} from validated temp", Path.GetFileName(dest)));
                     return;
@@ -161,13 +177,15 @@ namespace TicTack
                 }
                 else
                 {
-                    var exe = FindOnPath("systemd-inhibit");
-                    if (exe == null)
+                    var exe = ResolveTrustedBinary("/usr/bin/systemd-inhibit", "/bin/systemd-inhibit");
+                    var sleepBin = ResolveTrustedBinary("/usr/bin/sleep", "/bin/sleep");
+                    if (exe == null || sleepBin == null)
                     {
                         log.Debug("Sleep inhibit unavailable (no systemd-inhibit), running uninhibited");
                         return h;
                     }
                     var secs = Math.Min(Math.Max(timeoutMinutes, 1), 1440) * 60 + 300;
+                    var safeLabel = SanitizeLabel(label);
                     var psi = new ProcessStartInfo
                     {
                         FileName = exe,
@@ -176,9 +194,9 @@ namespace TicTack
                     };
                     psi.ArgumentList.Add("--what=sleep:idle");
                     psi.ArgumentList.Add("--who=TicTackSv");
-                    psi.ArgumentList.Add("--why=" + (label ?? "tictack"));
+                    psi.ArgumentList.Add("--why=" + safeLabel);
                     psi.ArgumentList.Add("--mode=block");
-                    psi.ArgumentList.Add("sleep");
+                    psi.ArgumentList.Add(sleepBin);
                     psi.ArgumentList.Add(secs.ToString(CultureInfo.InvariantCulture));
                     h._companion = Process.Start(psi);
                 }
@@ -190,20 +208,24 @@ namespace TicTack
             return h;
         }
 
-        private static string? FindOnPath(string name)
+        private static string? ResolveTrustedBinary(params string[] candidates)
         {
-            var path = Environment.GetEnvironmentVariable("PATH");
-            if (string.IsNullOrEmpty(path)) return null;
-            foreach (var dir in path.Split(Path.PathSeparator))
+            foreach (var c in candidates)
             {
-                try
-                {
-                    var candidate = Path.Combine(dir.Trim(), name);
-                    if (File.Exists(candidate)) return candidate;
-                }
-                catch { }
+                if (File.Exists(c)) return c;
             }
             return null;
+        }
+
+        private static string SanitizeLabel(string? label)
+        {
+            if (string.IsNullOrWhiteSpace(label)) return "tictack";
+            var sb = new System.Text.StringBuilder(label.Length);
+            foreach (var ch in label)
+            {
+                if (!char.IsControl(ch)) sb.Append(ch);
+            }
+            return sb.Length > 0 ? sb.ToString() : "tictack";
         }
 
         public void Dispose()

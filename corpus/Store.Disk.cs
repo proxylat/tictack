@@ -51,6 +51,7 @@ namespace Corpus
                 DiskSizeBytes = plan.DiskSizeBytes,
                 SectorSizeBytes = plan.SectorSizeBytes,
                 Style = "gpt",
+                StorageController = plan.StorageController,
             };
             var maxGen = 0;
             // disk: one aggregated progress series across

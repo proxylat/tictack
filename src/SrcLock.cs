@@ -113,7 +113,7 @@ namespace TicTack
                 }
                 try
                 {
-                    _handle = new FileStream(_path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1, FileOptions.WriteThrough);
+                    _handle = new FileStream(_path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1);
                     using (var writer = new StreamWriter(_handle, leaveOpen: true))
                         writer.Write(_identity);
                     _handle.Flush(true);
@@ -274,15 +274,8 @@ namespace TicTack
         // Self-ghost test: blocker PID == our PID means our own orphan
         // (same process, earlier pipeline in this run). Strips any
         // " (age/verdict)" suffix BlockerSummary formatting appends.
-        internal static bool IsSelfIdentity(string identity, int ownPid)
-        {
-            var pid = identity;
-            var paren = pid.IndexOf(" (", StringComparison.Ordinal);
-            if (paren >= 0) pid = pid.Substring(0, paren);
-            var colon = pid.LastIndexOf(':');
-            if (colon >= 0) pid = pid.Substring(colon + 1);
-            return int.TryParse(pid.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var n) && n == ownPid;
-        }
+        internal static bool IsSelfIdentity(string identity, int ownPid) =>
+            TryGetLocalPid(identity, out var pid) && pid == ownPid;
 
         private bool IsSelf(string identity) => IsSelfIdentity(identity, _ownPid);
 
@@ -378,18 +371,14 @@ namespace TicTack
             return ((int)age.TotalDays) + "d" + ((int)age.Hours) + "h";
         }
 
-        // Provably-dead test: the PID parses and GetProcessById throws (no
-        // such process). Unparseable identities count as live (conservative).
+        // Provably-dead test: local machine matches, PID parses, and GetProcessById throws ArgumentException (no such process).
+        // Cross-host identities or access-denied errors count as live (conservative).
         internal static bool IsPidDead(string identity)
         {
-            var pid = identity;
-            var paren = pid.IndexOf(" (", StringComparison.Ordinal);
-            if (paren >= 0) pid = pid.Substring(0, paren);
-            var colon = pid.LastIndexOf(':');
-            if (colon >= 0) pid = pid.Substring(colon + 1);
-            if (!int.TryParse(pid.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var n)) return false;
+            if (!TryGetLocalPid(identity, out var n)) return false;
             try { Process.GetProcessById(n).Dispose(); return false; }
-            catch { return true; }
+            catch (ArgumentException) { return true; }
+            catch { return false; }
         }
 
         // Boot takeover: delete lock/roster files whose holder PID is
@@ -472,11 +461,14 @@ namespace TicTack
 
         internal static string ReadIdentity(string path)
         {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != FileAttributes.None)
+                throw new UnauthorizedAccessException("Refusing to read reparse point lock file: " + path);
             // The holder keeps Write access, so readers must share Write
             // (default FileShare.Read readers get a sharing violation on Windows).
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
+            var buf = new byte[512];
+            int n = stream.Read(buf, 0, buf.Length);
+            return System.Text.Encoding.UTF8.GetString(buf, 0, n);
         }
 
         public void Dispose()

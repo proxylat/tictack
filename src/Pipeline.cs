@@ -381,7 +381,8 @@ namespace TicTack
                 filters.Add(new SizeFilter(maxSize.Value));
             _filter = filters.Count > 0 ? new CompositeFilter(filters) : null;
             _deleter = new TrackedDeleter(_deletion, _stateDb, _log);
-            _parityScanner = new ParityScanner(_config, _filter, _directoryExists, _enumerateFiles, _enumerateDirectories, _deleter, _log);
+            _parityScanner = new ParityScanner(_config, _filter, _directoryExists, _enumerateFiles, _enumerateDirectories, _deleter, _log,
+                _stateDb != null && _sourceStat == null ? ReplayMoveForParityAsync : null);
             // Anomaly brake: feeds on copies/deletes/renames, freezes all three funnels on trip.
             var syncCfg = _config.Sync;
             _churnArmed = false;

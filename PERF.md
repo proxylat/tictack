@@ -4,12 +4,24 @@ Every report prints raw numbers (min, median, average, max, standard deviation, 
 
 ## How checks run
 
-1. Static checks run on every commit and pull request: zero-warning builds, formatting, Semgrep, 10 `ast-grep` rules, workflow lint, and local code-structure delta checks.
+1. Static checks run on every commit and pull request: zero-warning builds, formatting, Semgrep, 12 `ast-grep` rules, workflow lint, and local code-structure delta checks.
 2. Tests cover TicTack, Corpus, soak runs, and fuzzing smoke seeds, with automatic hang dumps if a test stalls.
 3. Perf runs in CI mode (`./perf/run-perf.sh --mode ci`) test 500-file full-durability sync and a 32 MiB Corpus workload, capturing runtime counters, GC pauses, heap growth, stacks, CPU, memory, and disk I/O.
 4. Summary output prints tables to stdout and compares against the saved baseline.
 
-Dedicated lab runs (`./perf/linux/capture-lab.sh` on Linux, `.\perf\windows\capture-lab.ps1` on Windows) test 3,000 files and a 256 MiB Corpus workload with hardware CPU counters, eBPF, `fio`, Valgrind (Linux NativeAOT), WPR/WPA, Procmon, PerfView, RAMMap, and microbenchmarks.
+Dedicated lab runs (`./perf/linux/capture-lab.sh` on Linux, `.\perf\windows\capture-lab.ps1` on Windows) test 3,000 files and a 256 MiB Corpus workload with automatic dumps, hardware CPU counters, eBPF, `fio`, Valgrind (Linux NativeAOT), WPR/WPA, Procmon, PerfView, RAMMap, and microbenchmarks (written under `perf-out/<run>/bare/bdn`, or `perf-out/bdn` standalone).
+
+## Script map (`perf/`)
+
+| Script | Purpose |
+| --- | --- |
+| `verify-commit.sh` | Repo gate called by `lab-check` (`--project-only`: builds, tests, format, static/fuzz; `--perf-only`: `run-perf.sh --mode ci`). |
+| `run-perf.sh` / `run-perf.ps1` | Runs TicTack + Corpus JIT (`perf-out/<run>/jit/`) and auto-published NativeAOT (`perf-out/<run>/aot/`) workloads, collects `.NET` counters/GC stats (plus automatic dumps in `lab` mode), then runs `summarize.py` and `delta.py`. |
+| `summarize.py` | Aggregates raw logs into `perf-summary.json` and summary tables. |
+| `delta.py` | Compares `perf-summary.json` against baseline JSON; auto-ratchets locally when faster with zero warnings on full runs. |
+| `linux/capture-lab.sh` | Manual Linux lab collector (`perf stat`, BenchmarkDotNet, `dotnet-trace`, `fio`, `bpftrace`, NativeAOT `valgrind --tool=massif`). |
+| `windows/capture-lab.ps1` | Manual Windows lab collector (WPR/WPA, Procmon scrubber, RAMMap/VMMap, `diskspd`, BenchmarkDotNet, AppVerifier). |
+| `benchmarks/` | BenchmarkDotNet project (defaults output to `perf-out/bdn`). |
 
 ## CI and lab thresholds
 
@@ -58,12 +70,13 @@ dotnet test corpus/tests/Corpus.Tests.csproj -c Release
 dotnet build src/TicTack.csproj -c Release --no-incremental
 dotnet build corpus/Corpus.csproj -c Release --no-incremental
 
-# Full local pre-push check
+# Full local verify (LAB-CHECK + PER-PROJECT; perf runs via lab-check --perf-only)
 ./perf/verify-commit.sh
+lab-check --perf-only                          # run policy + perf + auto-ratchet delta gate
 
-# Perf harness (CI or lab mode)
+# Perf harness (CI or lab mode; lab enables dumps automatically)
 ./perf/run-perf.sh --mode ci
-./perf/run-perf.sh --mode lab --dump
+./perf/run-perf.sh --mode lab
 
 # Linux lab run
 ./perf/linux/capture-lab.sh
@@ -73,8 +86,8 @@ dotnet build corpus/Corpus.csproj -c Release --no-incremental
 # Windows lab run
 .\perf\windows\capture-lab.ps1
 
-# Windows lab run with live OS backup and Hyper-V boot check
-.\perf\windows\capture-lab.ps1 -WithBattleTest -KeepEtl
+# Windows lab run (always includes JIT + NativeAOT and 8-stage battle test with per-stage image cleanup)
+.\perf\windows\capture-lab.ps1 -KeepEtl
 
 # Windows Application Verifier (Handles, Heaps, Locks, Memory, TLS) on TicTackSv + Corpus
 .\perf\windows\run-appverif.ps1

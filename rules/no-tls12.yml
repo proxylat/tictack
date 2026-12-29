@@ -1,0 +1,24 @@
+# TLS 1.3 is the only default. TLS 1.2 exists only as the explicit
+# remote_sync.tls_tls12_override option, defined in src/Config.cs (RemoteTlsOptions).
+
+id: no-tls12
+language: csharp
+severity: error
+message: >-
+  Do not enable TLS 1.2 or older. Use SslProtocols.Tls13.
+files:
+  - src/**
+  - corpus/**
+ignores:
+  - corpus/tests/**
+  - src/Config.cs
+rule:
+  any:
+    - pattern: SslProtocols.Tls12
+    - pattern: $NS.SslProtocols.Tls12
+    - pattern: SslProtocols.Tls11
+    - pattern: $NS.SslProtocols.Tls11
+    - pattern: SslProtocols.Tls
+    - pattern: $NS.SslProtocols.Tls
+    - pattern: SslProtocols.Ssl3
+    - pattern: $NS.SslProtocols.Ssl3

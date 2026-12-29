@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build + install TicTack as a hardened systemd service.
 # Lanes: default (system dotnet = framework-dependent, else JIT), --jit, --aot.
-# User:  defaults to $SUDO_USER (desktop access to home dirs & tool configs),
-#        or --user <name>, or --system-user (dedicated 'tictack' account).
-set -e
+# User:  defaults to dedicated system account 'tictack',
+#        or --user <name> to opt in to a specific account.
+set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$DIR/../.."
 EXE="$DIR/TicTackSv"
@@ -14,7 +14,6 @@ SERVICE_NAME="tictack"
 
 MODE="auto"
 RUN_USER=""
-USE_SYSTEM_USER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --jit) MODE="jit" ;;
@@ -22,7 +21,7 @@ while [ $# -gt 0 ]; do
     --user)
       [ -n "${2:-}" ] || { echo "ERROR: --user requires a username."; exit 1; }
       RUN_USER="$2"; shift ;;
-    --system-user) USE_SYSTEM_USER=1 ;;
+    --system-user) RUN_USER="$SERVICE_NAME" ;;
     *)
       echo "Usage: $0 [--jit | --aot] [--user <name> | --system-user]"
       exit 1 ;;
@@ -30,28 +29,44 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# Drop root privileges during dotnet publish when invoked via sudo.
+run_as_builder() {
+  if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    if command -v runuser >/dev/null 2>&1; then
+      runuser -u "$SUDO_USER" -- "$@"
+    else
+      sudo -u "$SUDO_USER" -- "$@"
+    fi
+  else
+    "$@"
+  fi
+}
+
 DOTNET="$(command -v dotnet || true)"
 if [ -z "$DOTNET" ]; then
-  SUDO_HOME="${SUDO_USER:+$(getent passwd "$SUDO_USER" | cut -d: -f6)}"
-  for cand in "$ROOT/.dotnet" "${SUDO_HOME:+$SUDO_HOME/.dotnet}" "$HOME/.dotnet"; do
-    if [ -n "$cand" ] && [ -x "$cand/dotnet" ]; then
-      DOTNET="$cand/dotnet"
-      export DOTNET_ROOT="$cand"
+  if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    SUDO_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    if [ -n "$SUDO_HOME" ] && [ -x "$SUDO_HOME/.dotnet/dotnet" ]; then
+      DOTNET="$SUDO_HOME/.dotnet/dotnet"
+      export DOTNET_ROOT="$SUDO_HOME/.dotnet"
       export DOTNET_CLI_TELEMETRY_OPTOUT=1
-      break
     fi
-  done
-  [ -x "${DOTNET:-}" ] || { echo "ERROR: no dotnet found — install one or add the repo-local SDK."; exit 1; }
+  elif [ -x "$HOME/.dotnet/dotnet" ]; then
+    DOTNET="$HOME/.dotnet/dotnet"
+    export DOTNET_ROOT="$HOME/.dotnet"
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1
+  fi
+  [ -x "${DOTNET:-}" ] || { echo "ERROR: no dotnet found — install a system or user .NET SDK."; exit 1; }
 fi
 
 if [ "$MODE" = "aot" ]; then
   command -v clang >/dev/null 2>&1 || { echo "ERROR: --aot needs clang (e.g. sudo apt install clang zlib1g-dev)."; exit 1; }
   [ -f /usr/include/zlib.h ] || { echo "ERROR: --aot needs zlib headers (e.g. sudo apt install zlib1g-dev)."; exit 1; }
   echo "Publishing NativeAOT..."
-  "$DOTNET" publish "$ROOT/src/TicTack.csproj" -p:PublishProfile=Aot -r linux-x64 -o "$DIR/"
+  run_as_builder "$DOTNET" publish "$ROOT/src/TicTack.csproj" -p:PublishProfile=Aot -r linux-x64 -o "$DIR/"
 elif [ "$MODE" = "jit" ]; then
   echo "Publishing JIT single-file (runtime bundled, compiles at startup)..."
-  "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -r linux-x64 --self-contained true -o "$DIR/"
+  run_as_builder "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -r linux-x64 --self-contained true -o "$DIR/"
 else
   # A user-local SDK is invisible to a system service, so only a system-wide
   # dotnet earns framework-dependent.
@@ -62,10 +77,10 @@ else
   esac
   if [ "$SELF_CONTAINED" = 1 ]; then
     echo "Publishing JIT (no system .NET runtime visible at '$DOTNET')."
-    "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -r linux-x64 --self-contained true -o "$DIR/"
+    run_as_builder "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -r linux-x64 --self-contained true -o "$DIR/"
   else
     echo "Publishing framework-dependent..."
-    "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -o "$DIR/"
+    run_as_builder "$DOTNET" publish "$ROOT/src/TicTack.csproj" -c Release -o "$DIR/"
   fi
 fi
 
@@ -82,19 +97,12 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-if [ "$USE_SYSTEM_USER" = 1 ]; then
+if [ -z "$RUN_USER" ]; then
   RUN_USER="$SERVICE_NAME"
-elif [ -z "$RUN_USER" ]; then
-  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-    RUN_USER="$SUDO_USER"
-  else
-    RUN_USER="$SERVICE_NAME"
-  fi
 fi
 
 if [ "$RUN_USER" = "$SERVICE_NAME" ]; then
   id -u "$SERVICE_NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_NAME"
-  usermod -aG systemd-journal "$SERVICE_NAME" || true
 else
   id -u "$RUN_USER" >/dev/null 2>&1 || { echo "ERROR: user '$RUN_USER' does not exist."; exit 1; }
 fi
@@ -103,34 +111,49 @@ RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
 
 mkdir -p "$TARGET_DIR"
 if command -v rsync >/dev/null 2>&1; then
-  rsync -a --delete --exclude config.yaml --exclude 'tictack.service' "$DIR/" "$TARGET_DIR/"
+  rsync -a --delete --exclude config.yaml --exclude 'tictack.service' --exclude '*.log' --exclude '*.dbg' --exclude '*.sh' "$DIR/" "$TARGET_DIR/"
 else
   find "$TARGET_DIR" -mindepth 1 -maxdepth 1 ! -name 'config.yaml' -exec rm -rf {} +
   for f in "$DIR"/*; do
+    [ -L "$f" ] && continue
     base="$(basename "$f")"
-    [ "$base" = "config.yaml" ] || [ "$base" = "tictack.service" ] && continue
+    case "$base" in
+      config.yaml|tictack.service|*.log|*.dbg|*.sh) continue ;;
+    esac
     cp -a "$f" "$TARGET_DIR/"
   done
 fi
-cp -n "$CFG" "$TARGET_DIR/config.yaml"
-chown -R "$RUN_USER":"$RUN_GROUP" "$TARGET_DIR"
+if [ ! -e "$TARGET_DIR/config.yaml" ]; then
+  install -o root -g "$RUN_GROUP" -m 640 "$CFG" "$TARGET_DIR/config.yaml"
+fi
+chown -R root:"$RUN_GROUP" "$TARGET_DIR"
 chmod 755 "$TARGET_DIR"
 chmod 750 "$TARGET_DIR/TicTackSv"
+chmod 640 "$TARGET_DIR/config.yaml"
 
 AOT_HARDENING=""
 if [ "$MODE" = "aot" ]; then
   AOT_HARDENING="MemoryDenyWriteExecute=yes"
 fi
 
-sed \
-  -e "s|{{TARGET_DIR}}|$TARGET_DIR|g" \
-  -e "s|{{SERVICE_USER}}|$RUN_USER|g" \
-  -e "s|{{SERVICE_GROUP}}|$RUN_GROUP|g" \
-  -e "s|{{AOT_HARDENING}}|$AOT_HARDENING|g" \
-  "$DIR/tictack.service" > "/etc/systemd/system/$SERVICE_NAME.service"
+python3 - "$DIR/tictack.service" "/etc/systemd/system/$SERVICE_NAME.service" \
+  "$TARGET_DIR" "$RUN_USER" "$RUN_GROUP" "$AOT_HARDENING" <<'PY'
+import sys
+src, dst, target_dir, user, group, aot = sys.argv[1:7]
+with open(src, encoding="utf-8") as fh:
+    text = fh.read()
+text = (text
+    .replace("{{TARGET_DIR}}", target_dir)
+    .replace("{{SERVICE_USER}}", user)
+    .replace("{{SERVICE_GROUP}}", group)
+    .replace("{{AOT_HARDENING}}", aot))
+with open(dst, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
+chmod 644 "/etc/systemd/system/$SERVICE_NAME.service"
 
-# Generate ReadWritePaths drop-in from config.yaml so ProtectSystem=strict
-# never blocks configured destinations, state DBs, logs, or job tool configs.
+# Generate ReadWritePaths drop-in from config.yaml using a real YAML parser so
+# ProtectSystem=strict never blocks configured destinations, state DBs, or logs.
 DROPIN_DIR="/etc/systemd/system/$SERVICE_NAME.service.d"
 mkdir -p "$DROPIN_DIR"
 PATHS_CONF="$DROPIN_DIR/paths.conf"
@@ -143,22 +166,45 @@ PATHS_CONF="$DROPIN_DIR/paths.conf"
   fi
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$TARGET_DIR/config.yaml" <<'PY'
-import os, re, sys
+import os, sys
+try:
+    import yaml
+except ImportError:
+    sys.stderr.write("WARNING: PyYAML not installed; skipping automatic ReadWritePaths extraction.\n")
+    sys.exit(0)
+
+blocked = ("/", "/etc", "/usr", "/boot", "/lib", "/lib64", "/bin", "/sbin", "/proc", "/sys", "/dev", "/root")
+path_keys = {"destination", "state_db_path", "alert_path", "working_dir", "path"}
+file_keys = {"state_db_path", "alert_path"}
 seen = set()
-key_re = re.compile(r'^\s*(destination|state_db_path|alert_path|working_dir|path)\s*:\s*["\']?([^"\'#\n]+?)["\']?\s*(#.*)?$')
-with open(sys.argv[1], encoding="utf-8", errors="ignore") as fh:
-    for line in fh:
-        m = key_re.match(line)
-        if not m:
-            continue
-        val = m.group(2).strip()
-        if not val.startswith("/"):
-            continue
-        if m.group(1) in ("state_db_path",) or (os.path.splitext(val)[1] and not os.path.isdir(val)):
-            val = os.path.dirname(val) or "/"
-        if val and val != "/" and val not in seen:
-            seen.add(val)
-            print(f"ReadWritePaths=-{val}")
+
+def walk(node):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(k, str) and k in path_keys and isinstance(v, str):
+                yield k, v
+            else:
+                yield from walk(v)
+    elif isinstance(node, list):
+        for item in node:
+            yield from walk(item)
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    doc = yaml.safe_load(fh)
+
+for key, raw in walk(doc):
+    val = raw.strip()
+    if not val.startswith("/") or any(c.isspace() or ord(c) < 32 for c in val):
+        continue
+    val = os.path.normpath(val)
+    if key in file_keys or (os.path.splitext(val)[1] and not os.path.isdir(val)):
+        val = os.path.dirname(val) or "/"
+    val = os.path.normpath(val)
+    if val == "/" or any(val == b or val.startswith(b + "/") for b in blocked if b != "/"):
+        continue
+    if val not in seen:
+        seen.add(val)
+        print(f"ReadWritePaths=-{val}")
 PY
   fi
 } > "$PATHS_CONF"

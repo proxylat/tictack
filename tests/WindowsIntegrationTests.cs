@@ -172,5 +172,4 @@ public class WindowsIntegrationTests
 
         Assert.Equal(root + "\\probe\\file.txt", resolved);
     }
-
 }

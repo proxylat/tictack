@@ -94,7 +94,7 @@ namespace Corpus
                     if (cli.Stream)
                     {
                         using var dav = StreamWebDavMount.Start(cfg.StorePath, Path.Combine(CorpusConfig.StateRoot(cfg), "corpus-chunks.db"), mountGen, log, cli.NbdPort);
-                        Console.WriteLine("WebDAV mounted: " + dav.Url + " (Ctrl+C to unmount)");
+                        Console.WriteLine("WebDAV mounted: " + dav.Url + " (Authorization: Bearer " + dav.SessionToken + " or Basic password; Ctrl+C to unmount)");
                         using var wait = new ManualResetEventSlim(false);
                         Console.CancelKeyPress += (_, e) => { e.Cancel = true; wait.Set(); };
                         wait.Wait();
@@ -115,6 +115,25 @@ namespace Corpus
             }
         }
 
+        private static OvfVmProfile BuildOvfProfile(CliArgs cli, bool uefi, string? detectedController = null) =>
+            OvfVmProfile.Resolve(
+                uefi: uefi,
+                controller: cli.Controller,
+                detectedController: detectedController,
+                hardwareVersion: cli.HwVersion,
+                guestOs: cli.GuestOs,
+                cpus: cli.Cpus,
+                memoryMb: cli.RamMb,
+                networkMode: cli.NetMode,
+                nicModel: cli.NicModel,
+                enableSound: !cli.NoSound,
+                enableUsb: !cli.NoUsb,
+                vramMb: cli.VramMb,
+                enable3d: cli.Enable3d,
+                enableTpm: cli.EnableTpm,
+                enableSecureBoot: cli.EnableSecureBoot,
+                targetVm: cli.TargetVm);
+
         private static int RunOvfFamilyExport(string verb, CorpusConfig cfg, CliArgs cli, ILogger log)
         {
             if (string.IsNullOrEmpty(cli.OutPath))
@@ -130,20 +149,23 @@ namespace Corpus
                     log.Error("invalid --layout (want a positive layout generation, got: " + cli.LayoutArg + ")");
                     return 1;
                 }
+                var layout = store.GetLayout(layoutGen);
+                var profile = BuildOvfProfile(cli, uefi: true, detectedController: layout.StorageController);
                 return RunOvfExportTarget(verb, cli.OutPath, cli.Zstd, cfg.Compression.Level, log,
                     () => store.ExportDiskVmdk(layoutGen, cli.OutPath, cli.SkipRecovery),
-                    () => store.ExportDiskOvf(layoutGen, cli.OutPath, cli.SkipRecovery, cli.Controller ?? "ahci"),
-                    () => store.ExportDiskOva(layoutGen, cli.OutPath, cli.SkipRecovery, cli.Controller ?? "ahci"));
+                    () => store.ExportDiskOvf(layoutGen, cli.OutPath, cli.SkipRecovery, profile),
+                    () => store.ExportDiskOva(layoutGen, cli.OutPath, cli.SkipRecovery, profile));
             }
             if (!TrySnapshot(cli.SnapshotArg, log, out var gen))
             {
                 log.Error($"--{verb} requires (--snapshot <gen> | --layout <gen>) --out <path>");
                 return 1;
             }
+            var volProfile = BuildOvfProfile(cli, uefi: false);
             return RunOvfExportTarget(verb, cli.OutPath, cli.Zstd, cfg.Compression.Level, log,
                 () => store.ExportVmdk(gen, cli.OutPath),
-                () => store.ExportOvf(gen, cli.OutPath, cli.Controller ?? "ahci"),
-                () => store.ExportOva(gen, cli.OutPath, cli.Controller ?? "ahci"));
+                () => store.ExportOvf(gen, cli.OutPath, volProfile),
+                () => store.ExportOva(gen, cli.OutPath, volProfile));
         }
 
         // Direct storeless --image (--disk <N> | --volume <X:>) --to-vmdk|--to-ovf|--to-ova:
@@ -174,11 +196,12 @@ namespace Corpus
             using var source = OpenSource(cli.Volume, log, !cli.BufferedIo, cfg);
             var excl = ResolveImageExclusions(cfg, source, cli.Volume, cli.CliExcludes, log);
             var vmName = Path.GetFileNameWithoutExtension(outPath);
+            var volProfile = BuildOvfProfile(cli, uefi: false);
             var res = format switch
             {
                 "vmdk" => new OvfExportResult("", outPath, "", OvfExporter.AlignedCapacity(source.Length), 0, OvfExporter.ExportVmdk(outPath, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl)).FileBytes),
-                "ovf" => OvfExporter.ExportOvf(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl)),
-                _ => OvfExporter.ExportOva(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl)),
+                "ovf" => OvfExporter.ExportOvf(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl), volProfile),
+                _ => OvfExporter.ExportOva(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl), volProfile),
             };
             if (cli.Zstd)
                 SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, cfg.Compression.Level);
@@ -225,10 +248,11 @@ namespace Corpus
             var excludes = Store.MergeExclusionNames(cfg.Exclude, cli.CliExcludes);
             var plan = DiskCapture.BuildPlan(diskNumber, log, !cli.BufferedIo, cfg.StrictVssWriters, cli.SkipRecovery, includeParts, onlyVolumes);
             var vmName = Path.GetFileNameWithoutExtension(outPath);
-            var res = OvfExporter.ExportDiskPlanDirect(format, outPath, vmName, plan, excludes, log);
+            var profile = BuildOvfProfile(cli, uefi: true, detectedController: plan.StorageController);
+            var res = OvfExporter.ExportDiskPlanDirect(format, outPath, vmName, plan, excludes, log, profile);
             if (cli.Zstd)
                 SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, cfg.Compression.Level);
-            log.Info($"direct bootable {format.ToUpperInvariant()} (UEFI/GPT) of disk {diskNumber} -> {outPath} complete ({res.VmdkBytes} VMDK bytes, {res.PopulatedBytes} populated)");
+            log.Info($"direct bootable {format.ToUpperInvariant()} (UEFI/GPT, hw={profile.HardwareVersion}, controller={profile.StorageController}, net={profile.NetworkMode}/{profile.NicModel}) of disk {diskNumber} -> {outPath} complete ({res.VmdkBytes} VMDK bytes, {res.PopulatedBytes} populated)");
             return 0;
         }
 
@@ -326,7 +350,7 @@ namespace Corpus
                 budget = b;
             }
             using var deltaCodec = new ZstdDeltaCodec(cfg.Compression.Level);
-            var optimizer = new StoreOptimizer(cfg.StorePath, Path.Combine(CorpusConfig.StateRoot(cfg), "corpus-chunks.db"), cfg.Retention ?? new CorpusRetentionConfig(), log, cfg.ChunkMib, cfg.Compression.Level, cfg.Encrypt, deltaCodec, cfg.EccOverheadPercent, cfg.WormMode);
+            var optimizer = new StoreOptimizer(cfg.StorePath, Path.Combine(CorpusConfig.StateRoot(cfg), "corpus-chunks.db"), cfg.Retention ?? new CorpusRetentionConfig(), log, cfg.ChunkMib, cfg.Compression.Level, cfg.Encrypt, deltaCodec, cfg.EccOverheadPercent, cfg.WormMode, cfg.Decrypt);
             using (StoreLock.Acquire(cfg.StorePath, cli.RetryLockFlag == null ? null : StoreLock.ParseRetryTimeout(cli.RetryLockFlag), log))
                 optimizer.Optimize(budget);
             return 0;
@@ -364,10 +388,10 @@ namespace Corpus
 
         private static ILogger CreateLogger(CorpusConfig? cfg, string baseDir, string? backupDir)
         {
-            var logPath = cfg != null && cfg.Logging != null && !string.IsNullOrEmpty(cfg.Logging.Path)
-                ? cfg.Logging.Path
-                : Path.Combine(baseDir, "corpus.log");
-            var dir = string.IsNullOrEmpty(backupDir) ? (cfg != null ? CorpusConfig.StateRoot(cfg) : baseDir) : backupDir;
+            var logging = cfg?.Logging ?? new CorpusLoggingConfig();
+            var logPath = !string.IsNullOrEmpty(logging.Path) ? logging.Path : Path.Combine(baseDir, "corpus.log");
+            var fallbackDir = cfg != null ? CorpusConfig.StateRoot(cfg) : baseDir;
+            var dir = string.IsNullOrEmpty(backupDir) ? fallbackDir : backupDir;
             if (!string.IsNullOrEmpty(backupDir))
             {
                 var probePath = Path.Combine(backupDir, ".corpus-write-test-" + Guid.NewGuid().ToString("N"));
@@ -375,20 +399,18 @@ namespace Corpus
                 {
                     using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose);
                 }
-                catch
-                {
-                    dir = cfg != null ? CorpusConfig.StateRoot(cfg) : baseDir;
-                }
+                catch { dir = fallbackDir; }
             }
             // Shared factory (primitive params, no TicTack config model):
             // size-rotated primary + time-bounded .bak + optional console.
             return LoggerFactory.Create(
-                cfg != null && cfg.Logging != null ? cfg.Logging.Level : null,
-                logPath, 10, 5, null,
-                console: cfg == null || cfg.Logging == null || cfg.Logging.Console,
+                logging.Level, logPath, 10, 5, null,
+                console: logging.Console,
                 eventLog: OperatingSystem.IsWindows(),
                 backupPath: Path.Combine(dir, "corpus.log.bak"),
-                eventLogSource: "Corpus");
+                eventLogSource: "Corpus",
+                osNotifications: logging.OsNotifications,
+                osPrompts: logging.OsPrompts);
         }
 
         private static Store CreateStore(CorpusConfig cfg, ILogger log)
@@ -460,28 +482,21 @@ namespace Corpus
                 if (!string.IsNullOrEmpty(dir))
                 {
                     Directory.CreateDirectory(dir);
-                    var probe = Path.Combine(dir, ".corpus-write-probe");
-                    File.WriteAllText(probe, "");
+                    var probe = Path.Combine(dir, ".corpus-write-probe-" + Guid.NewGuid().ToString("n"));
+                    using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
                     File.Delete(probe);
                 }
                 return indexPath;
             }
             catch when (File.Exists(indexPath))
             {
-                // The DVD copy carries the read-only attribute (ISO-9660) and
-                // File.Copy preserves it: a second restore in one boot would
-                // fail overwriting its own staged copy. Normalize + reset.
-                var tmp = Path.Combine(Path.GetTempPath(), "corpus-restore-index.db");
-                foreach (var p in new[] { tmp, tmp + "-wal", tmp + "-shm", tmp + "-journal" })
-                {
-                    if (File.Exists(p))
-                    {
-                        File.SetAttributes(p, FileAttributes.Normal);
-                        File.Delete(p);
-                    }
-                }
-                File.Copy(indexPath, tmp);
-                File.SetAttributes(tmp, FileAttributes.Normal);
+                var tmp = Path.Combine(Path.GetTempPath(), "corpus-restore-index-" + Guid.NewGuid().ToString("n") + ".db");
+                var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+                if (OperatingSystem.IsLinux())
+                    opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using (var src = File.OpenRead(indexPath))
+                using (var dst = new FileStream(tmp, opts))
+                    src.CopyTo(dst);
                 log.Info($"index on read-only media, staged writable copy at {tmp}");
                 return tmp;
             }
