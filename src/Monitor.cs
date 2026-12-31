@@ -18,9 +18,13 @@ namespace TicTack
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool ReadDirectoryChangesW(IntPtr hDirectory,
-            byte[] lpBuffer, uint nBufferLength, bool bWatchSubtree,
+            IntPtr lpBuffer, uint nBufferLength, bool bWatchSubtree,
             uint dwNotifyFilter, out uint lpBytesReturned,
             IntPtr lpOverlapped, IntPtr lpCompletionRoutine);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetOverlappedResult(IntPtr hFile,
+            IntPtr lpOverlapped, out uint lpNumberOfBytesTransferred, bool bWait);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr hObject);
@@ -35,6 +39,10 @@ namespace TicTack
         private const uint FileShareDelete = 0x00000004;
         private const uint OpenExisting = 3;
         private const uint FileFlagBackupSemantics = 0x02000000;
+        private const uint FileFlagOverlapped = 0x40000000;
+        private const int ErrorInvalidHandle = 6;
+        private const int ErrorOperationAborted = 995;
+        private const int ErrorIoPending = 997;
         private const uint NotifyFileName = 0x00000001;
         private const uint NotifyDirName = 0x00000002;
         private const uint NotifySize = 0x00000008;
@@ -82,11 +90,12 @@ namespace TicTack
             {
                 try
                 {
-                    _dirHandle = CreateFile(_path, FileListDirectory,
+                    var h = CreateFile(_path, FileListDirectory,
                         FileShareRead | FileShareWrite | FileShareDelete,
-                        IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+                        IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOverlapped, IntPtr.Zero);
+                    _dirHandle = h;
 
-                    if (_dirHandle == new IntPtr(-1))
+                    if (h == new IntPtr(-1))
                     {
                         _armed.Set();
                         FireError(new IOException("Failed to open directory: " + _path));
@@ -98,10 +107,8 @@ namespace TicTack
                     if (_stopping)
                         break;
 
-                    // Signal immediately before the first read: the kernel starts buffering directory changes only once this call is.
-                    _armed.Set();
                     var buf = new byte[_bufferSize];
-                    PumpMessages(buf);
+                    PumpMessages(h, buf);
                 }
                 catch (Exception ex) when (!_stopping)
                 {
@@ -120,29 +127,61 @@ namespace TicTack
             }
         }
 
-        private void PumpMessages(byte[] buf)
+        private void PumpMessages(IntPtr h, byte[] buf)
         {
-            while (!_stopping)
+            var ovSize = Marshal.SizeOf<NativeOverlapped>();
+            var ovPtr = Marshal.AllocHGlobal(ovSize);
+            var bufPin = GCHandle.Alloc(buf, GCHandleType.Pinned);
+            using var ioEvent = new ManualResetEvent(false);
+            try
             {
-                uint ret;
-                if (!ReadDirectoryChangesW(_dirHandle, buf, (uint)buf.Length, true,
-                        NotifyFileName | NotifyDirName | NotifySize | NotifyLastWrite,
-                        out ret, IntPtr.Zero, IntPtr.Zero))
+                var bufAddr = bufPin.AddrOfPinnedObject();
+                while (!_stopping)
                 {
-                    var err = Marshal.GetLastWin32Error();
-                    if (err == 6 || err == 995) break;
-                    FireError(new IOException("ReadDirectoryChangesW error " + err));
-                    break;
+                    if (!ReadNextBatch(h, bufAddr, (uint)buf.Length, ovPtr, ovSize, ioEvent, out var ret))
+                        break;
+                    if (ret == 0)
+                    {
+                        FireError(new IOException("ReadDirectoryChangesW buffer overflow; rescanning"));
+                        Rescan();
+                        SignalGap();
+                        break;
+                    }
+                    ParseEvents(buf, ret);
                 }
-                if (ret == 0)
-                {
-                    FireError(new IOException("ReadDirectoryChangesW buffer overflow; rescanning"));
-                    Rescan();
-                    SignalGap();
-                    break;
-                }
-                ParseEvents(buf, ret);
             }
+            finally
+            {
+                bufPin.Free();
+                Marshal.FreeHGlobal(ovPtr);
+            }
+        }
+
+        // Overlapped ReadDirectoryChangesW returns TRUE when queued with ret undefined; always finish via GetOverlappedResult.
+        private bool ReadNextBatch(IntPtr h, IntPtr bufAddr, uint bufLen, IntPtr ovPtr, int ovSize,
+            ManualResetEvent ioEvent, out uint ret)
+        {
+            ioEvent.Reset();
+            for (var i = 0; i < ovSize; i++) Marshal.WriteByte(ovPtr, i, 0);
+            Marshal.StructureToPtr(new NativeOverlapped { EventHandle = ioEvent.SafeWaitHandle.DangerousGetHandle() }, ovPtr, false);
+
+            var queued = ReadDirectoryChangesW(h, bufAddr, bufLen, true,
+                NotifyFileName | NotifyDirName | NotifySize | NotifyLastWrite,
+                out ret, ovPtr, IntPtr.Zero);
+            var err = queued ? 0 : Marshal.GetLastWin32Error();
+            _armed.Set();
+            if (_stopping) CancelIoEx(h, IntPtr.Zero);
+
+            if (!queued && err != ErrorIoPending)
+                return HandleReadError(err);
+            return GetOverlappedResult(h, ovPtr, out ret, true) || HandleReadError(Marshal.GetLastWin32Error());
+        }
+
+        private bool HandleReadError(int err)
+        {
+            if (err != ErrorInvalidHandle && err != ErrorOperationAborted)
+                FireError(new IOException("ReadDirectoryChangesW error " + err));
+            return false;
         }
 
         private void ParseEvents(byte[] buf, uint len)
@@ -237,19 +276,22 @@ namespace TicTack
         public void Stop()
         {
             _stopping = true;
-            var h = Interlocked.Exchange(ref _dirHandle, IntPtr.Zero);
+            var h = _dirHandle;
             if (h != IntPtr.Zero && h != new IntPtr(-1))
             {
-                // Cancel the worker's blocked read first: CloseHandle alone can stall while a filter driver holds the pending.
+                // Cancel the worker's pending overlapped read before joining so GetOverlappedResult unblocks cleanly.
                 try { CancelIoEx(h, IntPtr.Zero); } catch { }
-                CloseHandle(h);
             }
             if (_worker != null && _worker.IsAlive)
             {
-                // CancelIoEx above is the mechanism that unblocks the worker; Thread.Interrupt cannot interrupt native.
-                _worker.Join(3000);
+                var joined = _worker.Join(3000);
                 _worker = null;
+                if (joined) return;
             }
+            // Worker is gone or stuck in a filter driver: claim and close the handle exactly once.
+            var leftover = Interlocked.Exchange(ref _dirHandle, IntPtr.Zero);
+            if (leftover != IntPtr.Zero && leftover != new IntPtr(-1))
+                CloseHandle(leftover);
         }
 
         // Intentionally does not dispose _armed: the worker can still signal it on a retry path after Stop()'s bounded.

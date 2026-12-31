@@ -99,6 +99,8 @@ namespace TicTack
                     if (ct.IsCancellationRequested) return null;
                     var name = Path.GetFileName(f);
                     if (name == ".tictack.lock" || name == ".tictack-deferred.json") continue;
+                    if (name.EndsWith(".tictack.tmp", StringComparison.Ordinal)
+                        || name.EndsWith(".tictack.tmp.resume", StringComparison.Ordinal)) continue;
                     // Our own hold ledger must never look like a stale file:
                     // archiving it would silently cancel deferred holds.
                     if (name.StartsWith("tictack-deferred-", StringComparison.OrdinalIgnoreCase)

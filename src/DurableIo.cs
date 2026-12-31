@@ -12,6 +12,7 @@ namespace TicTack
     {
         private const uint MOVEFILE_REPLACE_EXISTING = 0x1;
         private const uint MOVEFILE_WRITE_THROUGH = 0x8;
+        private const int ErrorAccessDenied = 5;
 
         private static readonly StringComparison PathComparison =
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -76,9 +77,11 @@ namespace TicTack
             if (OperatingSystem.IsWindows())
             {
                 var flags = MOVEFILE_WRITE_THROUGH | (overwrite ? MOVEFILE_REPLACE_EXISTING : 0u);
-                if (!MoveFileExW(tmpExt, dstExt, flags))
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                return;
+                if (MoveFileExW(tmpExt, dstExt, flags)) return;
+                var err = Marshal.GetLastWin32Error();
+                if (overwrite && err == ErrorAccessDenied && WinPosixReplace.TryReplace(tmpExt, dstExt))
+                    return;
+                throw new Win32Exception(err);
             }
             File.Move(tmpExt, dstExt, overwrite);
         }

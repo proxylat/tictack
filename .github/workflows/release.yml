@@ -30,6 +30,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     strategy:
@@ -247,9 +251,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # publish GitHub release assets
+      id-token: write # mint OIDC token for build provenance attestation
+      attestations: write # publish artifact provenance attestations
     steps:
       - name: Detect signing credentials
         id: credentials
@@ -367,9 +371,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # publish GitHub release assets
+      id-token: write # mint OIDC token for build provenance attestation
+      attestations: write # publish artifact provenance attestations
     steps:
       - name: Detect signing credentials
         id: credentials

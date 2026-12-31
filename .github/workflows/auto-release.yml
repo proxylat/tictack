@@ -7,13 +7,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: auto-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   detect:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: read
+      contents: write # push annotated release tag
+      pull-requests: read # inspect release labels on merged PR
     outputs:
       should_release: ${{ steps.bump.outputs.should_release }}
       next_tag: ${{ steps.bump.outputs.next_tag }}
@@ -91,6 +95,6 @@ jobs:
       SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # publish GitHub release assets
+      id-token: write # mint OIDC token for build provenance attestation
+      attestations: write # publish artifact provenance attestations

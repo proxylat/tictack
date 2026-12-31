@@ -76,4 +76,33 @@ public class WindowsDurabilityTests
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }
+
+    [Fact]
+    [Trait("Category", "Windows")]
+    public void CommitTempFile_ReplacesTargetHeldOpenWithShareDelete()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var root = Path.Combine(Path.GetTempPath(), "tictack-win-posix-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var target = Path.Combine(root, "open.txt");
+            var tmp = target + ".tictack.tmp";
+            File.WriteAllText(target, "old-open");
+            File.WriteAllText(tmp, "new-atomic");
+            DurableIo.FlushFilePath(tmp);
+
+            using (var reader = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                DurableIo.CommitTempFile(tmp, target, overwrite: true);
+                using var sr = new StreamReader(reader);
+                Assert.Equal("old-open", sr.ReadToEnd());
+            }
+
+            Assert.Equal("new-atomic", File.ReadAllText(target));
+            Assert.False(File.Exists(tmp));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
 }

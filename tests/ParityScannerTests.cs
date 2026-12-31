@@ -227,6 +227,25 @@ public sealed class ParityScannerTests
         Assert.Equal(Dst + "/a.tmp", call.dst);
     }
 
+    [Fact]
+    public async Task Enforce_SkipsTicTackTempAndResumeFiles()
+    {
+        var log = new RecordingLogger();
+        var deletion = new RecordingDeletion(new OkDeletion());
+        var scanner = Make(
+            _ => true,
+            Array.Empty<string>(),
+            new[] { Dst + "/a.txt.tictack.tmp", Dst + "/a.txt.tictack.tmp.resume", Dst + "/stale.txt" },
+            Array.Empty<string>(),
+            deletion,
+            log);
+
+        await scanner.EnforceAsync(CancellationToken.None);
+
+        var call = Assert.Single(deletion.Calls);
+        Assert.Equal(Dst + "/stale.txt", call.dst);
+    }
+
     private sealed class OkDeletion : IDeletionStrategy
     {
         public Task<ActionResult> HandleDeletionAsync(string? sourcePath, string destPath, CancellationToken ct) =>
