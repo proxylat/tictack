@@ -112,9 +112,16 @@ public sealed class BootRepairRecoveryTests : IDisposable
     [Fact]
     public void Plan_ContainsDiskpartAndBcdboot()
     {
-        var plan = BootRepairOrchestrator.Plan(GoodLayout(), 0);
-        Assert.Contains("create partition efi", plan);
-        Assert.Contains("bcdboot", plan);
+        var gptPlan = BootRepairOrchestrator.Plan(GoodLayout(), 0);
+        Assert.Contains("create partition efi", gptPlan);
+        Assert.Contains("/f UEFI /c /nofirmwaresync", gptPlan);
+
+        var mbr = GoodLayout();
+        mbr.Style = "mbr";
+        var mbrPlan = BootRepairOrchestrator.Plan(mbr, 0);
+        Assert.Contains("/f BIOS", mbrPlan);
+        Assert.Contains("bootsect /nt60", mbrPlan);
+        Assert.DoesNotContain("/c /nofirmwaresync", mbrPlan);
     }
 
     [Fact]

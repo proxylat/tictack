@@ -280,10 +280,10 @@ namespace Corpus
             Calls.Add("CheckBootFiles:" + espDir);
     }
 
-    // Checks-then-runs: GPT-only, ESP FAT32 with the §9 size floor (200MB
-    // 512e / 300MB 4Kn), MSR present, ≥1 NTFS, UEFI firmware. Returns 0 on a
-    // verified boot chain, 1 on any refuse-or-fail (PE sees a clean line, no
-    // stack trace).
+    // Checks-then-runs: GPT (ESP FAT32 >= 100 MiB 512e / 260 MiB 4Kn, MSR,
+    // >=1 NTFS, UEFI firmware) or MBR (>=1 NTFS). Returns 0 on a verified
+    // boot chain, 1 on any refuse-or-fail (PE sees a clean line, no stack
+    // trace).
     public static class BootRepairOrchestrator
     {
         public static int Repair(DiskLayout layout, IBootRepairRunner runner, ILogger log)
@@ -376,8 +376,11 @@ namespace Corpus
         public static string Plan(DiskLayout layout, int targetDisk)
         {
             ArgumentNullException.ThrowIfNull(layout);
-            return DiskpartScript.Generate(layout, targetDisk)
-                + "rem boot repair plan: resolve the target ESP + OS letters by extent match, then bcdboot <OS>\\Windows /s <ESP> /f UEFI (letters auto-resolved)\n";
+            var isMbr = string.Equals(layout.Style, "mbr", StringComparison.OrdinalIgnoreCase);
+            var bcdLine = isMbr
+                ? "rem boot repair plan: resolve the target boot + OS letters by extent match, then bcdboot <OS>\\Windows /s <boot> /f BIOS && bootsect /nt60 <boot> /mbr (letters auto-resolved)\n"
+                : "rem boot repair plan: resolve the target ESP + OS letters by extent match, then bcdboot <OS>\\Windows /s <ESP> /f UEFI /c /nofirmwaresync (letters auto-resolved)\n";
+            return DiskpartScript.Generate(layout, targetDisk) + bcdLine;
         }
 
         // Pure layout gate, shared by Repair and the dry-run path.

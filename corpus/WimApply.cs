@@ -18,10 +18,9 @@ namespace Corpus
     // bcdboot seam note: the existing IBootRepairRunner.InstallBootloader
     // needs (windowsDir, espDir) resolved from a DiskLayout extent match
     // — it does not fit a plain "<target>\Windows" call, which is all an
-    // apply flow owns. So bcdboot goes through the minimal
-    // IWimApplyBootRunner below (single windowsDir; the real impl shells
-    // the stock `bcdboot "<win>"` letting Windows pick the system
-    // partition). BootRepair.cs untouched.
+    // apply flow owns. So bcdboot goes through IWimApplyBootRunner below
+    // (explicit --esp isolates via /s <ESP> /f UEFI /c /nofirmwaresync;
+    // omitted --esp uses /d /addlast to preserve the host default BCD).
     //
     // Off-Windows note: the wimlib path applies to plain directories
     // (that is the Linux E2E). The live-OS refusal only applies where the
@@ -59,9 +58,9 @@ namespace Corpus
         void Install(string windowsDir);
     }
 
-    // Real path: Windows-gated, stock bcdboot with no /s (the system
-    // partition owns the BCD on an install-without-USB target).
-    // Shape is knowledge-sourced — on-box Windows bcdboot probe OWED.
+    // Real path: Windows-gated bcdboot runner. Explicit espDrive isolates
+    // the target ESP store (/c /nofirmwaresync); null preserves the host
+    // default entry (/d /addlast).
     public sealed class BcdbootRunner : IWimApplyBootRunner
     {
         private readonly ILogger _log;

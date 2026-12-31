@@ -151,7 +151,7 @@ namespace TicTack
         }
 
         private const string UsageLine =
-            "Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --forget [--dry-run] | --versions-list [glob] | --versions-pin <file@ts> | --versions-unpin <file@ts> | --deferred-list [source] [--limit N | --all] | --deferred-approve <source> | --deferred-check <source> | --reprove <source> | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>";
+            "Usage: TicTackSv.exe --cli | --once | --rebuild | --validate | --external-drives | --remote-agent | --forget [--dry-run] | --archive-forget [--dry-run] [--keep-last N] [--keep-within <dur>] [--keep-daily N] [--keep-weekly N] [--keep-monthly N] [--keep-yearly N] [--clean-all] | --versions-list [glob] [--latest N] [--json] | --versions-pin <file@ts> | --versions-unpin <file@ts> (--unpin) | --deferred-list [source] [--limit N | --all] | --deferred-approve <source> | --deferred-check <source> | --reprove <source> (--deferred-cancel) | --os-capture --os-source <dir> --os-dest <dir> | --os-restore --os-source <dir> --os-dest <dir> | --service | --help | --version | --config <path>";
 
         private static readonly string[] RepoFlagSeparators = new[] { "-r " };
 

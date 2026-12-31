@@ -87,7 +87,11 @@ namespace Corpus
             if (!CompressArgs.TryParseOptional(compressFlag, log, out var compress))
                 return 1;
             if (compress.HasValue)
+            {
+                if (recompress)
+                    log.Info("--compress implies --recompress in wimlib optimize");
                 WimOptimize.Optimize(wimPath, compress.Value, CreateWimRunner(), log);
+            }
             else
                 WimOptimize.Optimize(wimPath, recompress, CreateWimRunner(), log);
             return 0;
