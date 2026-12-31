@@ -226,7 +226,7 @@ $wimBytes = 0L
 try {
     if (Test-Path $wimPath) { Remove-Item -Force $wimPath }
     if (Test-Path $wimVhdx) { Remove-Item -Force $wimVhdx }
-    & $CorpusExe --config $cfgPath --image --volume C: --to-wim $wimPath
+    & $CorpusExe --config $cfgPath --image --volume C: --to-wim $wimPath --compress fast
     if ($LASTEXITCODE -ne 0) { throw "WIM capture failed ($LASTEXITCODE)" }
     $wimBytes = (Get-Item $wimPath).Length
     New-VHD -Path $wimVhdx -Dynamic -SizeBytes 80GB | Out-Null
@@ -238,10 +238,8 @@ try {
         Format-Volume -Partition $esp -FileSystem FAT32 -NewFileSystemLabel "SYSTEM" -Confirm:$false | Out-Null
         $os = New-Partition -DiskNumber $wimDisk.Number -UseMaximumSize -DriveLetter W
         Format-Volume -Partition $os -FileSystem NTFS -NewFileSystemLabel "Windows" -Confirm:$false | Out-Null
-        & $CorpusExe --config $cfgPath --apply --wim $wimPath --index 1 --target W:\
+        & $CorpusExe --config $cfgPath --apply --wim $wimPath --index 1 --target W:\ --esp S:
         if ($LASTEXITCODE -ne 0) { throw "WIM apply failed ($LASTEXITCODE)" }
-        bcdboot W:\Windows /s S: /f UEFI | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "bcdboot to S: failed ($LASTEXITCODE)" }
         bcdedit /store S:\EFI\Microsoft\Boot\BCD /enum | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Target BCD invalid ($LASTEXITCODE)" }
     } finally {

@@ -192,8 +192,11 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(windowsDir);
             ArgumentNullException.ThrowIfNull(bootDir);
             var fw = isMbr ? "BIOS" : "UEFI";
-            _log.Info($"installing bootloader: bcdboot {windowsDir} /s {bootDir} /f {fw}");
-            var r = ProcessRunner.RunDirectAsync("bcdboot", new[] { windowsDir, "/s", bootDir, "/f", fw }, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
+            string[] args = isMbr
+                ? [windowsDir, "/s", bootDir, "/f", fw]
+                : [windowsDir, "/s", bootDir, "/f", fw, "/c", "/nofirmwaresync"];
+            _log.Info($"installing bootloader: bcdboot {string.Join(" ", args)}");
+            var r = ProcessRunner.RunDirectAsync("bcdboot", args, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();
             if (r.TimedOut || r.ExitCode != 0)
                 throw new InvalidDataException($"bcdboot failed (exit {r.ExitCode}{(r.TimedOut ? ", timed out" : "")}): {Tail(r.Stderr + r.Stdout)}");
             if (isMbr)

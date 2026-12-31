@@ -87,16 +87,14 @@ namespace Corpus
                     if ((e.Attributes & 0x10) != 0) // directory, same bit ChangeSource uses
                         continue;
                     string path;
-                    byte[] record;
+                    List<(long StartLcn, long ClusterCount)>? runs;
                     try
                     {
                         path = FullPath(byRef, e);
-                        record = vol.GetRecordBytes(e.FileRef);
+                        var record = vol.GetRecordBytes(e.FileRef);
+                        runs = MftExtentReader.ParseRecordExtents(record, e.FileRef, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, includeRecordCluster: false, readRecord: vol.GetRecordBytes, readCluster: vol.ClusterReader);
                     }
                     catch { continue; }
-                    // Data runs for display: skip the MFT record's own cluster
-                    // (it would misattribute the MFT zone to random files).
-                    var runs = MftExtentReader.ParseRecordExtents(record, e.FileRef, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, includeRecordCluster: false);
                     if (runs != null && runs.Count > 0)
                         files.Add((path, runs));
                 }

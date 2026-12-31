@@ -131,6 +131,8 @@ namespace Corpus
 
         byte[]? IMftVolume.GetMftAllocationBitmap() => Mft.GetMftAllocationBitmap();
 
+        Func<long, byte[]>? IMftVolume.ClusterReader => Mft.ClusterReader;
+
         // §9 design B: a LIVE-view MFT reader for the RECORD pass only
         // (same FSCTL class the shadow reader uses — stable live bytes).
         // Null with no log line in the test seam (no live volume by

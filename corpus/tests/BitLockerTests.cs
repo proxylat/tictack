@@ -102,6 +102,28 @@ public sealed class BitLockerTests : IDisposable
         Assert.Equal(new[] { "query:D:" }, fake.Calls);
     }
 
+    [Theory]
+    [InlineData("C:", "DriveLetter='C:'")]
+    [InlineData(@"c:\", "DriveLetter='C:'")]
+    [InlineData(@"\\?\Volume{e5cf5fe2-2014-46ad-9e2e-8fd3cfb88c13}\", @"DeviceID='\\\\?\\Volume{e5cf5fe2-2014-46ad-9e2e-8fd3cfb88c13}\\'")]
+    [InlineData(@"\\?\Volume{E5CF5FE2-2014-46AD-9E2E-8FD3CFB88C13}", @"DeviceID='\\\\?\\Volume{e5cf5fe2-2014-46ad-9e2e-8fd3cfb88c13}\\'")]
+    public void BuildEncryptableVolumeFilter_ValidVolumes(string input, string expected)
+    {
+        Assert.Equal(expected, BitLockerFilter.Build(input));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("C:' OR 1=1--")]
+    [InlineData(@"\\?\Volume{not-a-guid}\")]
+    [InlineData(@"\\?\Volume{e5cf5fe2-2014-46ad-9e2e-8fd3cfb88c13}\;whoami")]
+    [InlineData(@"\\.\PhysicalDrive0")]
+    public void BuildEncryptableVolumeFilter_RejectsMalformedOrInjection(string input)
+    {
+        Assert.Null(BitLockerFilter.Build(input));
+    }
+
     [Fact]
     public void Unprotected_Noop_ZeroStateChange()
     {

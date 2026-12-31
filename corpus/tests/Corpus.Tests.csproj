@@ -102,6 +102,7 @@
     <Compile Include="../OptimizeVhd.cs" Link="corpus/OptimizeVhd.cs" />
     <Compile Include="../WimBackend.cs" Link="corpus/WimBackend.cs" />
     <Compile Include="../WimMount.cs" Link="corpus/WimMount.cs" />
+    <Compile Include="../CompressArgs.cs" Link="corpus/CompressArgs.cs" />
     <Compile Include="../WimConvert.cs" Link="corpus/WimConvert.cs" />
     <Compile Include="../WimOptimize.cs" Link="corpus/WimOptimize.cs" />
     <Compile Include="../WimInfo.cs" Link="corpus/WimInfo.cs" />

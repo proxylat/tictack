@@ -540,7 +540,7 @@ namespace Corpus
             EnsureDestinationHeadroom(chunkBytes);
             RecoverOrphanPacks();
             var excl = ResolveExclusions(source, opts);
-            var (newChunks, totalBytes, holes) = StreamFullChunks(source, chunkBytes, excl, prevDigest, entries, progress);
+            var (newChunks, totalBytes, holes) = StreamFullChunks(source, generation, chunkBytes, excl, prevDigest, entries, progress);
 
             // full re-read with zero new chunks = unchanged.
             if (skipSince != null && newChunks == 0)
@@ -568,7 +568,7 @@ namespace Corpus
         }
 
         private (int NewChunks, long TotalBytes, int Holes) StreamFullChunks(
-            IBlockSource source, int chunkBytes, IExclusionResolver? excl, string prevDigest,
+            IBlockSource source, int generation, int chunkBytes, IExclusionResolver? excl, string prevDigest,
             List<ManifestEntry> entries, IProgress<long>? progress)
         {
             var pending = new List<ChunkRow>();
@@ -598,19 +598,7 @@ namespace Corpus
                     holes++;
                     continue;
                 }
-                entries.Add(new ManifestEntry(item.Hex, chunk.Data.Length));
-                totalBytes += chunk.Data.Length;
-                done += chunk.Data.Length;
-                reporter.Report(done);
-                if (!packedThisImage.Contains(item.Hex) && !_index.TryGet(item.Digest, out _))
-                {
-                    PackNewFullChunk(item.Digest, item.Hex, chunk.Data, chunkBytes, window, packedThisImage, ref newChunks);
-                    CorpusEventSource.Log.ChunkWritten(chunk.Data.Length, chunk.Data.Length);
-                }
-                else
-                {
-                    CorpusEventSource.Log.ChunkDeduped(chunk.Data.Length);
-                }
+                RecordFullChunk(item, generation, chunkBytes, window, packedThisImage, entries, ref totalBytes, ref done, ref newChunks, reporter);
             }
             window.Drain();
             pack.Complete();
@@ -622,6 +610,37 @@ namespace Corpus
             if (planned <= 0 || done < planned)
                 reporter.Report(planned);
             return (newChunks, totalBytes, holes);
+        }
+
+        private void RecordFullChunk(
+            HashedChunk item, int generation, int chunkBytes, EncodeWindow window,
+            HashSet<string> packedThisImage, List<ManifestEntry> entries,
+            ref long totalBytes, ref long done, ref int newChunks, IProgress<long> reporter)
+        {
+            var chunk = item.Chunk;
+            var packed = packedThisImage.Contains(item.Hex);
+            var indexed = false;
+            if (!packed && _index.TryGet(item.Digest, out var existingRow))
+            {
+                indexed = true;
+                entries.Add(ReuseIndexedEntry(item.Digest, existingRow, item.Hex, chunk.Data.Length, entries.Count, generation));
+            }
+            else
+            {
+                entries.Add(new ManifestEntry(item.Hex, chunk.Data.Length));
+            }
+            totalBytes += chunk.Data.Length;
+            done += chunk.Data.Length;
+            reporter.Report(done);
+            if (!packed && !indexed)
+            {
+                PackNewFullChunk(item.Digest, item.Hex, chunk.Data, chunkBytes, window, packedThisImage, ref newChunks);
+                CorpusEventSource.Log.ChunkWritten(chunk.Data.Length, chunk.Data.Length);
+            }
+            else
+            {
+                CorpusEventSource.Log.ChunkDeduped(chunk.Data.Length);
+            }
         }
 
         private void FlushSealedRows(List<ChunkRow> pending, string sealedPack, HashSet<string> packedThisImage)

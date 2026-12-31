@@ -353,23 +353,26 @@ public sealed class DiskCaptureTests : IDisposable
     public void Plan_BitLocker_SuspendsBeforeFreeze_ResumesAfterTeardown()
     {
         var esp = Rec(1, EspType, "fat32", 1L << 20, 100L << 20);
+        var fat = Rec(3, BasicType, "fat32", 128L << 20, 64L << 20);
         var sys = Rec(2, BasicType, "ntfs", 256L << 20, 512L << 20);
         var img = SeedFile("b.img", 4);
         var ledger = new List<string>();
         var factory = new FakeSetFactory(ledger);
 
-        var plan = DiskCapture.BuildPlanCore(0, Layout(esp, sys),
-            findVolume: (d, off, len) => off == esp.OffsetBytes ? "S:" : "C:",
+        var plan = DiskCapture.BuildPlanCore(0, Layout(esp, fat, sys),
+            findVolume: (d, off, len) => off == esp.OffsetBytes ? "S:" : off == fat.OffsetBytes ? "E:" : "C:",
             bitlocker: new FakeBitLocker(ledger, BitLockerState.ProtectedUnlocked),
             createSet: (v, s, l) => factory.Create(v, s, l),
             openData: (life, vol, dev, rec, scope) => new FakePartSource(life, new FileBlockSource(img)),
             openLive: (life, rec, scope) => new FakePartSource(life, new FileBlockSource(img)),
             new TestLogger());
 
-        // Suspend-then-freeze: every suspend precedes the set creation.
+        // Suspend-then-freeze: NTFS and non-ESP FAT32 suspend before freeze; ESP skips BitLocker.
         var createIdx = ledger.FindIndex(m => m.StartsWith("create-set:", StringComparison.Ordinal));
         Assert.True(createIdx >= 0, "set was never created: " + string.Join(" | ", ledger));
-        foreach (var v in new[] { "C:", "S:" })
+        Assert.DoesNotContain("query:S:", ledger);
+        Assert.DoesNotContain("suspend:S:", ledger);
+        foreach (var v in new[] { "C:", "E:" })
         {
             Assert.Contains("query:" + v, ledger);
             Assert.True(ledger.IndexOf("suspend:" + v) is int i && i >= 0 && i < createIdx,
@@ -379,10 +382,11 @@ public sealed class DiskCaptureTests : IDisposable
 
         DisposePlan(plan);
 
-        // Resume-after-teardown: the set tears down first, then each scope.
+        // Resume-after-teardown: the set tears down first, then each armed scope.
         var disposeIdx = ledger.FindIndex(m => m == "set-dispose");
         Assert.True(disposeIdx >= 0, "set was never disposed: " + string.Join(" | ", ledger));
-        foreach (var v in new[] { "C:", "S:" })
+        Assert.DoesNotContain("resume:S:", ledger);
+        foreach (var v in new[] { "C:", "E:" })
         {
             Assert.True(ledger.IndexOf("resume:" + v) is int i && i > disposeIdx,
                 $"resume:{v} must follow teardown: " + string.Join(" | ", ledger));

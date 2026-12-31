@@ -60,14 +60,19 @@ public sealed class WimOptimizeTests : IDisposable
         Assert.Contains(log.Messages, m => m.Contains(before.ToString(), StringComparison.Ordinal) && m.Contains("reclaimed", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void Optimize_Wimlib_Recompress_AppendsFlag()
+    [Theory]
+    [InlineData(true, null, "--recompress")]
+    [InlineData(false, WimCompression.Fast, "--compress=fast")]
+    public void Optimize_Wimlib_RecompressAndCompress_AppendFlag(bool recompress, WimCompression? compress, string expected)
     {
-        var wim = SeedWim();
+        var wim = SeedWim($"opt-{expected.TrimStart('-')}.wim");
         var runner = new FakeWimRunner { Backend = WimBackendKind.Wimlib };
-        WimOptimize.Optimize(wim, true, runner, new TestLogger());
+        if (compress.HasValue)
+            WimOptimize.Optimize(wim, compress.Value, runner, new TestLogger());
+        else
+            WimOptimize.Optimize(wim, recompress, runner, new TestLogger());
         Assert.Single(runner.Calls);
-        Assert.Contains("--recompress", runner.Calls[0], StringComparison.Ordinal);
+        Assert.Contains(expected, runner.Calls[0], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -46,7 +46,7 @@ namespace Corpus
             var resumedHexes = BeginLandingResume(CurrentLandingFingerprint(source, opts));
             var entries = new List<ManifestEntry>(GridCount(source.Length, _chunkMib));
             var excl = ResolveExclusions(source, opts);
-            var (holes, landed, newChunks, landedThisRun) = StreamFastLandingChunks(source, chunkBytes, excl, resumedHexes, skipParent != null, entries);
+            var (holes, landed, newChunks, landedThisRun) = StreamFastLandingChunks(source, generation, chunkBytes, excl, resumedHexes, skipParent != null, entries);
             if (skipParent != null && (newChunks == 0 || EntriesEqualExceptSys(entries, skipParent, source, chunkBytes)))
             {
                 foreach (var path in landedThisRun)
@@ -89,7 +89,7 @@ namespace Corpus
         }
 
         private (int Holes, int Landed, int NewChunks, List<string> LandedThisRun) StreamFastLandingChunks(
-            IBlockSource source, int chunkBytes, IExclusionResolver? excl, HashSet<string> resumedHexes,
+            IBlockSource source, int generation, int chunkBytes, IExclusionResolver? excl, HashSet<string> resumedHexes,
             bool hasSkipParent, List<ManifestEntry> entries)
         {
             var exclBpc = excl?.BytesPerCluster ?? 0;
@@ -119,14 +119,21 @@ namespace Corpus
                     holes++;
                     continue;
                 }
-                entries.Add(new ManifestEntry(item.Hex, chunk.Data.Length));
+                if (!packedThisImage.Contains(item.Hex) && _index.TryGet(item.Digest, out var existingRow))
+                {
+                    entries.Add(ReuseIndexedEntry(item.Digest, existingRow, item.Hex, chunk.Data.Length, entries.Count, generation));
+                }
+                else
+                {
+                    entries.Add(new ManifestEntry(item.Hex, chunk.Data.Length));
+                    if (!packedThisImage.Contains(item.Hex))
+                    {
+                        packedThisImage.Add(item.Hex);
+                        newChunks++;
+                    }
+                }
                 done += chunk.Data.Length;
                 reporter.Report(done);
-                if (!packedThisImage.Contains(item.Hex) && !_index.TryGet(item.Digest, out _))
-                {
-                    packedThisImage.Add(item.Hex);
-                    newChunks++;
-                }
                 if (!resumedHexes.Contains(item.Hex) && LandChunk(item.Hex, chunk.Data))
                 {
                     landed++;

@@ -512,7 +512,8 @@ namespace Corpus
                 {
                     var bytes = vol.GetRecordBytes(sys);
                     extents = MftExtentReader.ParseRecordExtents(bytes, sys,
-                        vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, skipSequenceCheck: true);
+                        vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, skipSequenceCheck: true,
+                        readRecord: vol.GetRecordBytes, readCluster: vol.ClusterReader);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                 {
@@ -569,7 +570,8 @@ namespace Corpus
                 try
                 {
                     extents = MftExtentReader.ParseRecordExtents(vol.GetRecordBytes(frn), frn,
-                        vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns);
+                        vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns,
+                        readRecord: vol.GetRecordBytes, readCluster: vol.ClusterReader);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                 {
@@ -721,7 +723,7 @@ namespace Corpus
                     }
                     var fileRef = ((ulong)BitConverter.ToUInt16(bytes, 0x10) << 48) | (ulong)rec;
                     List<(long StartLcn, long ClusterCount)>? runs;
-                    try { runs = MftExtentReader.ParseRecordExtents(bytes, fileRef, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, readRecord: vol.GetRecordBytes); }
+                    try { runs = MftExtentReader.ParseRecordExtents(bytes, fileRef, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, readRecord: vol.GetRecordBytes, readCluster: vol.ClusterReader); }
                     catch (InvalidDataException ex) { log.Info($"full image (MFT record {rec} unparseable: {ex.Message})"); return false; }
                     if (runs == null) continue;
                     foreach (var c in CapturePolicy.DirtyChunksForRuns(runs, vol.BytesPerCluster, chunkBytes))
@@ -740,7 +742,7 @@ namespace Corpus
                 try { bytes = vol.GetRecordBytes(sys); }
                 catch (InvalidDataException ex) { log.Info($"full image (MFT record for system file {sys} unreadable: {ex.Message})"); return false; }
                 List<(long StartLcn, long ClusterCount)>? sysRuns;
-                try { sysRuns = MftExtentReader.ParseRecordExtents(bytes, sys, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, skipSequenceCheck: true); }
+                try { sysRuns = MftExtentReader.ParseRecordExtents(bytes, sys, vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, skipSequenceCheck: true, readRecord: vol.GetRecordBytes, readCluster: vol.ClusterReader); }
                 catch (InvalidDataException ex) { log.Info($"full image (MFT record for system file {sys} unreadable: {ex.Message})"); return false; }
                 if (sysRuns == null) continue;
                 foreach (var c in CapturePolicy.DirtyChunksForRuns(sysRuns, vol.BytesPerCluster, chunkBytes))

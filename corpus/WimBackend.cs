@@ -215,12 +215,18 @@ namespace Corpus
             var args = wimlib
                 ? $"info {ProcessRunner.QuoteArg(imagePath)}"
                 : $"/Get-WimInfo /WimFile:{ProcessRunner.QuoteArg(imagePath)}";
+            var r = RunOrThrow(runner, imagePath, args);
+            return wimlib ? CountWimlibIndexes(r.Stdout) : SingleFileBackup.CountImageIndexes(r.Stdout);
+        }
+
+        internal static DismResult RunOrThrow(IWimRunner runner, string imagePath, string args)
+        {
             var r = runner.Run(args);
             if (r.ExitCode != 0)
-                throw wimlib
+                throw runner.Backend == WimBackendKind.Wimlib
                     ? new WimBackendException(imagePath, args, r)
                     : new SingleFileDismException(imagePath, args, r);
-            return wimlib ? CountWimlibIndexes(r.Stdout) : SingleFileBackup.CountImageIndexes(r.Stdout);
+            return r;
         }
 
         // Integrity leg: DISM has no standalone verify, so readability via

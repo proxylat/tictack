@@ -166,18 +166,23 @@ public sealed class DeltaEncodingTests : IDisposable
         return vol.ReadExact(0, (int)vol.Length);
     }
 
-    [Fact]
-    public void Delta_RoundTrip_AllFourPaths()
+    private (SnapshotManifest Parent, SnapshotManifest Child) SeedAndMutate(Store store, byte[][] chunks)
     {
-        WriteChunks(_volPath, TextChunk(), TextChunk(10), RandomChunk(7));
-        using var store = NewStore();
+        WriteChunks(_volPath, chunks);
         using (var source = new FileBlockSource(_volPath))
             store.Image(source, "parent");
         var parent = LoadGen(1);
-
         MutateByte(_volPath, 12345, 0xFF);
         var child = store.Image(new FileBlockSource(_volPath), "child",
             new ImageOptions(Incremental: true, ChangeSource: Dirty(0)));
+        return (parent, child);
+    }
+
+    [Fact]
+    public void Delta_RoundTrip_AllFourPaths()
+    {
+        using var store = NewStore();
+        var (parent, child) = SeedAndMutate(store, [TextChunk(), TextChunk(10), RandomChunk(7)]);
 
         var entry = child.Chunks[0];
         Assert.Equal(parent.Chunks[0].DigestHex, entry.BaseDigestHex);
@@ -401,6 +406,26 @@ public sealed class DeltaEncodingTests : IDisposable
         Assert.True(store.Verify(2));
         Assert.Equal(File.ReadAllBytes(_volPath),
             ReadVolumeReader(_storeRoot, _dbPath, child, new ZstdDeltaCodec()));
+    }
+
+    [Fact]
+    public void FullSnapshot_ReusingIndexedDeltaChunk_PreservesBaseAndDeepVerifies()
+    {
+        using var codec = new ZstdDeltaCodec();
+        using var store = NewStore(codec: codec);
+        var (parent, inc) = SeedAndMutate(store, [RandomChunk(7), TextChunk(10), RandomChunk(8)]);
+        Assert.Equal(2, inc.Chunks[0].DeltaCodec);
+
+        var full = store.Image(new FileBlockSource(_volPath), "full-after-inc",
+            new ImageOptions(ForceFull: true));
+        Assert.Equal(parent.Chunks[0].DigestHex, full.Chunks[0].BaseDigestHex);
+        Assert.Equal(2, full.Chunks[0].DeltaCodec);
+
+        var verify = DeepVerifyJob.Run(_storeRoot, _dbPath, full, 100, new TestLogger(), codec);
+        Assert.True(verify.Ok);
+        Assert.Equal(3, verify.Checked);
+        Assert.True(store.Verify(3));
+        Assert.Equal(File.ReadAllBytes(_volPath), ReadVolumeReader(_storeRoot, _dbPath, full, codec));
     }
 
     private string ExportTo(int generation, Store store)

@@ -13,15 +13,26 @@ namespace Corpus
 {
     static partial class Program
     {
-        private static int RunSingleFile(CorpusConfig cfg, string? volume, string? name, string? diskArg, string? toVhdx, string? toWim, string? toEsd, bool zstd, string? vhdxWriter, bool append, bool incremental, string? parentArg, bool forceFull, bool inline, List<string> cliExcludes, ILogger log, bool useUnbuffered = true, bool skipIfUnchanged = false, string? splitSwm = null, bool optimizeVhd = false)
+        private static int RunSingleFile(CorpusConfig cfg, string? volume, string? name, string? diskArg, string? toVhdx, string? toWim, string? toEsd, bool zstd, string? vhdxWriter, bool append, bool incremental, string? parentArg, bool forceFull, bool inline, List<string> cliExcludes, ILogger log, bool useUnbuffered = true, bool skipIfUnchanged = false, string? splitSwm = null, bool optimizeVhd = false, string? compressFlag = null)
         {
             if (!ValidateSingleFileFlags(volume, name, diskArg, toVhdx, toWim, toEsd, zstd, vhdxWriter, append, incremental, parentArg, forceFull, inline, skipIfUnchanged, splitSwm, optimizeVhd, log, out var splitMb))
                 return 1;
             if (append)
+            {
+                if (!string.IsNullOrEmpty(compressFlag))
+                {
+                    log.Error("--compress cannot combine with --append (DISM /Append-Image inherits the existing WIM compression)");
+                    return 1;
+                }
                 return RunSingleFileAppendWim(cfg, volume!, toWim!, splitMb, cliExcludes, log);
+            }
             if (toVhdx != null)
-                return RunSingleFileVhdx(cfg, volume!, toVhdx, zstd, vhdxWriter, parentArg, cliExcludes, useUnbuffered, optimizeVhd, log);
-            return RunSingleFileWimOrEsd(cfg, volume!, toWim, toEsd, splitMb, cliExcludes, log);
+            {
+                var sidecarLevel = CompressArgs.ResolveSidecarZstdLevel(compressFlag, zstd, cfg.Compression.Level, out var err);
+                if (err != null) { log.Error(err); return 1; }
+                return RunSingleFileVhdx(cfg, volume!, toVhdx, sidecarLevel, vhdxWriter, parentArg, cliExcludes, useUnbuffered, optimizeVhd, log);
+            }
+            return RunSingleFileWimOrEsd(cfg, volume!, toWim, toEsd, splitMb, compressFlag, cliExcludes, log);
         }
 
         private static bool ValidateSingleFileFlags(
@@ -99,7 +110,7 @@ namespace Corpus
             return 0;
         }
 
-        private static int RunSingleFileVhdx(CorpusConfig cfg, string volume, string toVhdx, bool zstd, string? vhdxWriter, string? parentArg, List<string> cliExcludes, bool useUnbuffered, bool optimizeVhd, ILogger log)
+        private static int RunSingleFileVhdx(CorpusConfig cfg, string volume, string toVhdx, int? sidecarLevel, string? vhdxWriter, string? parentArg, List<string> cliExcludes, bool useUnbuffered, bool optimizeVhd, ILogger log)
         {
             VhdxWriterKind kind;
             try { kind = ExtentSinkFactory.ParseKind(vhdxWriter); }
@@ -114,7 +125,7 @@ namespace Corpus
                 var chunkBytes = cfg.ChunkMib * 1024 * 1024;
                 var dirty = DifferencingVhdx.ComputeDirtyVsParent(source, parentArg, chunkBytes, log);
                 var child = DifferencingVhdx.CreateDiff(source, volume, toVhdx, parentArg, dirty, chunkBytes, log);
-                if (zstd) SingleFileBackup.CompressSidecar(child, log, cfg.Compression.Level);
+                if (sidecarLevel.HasValue) SingleFileBackup.CompressSidecar(child, log, sidecarLevel.Value);
                 return 0;
             }
             using (var source = OpenSource(volume, log, useUnbuffered, cfg))
@@ -122,13 +133,15 @@ namespace Corpus
                 var excl = ResolveImageExclusions(cfg, source, volume, cliExcludes, log);
                 var path = SingleFileBackup.BackupVhdx(source, volume, toVhdx, kind, excl, log);
                 if (optimizeVhd) OptimizeVhd.Compact(path, new PowershellOptimizeRunner(), log);
-                if (zstd) SingleFileBackup.CompressSidecar(path, log, cfg.Compression.Level);
+                if (sidecarLevel.HasValue) SingleFileBackup.CompressSidecar(path, log, sidecarLevel.Value);
             }
             return 0;
         }
 
-        private static int RunSingleFileWimOrEsd(CorpusConfig cfg, string volume, string? toWim, string? toEsd, int splitMb, List<string> cliExcludes, ILogger log)
+        private static int RunSingleFileWimOrEsd(CorpusConfig cfg, string volume, string? toWim, string? toEsd, int splitMb, string? compressFlag, List<string> cliExcludes, ILogger log)
         {
+            if (!CompressArgs.TryParseWimOrEsd(toWim != null, compressFlag, log, out var wimCompress))
+                return 1;
             using var source = OpenSource(volume, log, cfg: cfg);
             var snap = (source as IVolumeHandleProvider)?.SnapshotDevicePath;
             if (snap == null)
@@ -141,12 +154,12 @@ namespace Corpus
             var dism = new DismRunner();
             if (toWim != null)
             {
-                var wimPath = SingleFileBackup.BackupWim(snapDir, volume, toWim, merged, dism, log);
+                var wimPath = SingleFileBackup.BackupWim(snapDir, volume, toWim, merged, dism, log, compress: wimCompress);
                 if (splitMb > 0)
                     SplitWimFile(wimPath, splitMb, log);
             }
             else
-                SingleFileBackup.BackupEsd(snapDir, volume, toEsd, merged, dism, log);
+                SingleFileBackup.BackupEsd(snapDir, volume, toEsd, merged, dism, log, compress: wimCompress);
             return 0;
         }
 

@@ -451,10 +451,65 @@ public sealed class SingleFileBackupTests : IDisposable
         var target = Path.Combine(_dir, "t.esd");
         SingleFileBackup.BackupEsd(snap, "T:", target, null, dism, new TestLogger(), Stamp);
         var export = Assert.Single(dism.Calls, c => c.Contains("/Export-Image", StringComparison.Ordinal));
+        var capture = Assert.Single(dism.Calls, c => c.Contains("/Capture-Image", StringComparison.Ordinal));
+        Assert.Contains("/Compress:fast", capture, StringComparison.Ordinal);
         Assert.Contains("/Compress:recovery", export, StringComparison.Ordinal);
         Assert.Contains("/CheckIntegrity", export, StringComparison.Ordinal);
         Assert.NotNull(tempWim);
         Assert.False(File.Exists(tempWim), "temp WIM left behind: " + tempWim);
+    }
+
+    [Theory]
+    [InlineData(WimCompression.None, "/Compress:none")]
+    [InlineData(WimCompression.Fast, "/Compress:fast")]
+    [InlineData(WimCompression.Max, "/Compress:max")]
+    public void BackupWim_CompressionLevel_PassesExpectedDismFlag(WimCompression compress, string expectedFlag)
+    {
+        var snap = SeedTree("snapc-" + compress);
+        var dism = new SfbFakeDism
+        {
+            Handler = args =>
+            {
+                if (args.Contains("/Mount-Image", StringComparison.Ordinal))
+                    CopyTree(snap, SfbFakeDism.ExtractQuoted(args, "/MountDir")!);
+                return new DismResult(0, "", "");
+            }
+        };
+        SingleFileBackup.BackupWim(snap, "T:", Path.Combine(_dir, $"c-{compress}.wim"), null, dism, new TestLogger(), Stamp, compress);
+        Assert.Contains(expectedFlag, dism.Calls[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BackupWim_RefusesRecovery_BackupEsd_RefusesNonRecovery()
+    {
+        var snap = SeedTree("snap-refuse");
+        Assert.Throws<ArgumentException>(() =>
+            SingleFileBackup.BackupWim(snap, "T:", Path.Combine(_dir, "r.wim"), null, new SfbFakeDism(), new TestLogger(), Stamp, WimCompression.Recovery));
+        Assert.Throws<ArgumentException>(() =>
+            SingleFileBackup.BackupEsd(snap, "T:", Path.Combine(_dir, "r.esd"), null, new SfbFakeDism(), new TestLogger(), Stamp, WimCompression.Fast));
+    }
+
+    [Fact]
+    public void WimSample_EmptyMountWithNonEmptySource_ReportsProblem()
+    {
+        var src = SeedTree("ws-src");
+        var mount = Path.Combine(_dir, "ws-empty-mount");
+        Directory.CreateDirectory(mount);
+        var (sampled, problems) = WimSample.Compare(mount, src, SingleFileBackup.MaxWimSamples);
+        Assert.Equal(0, sampled);
+        Assert.Contains(problems, p => p.Contains("no files sampled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WimSample_SkipsSymlinks_VerifiesRegularFiles()
+    {
+        var src = SeedTree("ws-sym-src");
+        var mount = Path.Combine(_dir, "ws-sym-mount");
+        CopyTree(src, mount);
+        File.CreateSymbolicLink(Path.Combine(mount, "sym.txt"), Path.Combine(src, "a.txt"));
+        var (sampled, problems) = WimSample.Compare(mount, src, SingleFileBackup.MaxWimSamples);
+        Assert.Equal(2, sampled);
+        Assert.Empty(problems);
     }
 
     [Fact]

@@ -428,7 +428,7 @@ namespace Corpus
             return record;
         }
 
-        internal static List<(long StartLcn, long ClusterCount)>? ParseRecordExtents(byte[] record, ulong fileRef, int bytesPerCluster, int bytesPerRecord, IReadOnlyList<(long StartLcn, long ClusterCount)> mftRuns, bool skipSequenceCheck = false, bool includeRecordCluster = true, Func<ulong, byte[]>? readRecord = null, Func<long, byte[]>? readCluster = null)
+        internal static List<(long StartLcn, long ClusterCount)>? ParseRecordExtents(byte[] record, ulong fileRef, int bytesPerCluster, int bytesPerRecord, IReadOnlyList<(long StartLcn, long ClusterCount)> mftRuns, bool skipSequenceCheck = false, bool includeRecordCluster = true, Func<ulong, byte[]>? readRecord = null, Func<long, byte[]>? readCluster = null, bool includeIndexAllocation = true)
         {
             if (record.Length < 48)
                 throw new InvalidDataException("MFT record truncated");
@@ -448,10 +448,9 @@ namespace Corpus
                     hasAttrList = true;
                     continue;
                 }
-                // 0x80 with NO name filter: every $DATA stream counts — the
-                // unnamed default stream AND every named ADS (ADS
-                // captured by construction, not by assumption).
-                if (type != 0x80 && type != 0xA0)
+                // 0x80 with NO name filter: every $DATA stream counts (named ADS included).
+                // Callers that zero excluded clusters pass includeIndexAllocation: false so directory B-trees stay intact.
+                if (type != 0x80 && (!includeIndexAllocation || type != 0xA0))
                     continue;
                 if (len < 9)
                     throw new InvalidDataException("MFT data attribute truncated");
@@ -468,7 +467,9 @@ namespace Corpus
             {
                 if (readRecord == null)
                     throw new InvalidDataException("MFT record contains $ATTRIBUTE_LIST (0x20) with no extension reader");
-                extents.AddRange(MftAttributeList.CollectExtents(record, fileRef, bytesPerCluster, readRecord, readCluster, 0x80u, 0xA0u));
+                extents.AddRange(includeIndexAllocation
+                    ? MftAttributeList.CollectExtents(record, fileRef, bytesPerCluster, readRecord, readCluster, 0x80u, 0xA0u)
+                    : MftAttributeList.CollectExtents(record, fileRef, bytesPerCluster, readRecord, readCluster, 0x80u));
             }
             // The file's own record cluster (see class comment). Excluded by
             // the item-4 resolver (shared clusters would wipe neighbors).

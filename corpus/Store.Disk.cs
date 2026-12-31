@@ -141,7 +141,7 @@ namespace Corpus
         {
             try
             {
-                return MftExclusionResolver.Build(exclusions, mft.Enumerate(), mft.GetRecordBytes, mft.BytesPerCluster, mft.BytesPerRecord, mft.MftRuns);
+                return MftExclusionResolver.BuildForVolume(exclusions, mft, log);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {

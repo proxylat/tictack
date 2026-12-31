@@ -38,7 +38,7 @@ namespace Corpus
             public readonly List<string> TrimPackages = new();
             public readonly List<string> LangPacks = new();
             public readonly List<string> RemoveKbs = new();
-            public string? WimPath, MountDir, CompressFlag, SwmPath, UnattendFile, RegHive, RegKey, RegName, RegType, RegData, VolumesArg;
+            public string? WimPath, MountDir, CompressFlag, SwmPath, UnattendFile, RegHive, RegKey, RegName, RegType, RegData, VolumesArg, EspFlag;
             public int? KeepDaily, KeepWeekly, KeepMonthly, KeepYearly;
         }
 
@@ -240,6 +240,7 @@ namespace Corpus
             ["--to"] = (c, v) => c.ToFlag = v,
             ["--exclude"] = (c, v) => c.CliExcludes.Add(v),
             ["--target"] = (c, v) => c.Target = v,
+            ["--esp"] = (c, v) => c.EspFlag = v,
             ["--disk"] = (c, v) => c.DiskArg = v,
             ["--layout"] = (c, v) => c.LayoutArg = v,
             ["--partitions"] = (c, v) => c.PartitionsArg = v,
@@ -367,8 +368,8 @@ namespace Corpus
                 case "wim-info": return RunWimInfo(cli.WimPath, log);
                 case "mount": return RunMount(cli.WimPath, cli.IndexFlag, cli.MountDir, log);
                 case "unmount": return RunUnmount(cli.MountDir, cli.Commit, cli.Discard, log);
-                case "apply": return RunApply(cli.WimPath, cli.IndexFlag, cli.Target, log);
-                case "optimize-wim": return RunOptimizeWim(cli.WimPath, cli.Recompress, log);
+                case "apply": return RunApply(cli.WimPath, cli.IndexFlag, cli.Target, cli.EspFlag, log);
+                case "optimize-wim": return RunOptimizeWim(cli.WimPath, cli.Recompress, cli.CompressFlag, log);
                 case "check-boot-mode": return RunCheckBootMode(cli.DiskArg, cli.Firmware, log);
                 case "check-repair": return RunCheckRepair(cli.DiskArg, log);
                 case "boot-verify": return RunBootVerify(cli.VhdxFlag, cli.VmNameFlag, cli.BootTimeoutFlag, cli.BootMemoryFlag, log, cli.BootGen, !cli.SkipFsCheck);

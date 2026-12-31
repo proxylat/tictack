@@ -65,28 +65,32 @@ namespace Corpus
     public sealed class BcdbootRunner : IWimApplyBootRunner
     {
         private readonly ILogger _log;
+        private readonly string? _espDrive;
 
-        public BcdbootRunner(ILogger log)
+        public BcdbootRunner(ILogger log) : this(log, null) { }
+
+        internal BcdbootRunner(ILogger log, string? espDrive)
         {
             ArgumentNullException.ThrowIfNull(log);
             _log = log;
+            _espDrive = espDrive;
         }
 
-        public void Install(string windowsDir) => Install(windowsDir, espDrive: null);
+        public void Install(string windowsDir) => Install(windowsDir, _espDrive);
+
+        // With an explicit ESP, isolate the target store (/c /nofirmwaresync) so host BCD/NVRAM stay untouched.
+        // Without an ESP, preserve the host default entry (/d /addlast) instead of hijacking boot.
+        internal static string[] BuildBcdbootArgs(string windowsDir, string? espDrive) =>
+            !string.IsNullOrWhiteSpace(espDrive)
+                ? [windowsDir, "/s", espDrive.TrimEnd(':', '\\') + ":", "/f", "UEFI", "/c", "/nofirmwaresync"]
+                : [windowsDir, "/d", "/addlast"];
 
         public void Install(string windowsDir, string? espDrive)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(windowsDir);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("bcdboot needs Windows.");
-            var args = new System.Collections.Generic.List<string> { windowsDir };
-            if (!string.IsNullOrWhiteSpace(espDrive))
-            {
-                args.Add("/s");
-                args.Add(espDrive.TrimEnd(':', '\\') + ":");
-                args.Add("/f");
-                args.Add("UEFI");
-            }
+            var args = BuildBcdbootArgs(windowsDir, espDrive);
             var exe = Path.Combine(Environment.SystemDirectory, "bcdboot.exe");
             _log.Info($"installing bootloader: {exe} {string.Join(" ", args)}");
             var r = ProcessRunner.RunDirectAsync(exe, args, Path.GetTempPath(), redirect: true, timeoutMs: 300000).GetAwaiter().GetResult();

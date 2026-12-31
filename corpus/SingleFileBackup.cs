@@ -518,6 +518,52 @@ namespace Corpus
     // Mount-sample SHA: first maxFiles under the mounted image (sorted, so
     // deterministic), each SHA-256-compared against the capture source.
     // Pure directory compare — Linux-testable with two seeded trees.
+    internal static class MountWalker
+    {
+        private const FileAttributes CloudRecallMask = (FileAttributes)0x00440000;
+
+        // wimmount.sys marks mounted WIM entries with FILE_ATTRIBUTE_REPARSE_POINT
+        // (IO_REPARSE_TAG_WIM), so skipping all reparse points drops every file.
+        // Skip only offline/cloud placeholders and entries with a LinkTarget.
+        internal static System.IO.Enumeration.FileSystemEnumerable<string> RegularFiles(string root)
+        {
+            var opts = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.None,
+            };
+            return new System.IO.Enumeration.FileSystemEnumerable<string>(
+                root,
+                (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
+                opts)
+            {
+                ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                    !entry.IsDirectory && !IsLinkOrCloud(ref entry),
+                ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                    !IsLinkOrCloud(ref entry),
+            };
+        }
+
+        private static bool IsLinkOrCloud(ref System.IO.Enumeration.FileSystemEntry entry)
+        {
+            if ((entry.Attributes & (FileAttributes.Offline | CloudRecallMask)) != FileAttributes.None)
+                return true;
+            if ((entry.Attributes & FileAttributes.ReparsePoint) == FileAttributes.None)
+                return false;
+            try
+            {
+                var full = entry.ToFullPath();
+                FileSystemInfo info = entry.IsDirectory ? new DirectoryInfo(full) : new FileInfo(full);
+                return info.LinkTarget != null;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+    }
+
     public static class WimSample
     {
         public static (int Sampled, List<string> Problems) Compare(string mountedDir, string sourceDir, int maxFiles)
@@ -525,18 +571,17 @@ namespace Corpus
             ArgumentException.ThrowIfNullOrWhiteSpace(mountedDir);
             ArgumentException.ThrowIfNullOrWhiteSpace(sourceDir);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFiles);
-            var enumOpts = new EnumerationOptions
-            {
-                RecurseSubdirectories = true,
-                IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.ReparsePoint,
-            };
-            var rels = Directory.EnumerateFiles(mountedDir, "*", enumOpts)
+            var rels = MountWalker.RegularFiles(mountedDir)
                 .Select(f => System.IO.Path.GetRelativePath(mountedDir, f))
                 .Take(maxFiles)
                 .ToList();
             rels.Sort(StringComparer.Ordinal);
             var problems = new List<string>();
+            if (rels.Count == 0 && MountWalker.RegularFiles(sourceDir).Any())
+            {
+                problems.Add("no files sampled from mounted image (mount appeared empty or unreadable)");
+                return (0, problems);
+            }
             foreach (var rel in rels)
             {
                 var src = System.IO.Path.Combine(sourceDir, rel);
@@ -848,21 +893,27 @@ namespace Corpus
         // inbox DISM, then DISM verify + mount-sample SHA. Windows-only
         // (DismRunner throws loud); the arg shapes + ini + sampling are
         // Linux-provable behind IDismRunner fakes.
-        public static string BackupWim(string snapshotPath, string volume, string? targetArg, IReadOnlyList<string>? exclusions, IDismRunner dism, ILogger log, DateTime? now = null)
+        private static void CaptureWimAndVerify(string imagePath, string snapshotPath, string name, string ini, WimCompression compress, IDismRunner dism, ILogger log)
+        {
+            RunDism(dism, imagePath, $"/Capture-Image /ImageFile:{ProcessRunner.QuoteArg(imagePath)} /CaptureDir:{ProcessRunner.QuoteArg(snapshotPath)} /Name:{ProcessRunner.QuoteArg(name)} /Compress:{CompressArgs.ToDismArg(compress)} /CheckIntegrity /ConfigFile:{ProcessRunner.QuoteArg(ini)}");
+            VerifyWim(imagePath, snapshotPath, dism, log, mountSample: true);
+        }
+
+        public static string BackupWim(string snapshotPath, string volume, string? targetArg, IReadOnlyList<string>? exclusions, IDismRunner dism, ILogger log, DateTime? now = null, WimCompression compress = WimCompression.Max)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPath);
             ArgumentException.ThrowIfNullOrWhiteSpace(volume);
             ArgumentNullException.ThrowIfNull(dism);
             ArgumentNullException.ThrowIfNull(log);
+            if (compress == WimCompression.Recovery)
+                throw new ArgumentException("recovery compression is only valid for ESD images", nameof(compress));
             if (!SnapshotDirLive(snapshotPath))
                 throw new SingleFileSourceNotFoundException(snapshotPath);
             var target = SingleFileTarget.Resolve(targetArg, "--to-wim", volume, "wim", now);
             var ini = WriteTempIni(CapturePolicy.EffectiveSkip(exclusions));
             try
             {
-                var name = System.IO.Path.GetFileNameWithoutExtension(target);
-                RunDism(dism, target, $"/Capture-Image /ImageFile:{ProcessRunner.QuoteArg(target)} /CaptureDir:{ProcessRunner.QuoteArg(snapshotPath)} /Name:{ProcessRunner.QuoteArg(name)} /Compress:max /CheckIntegrity /ConfigFile:{ProcessRunner.QuoteArg(ini)}");
-                VerifyWim(target, snapshotPath, dism, log, mountSample: true);
+                CaptureWimAndVerify(target, snapshotPath, System.IO.Path.GetFileNameWithoutExtension(target), ini, compress, dism, log);
             }
             finally
             {
@@ -872,16 +923,18 @@ namespace Corpus
             return target;
         }
 
-        // ESD: capture to a temp WIM (fully verified), export with
-        // /Compress:recovery, delete the temp. The ESD itself gets DISM
-        // info verification — solid ESDs are not mount-verified (DISM
-        // mounts are a WIM path; the temp WIM carried the byte proof).
-        public static string BackupEsd(string snapshotPath, string volume, string? targetArg, IReadOnlyList<string>? exclusions, IDismRunner dism, ILogger log, DateTime? now = null)
+        // ESD: capture to a temp WIM (fast compression, fully verified), export
+        // with /Compress:recovery, delete the temp. The ESD itself gets DISM
+        // info verification — solid ESDs are not mount-verified (DISM mounts
+        // are a WIM path; the temp WIM carried the byte proof).
+        public static string BackupEsd(string snapshotPath, string volume, string? targetArg, IReadOnlyList<string>? exclusions, IDismRunner dism, ILogger log, DateTime? now = null, WimCompression compress = WimCompression.Recovery)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPath);
             ArgumentException.ThrowIfNullOrWhiteSpace(volume);
             ArgumentNullException.ThrowIfNull(dism);
             ArgumentNullException.ThrowIfNull(log);
+            if (compress != WimCompression.Recovery)
+                throw new ArgumentException("ESD is always solid/recovery-compressed", nameof(compress));
             if (!SnapshotDirLive(snapshotPath))
                 throw new SingleFileSourceNotFoundException(snapshotPath);
             var target = SingleFileTarget.Resolve(targetArg, "--to-esd", volume, "esd", now);
@@ -890,9 +943,7 @@ namespace Corpus
             var ini = WriteTempIni(CapturePolicy.EffectiveSkip(exclusions));
             try
             {
-                var name = System.IO.Path.GetFileNameWithoutExtension(target);
-                RunDism(dism, tempWim, $"/Capture-Image /ImageFile:{ProcessRunner.QuoteArg(tempWim)} /CaptureDir:{ProcessRunner.QuoteArg(snapshotPath)} /Name:{ProcessRunner.QuoteArg(name)} /Compress:max /CheckIntegrity /ConfigFile:{ProcessRunner.QuoteArg(ini)}");
-                VerifyWim(tempWim, snapshotPath, dism, log, mountSample: true);
+                CaptureWimAndVerify(tempWim, snapshotPath, System.IO.Path.GetFileNameWithoutExtension(target), ini, WimCompression.Fast, dism, log);
                 RunDism(dism, target, $"/Export-Image /SourceImageFile:{ProcessRunner.QuoteArg(tempWim)} /SourceIndex:1 /DestinationImageFile:{ProcessRunner.QuoteArg(target)} /Compress:recovery /CheckIntegrity");
                 VerifyWim(target, snapshotPath, dism, log, mountSample: false);
             }

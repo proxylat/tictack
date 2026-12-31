@@ -95,6 +95,36 @@ public sealed class WimConvertTests : IDisposable
         Assert.Contains("--compress=maximum", runner.Calls[1], StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(WimCompression.None, "none", "none")]
+    [InlineData(WimCompression.Fast, "fast", "fast")]
+    [InlineData(WimCompression.Max, "maximum", "max")]
+    [InlineData(WimCompression.Recovery, "recovery", "recovery")]
+    public void Convert_AllCompressionModes_MapCorrectly(WimCompression mode, string wimlibArg, string dismArg)
+    {
+        var src = SeedWim($"src-{mode}.wim");
+        var wimlib = new FakeWimRunner { Backend = WimBackendKind.Wimlib, Handler = a => a.StartsWith("info ") ? new(0, WimlibInfo(1), "") : new(0, "", "") };
+        WimImageOps.Convert(src, Path.Combine(_dir, $"wl-{mode}.wim"), null, mode, wimlib, new TestLogger());
+        Assert.Contains("--compress=" + wimlibArg, wimlib.Calls[1], StringComparison.Ordinal);
+
+        var dism = new FakeWimRunner { Backend = WimBackendKind.Dism, Handler = a => a.StartsWith("/Get-WimInfo") ? new(0, DismInfo(1), "") : new(0, "", "") };
+        WimImageOps.Convert(src, Path.Combine(_dir, $"dm-{mode}.wim"), null, mode, dism, new TestLogger());
+        Assert.Contains("/Compress:" + dismArg, dism.Calls[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResolveSidecarZstdLevel_Boundaries()
+    {
+        Assert.Equal(1, CompressArgs.ResolveSidecarZstdLevel("fast", false, 3, out var e1)); Assert.Null(e1);
+        Assert.Equal(9, CompressArgs.ResolveSidecarZstdLevel("max", false, 3, out var e2)); Assert.Null(e2);
+        Assert.Null(CompressArgs.ResolveSidecarZstdLevel("none", false, 3, out var e3)); Assert.Null(e3);
+        Assert.Equal(5, CompressArgs.ResolveSidecarZstdLevel(null, true, 5, out var e4)); Assert.Null(e4);
+        Assert.Null(CompressArgs.ResolveSidecarZstdLevel("none", true, 3, out var e5)); Assert.NotNull(e5);
+        Assert.Null(CompressArgs.ResolveSidecarZstdLevel("recovery", false, 3, out var e6)); Assert.NotNull(e6);
+        Assert.Null(CompressArgs.ResolveSidecarZstdLevel("bogus", false, 3, out var e7)); Assert.NotNull(e7);
+        Assert.Null(CompressArgs.ResolveSidecarZstdLevel("--out", false, 3, out var e8)); Assert.NotNull(e8);
+    }
+
     [Fact]
     public void Convert_Dism_ExplicitIndex_ExportShape()
     {

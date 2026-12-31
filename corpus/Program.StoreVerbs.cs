@@ -18,7 +18,7 @@ namespace Corpus
             if (cli.ToVmdk != null || cli.ToOvf != null || cli.ToOva != null)
                 return RunDirectOvfImage(cfg, cli, log);
             if (cli.ToVhdx != null || cli.ToWim != null || cli.ToEsd != null)
-                return RunSingleFile(cfg, cli.Volume, cli.Name, cli.DiskArg, cli.ToVhdx, cli.ToWim, cli.ToEsd, cli.Zstd, cli.VhdxWriter, cli.Append, cli.Incremental, cli.ParentArg, cli.ForceFull, cli.Inline, cli.CliExcludes, log, !cli.BufferedIo, cli.SkipIfUnchanged, cli.SplitSwm, cli.OptimizeVhd);
+                return RunSingleFile(cfg, cli.Volume, cli.Name, cli.DiskArg, cli.ToVhdx, cli.ToWim, cli.ToEsd, cli.Zstd, cli.VhdxWriter, cli.Append, cli.Incremental, cli.ParentArg, cli.ForceFull, cli.Inline, cli.CliExcludes, log, !cli.BufferedIo, cli.SkipIfUnchanged, cli.SplitSwm, cli.OptimizeVhd, cli.CompressFlag);
             Directory.CreateDirectory(cfg.StorePath);
             using var imageStoreLock = StoreLock.Acquire(cfg.StorePath, cli.RetryLockFlag == null ? null : StoreLock.ParseRetryTimeout(cli.RetryLockFlag), log);
             if (!string.IsNullOrEmpty(cli.DiskArg))
@@ -68,14 +68,7 @@ namespace Corpus
             switch (verb)
             {
                 case "export":
-                    if (!TrySnapshot(cli.SnapshotArg, log, out var exportGen) || string.IsNullOrEmpty(cli.OutPath))
-                    {
-                        log.Error("--export requires --snapshot <gen> --out <path>");
-                        return 1;
-                    }
-                    using (var store = CreateStore(cfg, log))
-                        store.Export(exportGen, cli.OutPath);
-                    return 0;
+                    return RunExport(cfg, cli, log);
                 case "export-vhdx":
                     return RunExportVhdx(cfg, cli, log);
                 case "export-vmdk":
@@ -115,6 +108,22 @@ namespace Corpus
             }
         }
 
+        private static int RunExport(CorpusConfig cfg, CliArgs cli, ILogger log)
+        {
+            if (!TrySnapshot(cli.SnapshotArg, log, out var exportGen) || string.IsNullOrEmpty(cli.OutPath))
+            {
+                log.Error("--export requires --snapshot <gen> --out <path>");
+                return 1;
+            }
+            var exportLevel = CompressArgs.ResolveSidecarZstdLevel(cli.CompressFlag, cli.Zstd, cfg.Compression.Level, out var exportErr);
+            if (exportErr != null) { log.Error(exportErr); return 1; }
+            using (var store = CreateStore(cfg, log))
+                store.Export(exportGen, cli.OutPath);
+            if (exportLevel.HasValue)
+                SingleFileBackup.CompressSidecar(cli.OutPath, log, exportLevel.Value);
+            return 0;
+        }
+
         private static OvfVmProfile BuildOvfProfile(CliArgs cli, bool uefi, string? detectedController = null) =>
             OvfVmProfile.Resolve(
                 uefi: uefi,
@@ -141,6 +150,8 @@ namespace Corpus
                 log.Error($"--{verb} requires (--snapshot <gen> | --layout <gen>) --out <path>");
                 return 1;
             }
+            var sidecarLevel = CompressArgs.ResolveSidecarZstdLevel(cli.CompressFlag, cli.Zstd, cfg.Compression.Level, out var compErr);
+            if (compErr != null) { log.Error(compErr); return 1; }
             using var store = CreateStore(cfg, log);
             if (!string.IsNullOrEmpty(cli.LayoutArg))
             {
@@ -151,7 +162,7 @@ namespace Corpus
                 }
                 var layout = store.GetLayout(layoutGen);
                 var profile = BuildOvfProfile(cli, uefi: true, detectedController: layout.StorageController);
-                return RunOvfExportTarget(verb, cli.OutPath, cli.Zstd, cfg.Compression.Level, log,
+                return RunOvfExportTarget(verb, cli.OutPath, sidecarLevel, log,
                     () => store.ExportDiskVmdk(layoutGen, cli.OutPath, cli.SkipRecovery),
                     () => store.ExportDiskOvf(layoutGen, cli.OutPath, cli.SkipRecovery, profile),
                     () => store.ExportDiskOva(layoutGen, cli.OutPath, cli.SkipRecovery, profile));
@@ -162,7 +173,7 @@ namespace Corpus
                 return 1;
             }
             var volProfile = BuildOvfProfile(cli, uefi: false);
-            return RunOvfExportTarget(verb, cli.OutPath, cli.Zstd, cfg.Compression.Level, log,
+            return RunOvfExportTarget(verb, cli.OutPath, sidecarLevel, log,
                 () => store.ExportVmdk(gen, cli.OutPath),
                 () => store.ExportOvf(gen, cli.OutPath, volProfile),
                 () => store.ExportOva(gen, cli.OutPath, volProfile));
@@ -186,8 +197,10 @@ namespace Corpus
                 log.Error("--disk and --volume are mutually exclusive");
                 return 1;
             }
+            var sidecarLevel = CompressArgs.ResolveSidecarZstdLevel(cli.CompressFlag, cli.Zstd, cfg.Compression.Level, out var compErr);
+            if (compErr != null) { log.Error(compErr); return 1; }
             if (!string.IsNullOrEmpty(cli.DiskArg))
-                return RunDirectDiskOvf(cfg, cli, format, outPath, log);
+                return RunDirectDiskOvf(cfg, cli, format, outPath, sidecarLevel, log);
             if (string.IsNullOrEmpty(cli.Volume))
             {
                 log.Error($"--image --to-{format} requires --disk <N> or --volume <path|X:>");
@@ -203,13 +216,13 @@ namespace Corpus
                 "ovf" => OvfExporter.ExportOvf(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl), volProfile),
                 _ => OvfExporter.ExportOva(outPath, vmName, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl), volProfile),
             };
-            if (cli.Zstd)
-                SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, cfg.Compression.Level);
+            if (sidecarLevel.HasValue)
+                SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, sidecarLevel.Value);
             log.Info($"direct {format.ToUpperInvariant()} export of {cli.Volume} -> {outPath} complete");
             return 0;
         }
 
-        private static int RunDirectDiskOvf(CorpusConfig cfg, CliArgs cli, string format, string outPath, ILogger log)
+        private static int RunDirectDiskOvf(CorpusConfig cfg, CliArgs cli, string format, string outPath, int? sidecarLevel, ILogger log)
         {
             if (!int.TryParse(cli.DiskArg, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var diskNumber) || diskNumber < 0)
             {
@@ -250,29 +263,29 @@ namespace Corpus
             var vmName = Path.GetFileNameWithoutExtension(outPath);
             var profile = BuildOvfProfile(cli, uefi: true, detectedController: plan.StorageController);
             var res = OvfExporter.ExportDiskPlanDirect(format, outPath, vmName, plan, excludes, log, profile);
-            if (cli.Zstd)
-                SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, cfg.Compression.Level);
+            if (sidecarLevel.HasValue)
+                SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, sidecarLevel.Value);
             log.Info($"direct bootable {format.ToUpperInvariant()} (UEFI/GPT, hw={profile.HardwareVersion}, controller={profile.StorageController}, net={profile.NetworkMode}/{profile.NicModel}) of disk {diskNumber} -> {outPath} complete ({res.VmdkBytes} VMDK bytes, {res.PopulatedBytes} populated)");
             return 0;
         }
 
         private static int RunOvfExportTarget(
-            string verb, string outPath, bool zstd, int zstdLevel, ILogger log,
+            string verb, string outPath, int? sidecarLevel, ILogger log,
             Action exportVmdk, Func<OvfExportResult> exportOvf, Action exportOva)
         {
             switch (verb)
             {
                 case "export-vmdk":
                     exportVmdk();
-                    if (zstd) SingleFileBackup.CompressSidecar(outPath, log, zstdLevel);
+                    if (sidecarLevel.HasValue) SingleFileBackup.CompressSidecar(outPath, log, sidecarLevel.Value);
                     return 0;
                 case "export-ovf":
                     var ovf = exportOvf();
-                    if (zstd) SingleFileBackup.CompressSidecar(ovf.VmdkPath, log, zstdLevel);
+                    if (sidecarLevel.HasValue) SingleFileBackup.CompressSidecar(ovf.VmdkPath, log, sidecarLevel.Value);
                     return 0;
                 case "export-ova":
                     exportOva();
-                    if (zstd) SingleFileBackup.CompressSidecar(outPath, log, zstdLevel);
+                    if (sidecarLevel.HasValue) SingleFileBackup.CompressSidecar(outPath, log, sidecarLevel.Value);
                     return 0;
                 default:
                     return 1;
@@ -305,6 +318,8 @@ namespace Corpus
 
         private static int RunExportVhdx(CorpusConfig cfg, CliArgs cli, ILogger log)
         {
+            var sidecarLevel = CompressArgs.ResolveSidecarZstdLevel(cli.CompressFlag, cli.Zstd, cfg.Compression.Level, out var compErr);
+            if (compErr != null) { log.Error(compErr); return 1; }
             if (!string.IsNullOrEmpty(cli.LayoutArg))
             {
                 if (!TrySnapshot(cli.LayoutArg, log, out var layoutGen) || string.IsNullOrEmpty(cli.OutPath))
@@ -314,6 +329,8 @@ namespace Corpus
                 }
                 using (var store = CreateStore(cfg, log))
                     store.ExportDiskVhdx(layoutGen, cli.OutPath);
+                if (sidecarLevel.HasValue)
+                    SingleFileBackup.CompressSidecar(cli.OutPath, log, sidecarLevel.Value);
                 return 0;
             }
             if (!TrySnapshot(cli.SnapshotArg, log, out var vhdxGen) || string.IsNullOrEmpty(cli.OutPath))
@@ -330,10 +347,14 @@ namespace Corpus
                 }
                 using (var store = CreateStore(cfg, log))
                     ReflinkExport.ExportVhdxFromClone(store, vhdxGen, cli.OutPath, cli.CloneFrom, log);
+                if (sidecarLevel.HasValue)
+                    SingleFileBackup.CompressSidecar(cli.OutPath, log, sidecarLevel.Value);
                 return 0;
             }
             using (var store = CreateStore(cfg, log))
                 store.ExportVhdx(vhdxGen, cli.OutPath);
+            if (sidecarLevel.HasValue)
+                SingleFileBackup.CompressSidecar(cli.OutPath, log, sidecarLevel.Value);
             return 0;
         }
 

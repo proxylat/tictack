@@ -88,9 +88,9 @@ public sealed class MftResolverTests
     public void BareDir_MatchesAnywherePlusRootFile()
     {
         var lcns = RunLcns(Resolve("Temp"));
-        Assert.Contains(2103L, lcns); // Windows\Temp index
+        Assert.DoesNotContain(2103L, lcns); // Windows\Temp $INDEX_ALLOCATION must stay intact
         Assert.Contains(1104L, lcns); // Windows\Temp\junk.tmp
-        Assert.Contains(2107L, lcns); // Users\u\Temp index
+        Assert.DoesNotContain(2107L, lcns); // Users\u\Temp $INDEX_ALLOCATION must stay intact
         Assert.Contains(1108L, lcns); // Users\u\Temp\t.tmp
         Assert.Contains(1111L, lcns); // root file Temp (documented: bare matches root files)
     }
@@ -99,7 +99,7 @@ public sealed class MftResolverTests
     public void Pathed_MatchesThatSubtreeOnly()
     {
         var lcns = RunLcns(Resolve("Windows\\Temp"));
-        Assert.Contains(2103L, lcns);
+        Assert.DoesNotContain(2103L, lcns); // directory index never zeroed
         Assert.Contains(1104L, lcns);
         Assert.DoesNotContain(2107L, lcns); // Users\u\Temp untouched
         Assert.DoesNotContain(1108L, lcns);
@@ -112,8 +112,8 @@ public sealed class MftResolverTests
         var jrnl = RunLcns(Resolve("$UsnJrnl:$J")); // ADS suffix strips to the host file
         Assert.Contains(1031L, jrnl); // $Extend\$UsnJrnl (depth 2, $-matched)
         var bin = RunLcns(Resolve("$Recycle.Bin"));
-        Assert.Contains(2101L, bin);
-        Assert.Contains(2112L, bin); // subtree SID dir
+        Assert.DoesNotContain(2101L, bin); // directory index never zeroed
+        Assert.DoesNotContain(2112L, bin); // subtree SID dir index never zeroed
     }
 
     [Fact]

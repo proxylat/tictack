@@ -7,6 +7,8 @@ namespace Corpus
 {
     public enum WimCompression
     {
+        None,
+        Fast,
         Max,
         Recovery,
     }
@@ -41,8 +43,8 @@ namespace Corpus
                 throw new SingleFileSourceNotFoundException(sourcePath);
             if (SamePath(sourcePath, destPath))
                 throw new WimConvertRefusedException("--convert", sourcePath, "source and destination are the same file — refusing to export onto itself");
-            if (destPath.EndsWith(".esd", StringComparison.OrdinalIgnoreCase) && compress == WimCompression.Max)
-                throw new WimConvertRefusedException("--convert", destPath, "ESD is always solid/recovery-compressed — use Recovery, not Max");
+            if (destPath.EndsWith(".esd", StringComparison.OrdinalIgnoreCase) && compress != WimCompression.Recovery)
+                throw new WimConvertRefusedException("--convert", destPath, $"ESD is always solid/recovery-compressed — use Recovery, not {compress}");
 
             int count = WimBackend.WimInfo(sourcePath, runner);
             if (count <= 0)
@@ -57,13 +59,9 @@ namespace Corpus
 
             var wimlib = runner.Backend == WimBackendKind.Wimlib;
             var args = wimlib
-                ? $"export {ProcessRunner.QuoteArg(sourcePath)} {effective} {ProcessRunner.QuoteArg(destPath)} --compress={(compress == WimCompression.Max ? "maximum" : "recovery")}"
-                : $"/Export-Image /SourceImageFile:{ProcessRunner.QuoteArg(sourcePath)} /SourceIndex:{effective} /DestinationImageFile:{ProcessRunner.QuoteArg(destPath)} /Compress:{(compress == WimCompression.Max ? "max" : "recovery")}";
-            var r = runner.Run(args);
-            if (r.ExitCode != 0)
-                throw wimlib
-                    ? new WimBackendException(sourcePath, args, r)
-                    : new SingleFileDismException(sourcePath, args, r);
+                ? $"export {ProcessRunner.QuoteArg(sourcePath)} {effective} {ProcessRunner.QuoteArg(destPath)} --compress={CompressArgs.ToWimlibArg(compress)}"
+                : $"/Export-Image /SourceImageFile:{ProcessRunner.QuoteArg(sourcePath)} /SourceIndex:{effective} /DestinationImageFile:{ProcessRunner.QuoteArg(destPath)} /Compress:{CompressArgs.ToDismArg(compress)}";
+            WimBackend.RunOrThrow(runner, sourcePath, args);
             log.Info($"converted {sourcePath} index {effective} to {destPath} ({compress})");
             return destPath;
         }

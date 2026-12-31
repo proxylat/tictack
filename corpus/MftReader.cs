@@ -35,6 +35,7 @@ namespace Corpus
         // unreadable/absent → callers classify from bytes exactly as
         // before (fail-safe: unknown is never unallocated).
         byte[]? GetMftAllocationBitmap() => null;
+        Func<long, byte[]>? ClusterReader => null;
     }
 
     // LIVE-view MFT seam for the §9 RECORD pass (design B). Implementors own
@@ -198,7 +199,9 @@ namespace Corpus
             }
         }
 
-        private byte[] ReadClusterBytes(long lcn)
+        public Func<long, byte[]>? ClusterReader => ReadClusterBytes;
+
+        internal byte[] ReadClusterBytes(long lcn)
         {
             _stream.Seek(lcn * (long)BytesPerCluster, SeekOrigin.Begin);
             var buf = new byte[BytesPerCluster];
@@ -355,6 +358,19 @@ namespace Corpus
         internal static MftExclusionResolver Build(IReadOnlyList<string>? configured,
             IReadOnlyList<MftEnumEntry> entries, Func<ulong, byte[]> readRecord,
             int bytesPerCluster, int bytesPerRecord, IReadOnlyList<(long StartLcn, long ClusterCount)> mftRuns)
+            => BuildCore(configured, entries, readRecord, bytesPerCluster, bytesPerRecord, mftRuns, null, null);
+
+        internal static MftExclusionResolver BuildForVolume(IReadOnlyList<string>? configured, IMftVolume vol, ILogger? log = null)
+        {
+            ArgumentNullException.ThrowIfNull(vol);
+            return BuildCore(configured, vol.Enumerate(), vol.GetRecordBytes,
+                vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns, vol.ClusterReader, log);
+        }
+
+        private static MftExclusionResolver BuildCore(IReadOnlyList<string>? configured,
+            IReadOnlyList<MftEnumEntry> entries, Func<ulong, byte[]> readRecord,
+            int bytesPerCluster, int bytesPerRecord, IReadOnlyList<(long StartLcn, long ClusterCount)> mftRuns,
+            Func<long, byte[]>? readCluster, ILogger? log)
         {
             ArgumentNullException.ThrowIfNull(entries);
             ArgumentNullException.ThrowIfNull(readRecord);
@@ -363,10 +379,19 @@ namespace Corpus
             var runs = new List<(long StartLcn, long ClusterCount)>();
             foreach (var r in MftPathResolver.Resolve(names, entries))
             {
-                var ext = MftExtentReader.ParseRecordExtents(readRecord(r), r,
-                    bytesPerCluster, bytesPerRecord, mftRuns, includeRecordCluster: false);
-                if (ext != null)
-                    runs.AddRange(ext);
+                try
+                {
+                    // Never zero $INDEX_ALLOCATION (0xA0): wiping directory B-trees corrupts NTFS metadata.
+                    var ext = MftExtentReader.ParseRecordExtents(readRecord(r), r,
+                        bytesPerCluster, bytesPerRecord, mftRuns, includeRecordCluster: false,
+                        readRecord: readRecord, readCluster: readCluster, includeIndexAllocation: false);
+                    if (ext != null)
+                        runs.AddRange(ext);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    log?.Warn($"skipping exclusion for FRN {r & 0xFFFF_FFFF_FFFF}: {ex.Message}");
+                }
             }
             return new MftExclusionResolver(names, bytesPerCluster, runs);
         }
@@ -380,8 +405,7 @@ namespace Corpus
             try
             {
                 using var vol = new MftVolumeReader(device);
-                return Build(configured, vol.Enumerate(), vol.GetRecordBytes,
-                    vol.BytesPerCluster, vol.BytesPerRecord, vol.MftRuns);
+                return BuildForVolume(configured, vol, log);
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {

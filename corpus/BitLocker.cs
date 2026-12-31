@@ -78,17 +78,17 @@ namespace Corpus
         private static bool TryQueryNumericState(string volume, IReadOnlyList<string> keyIds, out BitLockerState state)
         {
             state = BitLockerState.Unknown;
-            if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(volume))
+            if (!OperatingSystem.IsWindows())
                 return false;
-            var drive = volume.Trim().TrimEnd('\\');
-            if (drive.Length != 2 || !char.IsAsciiLetter(drive[0]) || drive[1] != ':')
+            var filter = BitLockerFilter.Build(volume);
+            if (filter == null)
                 return false;
             var psExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
             if (!File.Exists(psExe))
                 return false;
             try
             {
-                var script = $"$v = Get-CimInstance -Namespace root\\CIMV2\\Security\\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter \"DriveLetter='{drive}'\" -ErrorAction Stop; \"$($v.LockStatus),$($v.ProtectionStatus)\"";
+                var script = $"$v = Get-CimInstance -Namespace root\\CIMV2\\Security\\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter \"{filter}\" -ErrorAction Stop; \"$($v.LockStatus),$($v.ProtectionStatus)\"";
                 var r = ProcessRunner.RunDirectAsync(psExe, new[] { "-NoProfile", "-NonInteractive", "-Command", script }, AppDomain.CurrentDomain.BaseDirectory, redirect: true, timeoutMs: 10000).GetAwaiter().GetResult();
                 if (r.TimedOut || r.ExitCode != 0)
                     return false;
@@ -154,6 +154,26 @@ namespace Corpus
     // Pure parsing (Linux-testable): -status carries lock/protection state,
     // -protectors -get carries the IDs. Only "ID:" lines are ever retained
     // from the protectors output — the rest is discarded, never logged.
+    internal static class BitLockerFilter
+    {
+        internal static string? Build(string volume)
+        {
+            if (string.IsNullOrWhiteSpace(volume))
+                return null;
+            var drive = volume.Trim().TrimEnd('\\');
+            if (drive.Length == 2 && char.IsAsciiLetter(drive[0]) && drive[1] == ':')
+                return $"DriveLetter='{char.ToUpperInvariant(drive[0])}:'";
+            const string prefix = @"\\?\Volume{";
+            if (drive.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && drive.EndsWith('}'))
+            {
+                var inner = drive.Substring(prefix.Length, drive.Length - prefix.Length - 1);
+                if (Guid.TryParseExact(inner, "D", out var guid))
+                    return @"DeviceID='\\\\?\\Volume{" + guid.ToString("D") + @"}\\'";
+            }
+            return null;
+        }
+    }
+
     internal static class BitLockerParser
     {
         // Parses locale-independent Win32_EncryptableVolume numeric pair "<LockStatus>,<ProtectionStatus>".

@@ -293,4 +293,14 @@ public sealed class WimApplyTests : IDisposable
         Assert.Equal(big, File.ReadAllBytes(Path.Combine(target, "big.bin")));
         Assert.Contains(log.Messages, m => m.Contains("skipping bcdboot", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void BuildBcdbootArgs_IsolatesExplicitEsp_PreservesHostDefaultWithoutEsp()
+    {
+        var withEsp = BcdbootRunner.BuildBcdbootArgs(@"W:\Windows", @"S:\");
+        Assert.Equal([@"W:\Windows", "/s", "S:", "/f", "UEFI", "/c", "/nofirmwaresync"], withEsp);
+
+        var withoutEsp = BcdbootRunner.BuildBcdbootArgs(@"W:\Windows", null);
+        Assert.Equal([@"W:\Windows", "/d", "/addlast"], withoutEsp);
+    }
 }

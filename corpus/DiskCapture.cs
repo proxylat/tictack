@@ -100,14 +100,14 @@ namespace Corpus
             ArgumentNullException.ThrowIfNull(log);
             if (layout.Partitions.Count == 0)
                 throw new InvalidDataException($"disk {diskNumber}: no partitions to capture");
-            var (dataVol, staticVol, liveVol, allVolumes, skipped) = ResolvePartitionVolumes(diskNumber, layout, findVolume, onlyVolumes, log);
+            var (dataVol, staticVol, liveVol, armVolumes, skipped) = ResolvePartitionVolumes(diskNumber, layout, findVolume, onlyVolumes, log);
             log.Info($"disk {diskNumber}: snapshotting {dataVol.Count} volumes in one set ({liveVol.Count} live-read, {skipped} skipped)");
             var scopes = new List<BitLockerCaptureScope>();
             var byVolume = new Dictionary<string, BitLockerCaptureScope>(StringComparer.OrdinalIgnoreCase);
             IDiskSnapshotSet? set = null;
             try
             {
-                foreach (var v in allVolumes)
+                foreach (var v in armVolumes)
                 {
                     var scope = BitLockerCaptureScope.Arm(v, bitlocker, log);
                     scopes.Add(scope);
@@ -141,12 +141,13 @@ namespace Corpus
             return s.ToUpperInvariant();
         }
 
-        private static (Dictionary<int, string> DataVol, HashSet<string> StaticVol, Dictionary<int, string?> LiveVol, List<string> AllVolumes, int Skipped)
+        private static (Dictionary<int, string> DataVol, HashSet<string> StaticVol, Dictionary<int, string?> LiveVol, List<string> ArmVolumes, int Skipped)
             ResolvePartitionVolumes(int diskNumber, DiskLayout layout, Func<int, long, long, string?> findVolume, IReadOnlySet<string>? onlyVolumes, ILogger log)
         {
             var dataVol = new Dictionary<int, string>();
             var staticVol = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var liveVol = new Dictionary<int, string?>();
+            var espParts = new HashSet<int>();
             var skipped = 0;
             foreach (var rec in layout.Partitions)
             {
@@ -155,6 +156,8 @@ namespace Corpus
                 if (IsLiveRead(rec))
                 {
                     liveVol[rec.PartitionNumber] = volume;
+                    if (IsEsp(rec))
+                        espParts.Add(rec.PartitionNumber);
                     continue;
                 }
                 if (onlyVolumes != null && onlyVolumes.Count > 0)
@@ -174,15 +177,26 @@ namespace Corpus
                 if (IsRecovery(rec))
                     staticVol.Add(volume);
             }
+            var armVolumes = CollectArmVolumes(diskNumber, dataVol, liveVol, espParts);
+            return (dataVol, staticVol, liveVol, armVolumes, skipped);
+        }
+
+        private static List<string> CollectArmVolumes(int diskNumber, Dictionary<int, string> dataVol,
+            Dictionary<int, string?> liveVol, HashSet<int> espParts)
+        {
             var allVolumes = new List<string>(dataVol.Values);
-            foreach (var v in liveVol.Values)
+            var armVolumes = new List<string>(dataVol.Values);
+            foreach (var (partNo, v) in liveVol)
             {
-                if (v != null)
-                    allVolumes.Add(v);
+                if (v == null) continue;
+                allVolumes.Add(v);
+                // EFI System Partition cannot use BitLocker (firmware reads it pre-OS).
+                if (!espParts.Contains(partNo))
+                    armVolumes.Add(v);
             }
             if (new HashSet<string>(allVolumes, StringComparer.OrdinalIgnoreCase).Count != allVolumes.Count)
                 throw new InvalidDataException($"disk {diskNumber}: two partitions resolve to the same volume — refusing to double-image");
-            return (dataVol, staticVol, liveVol, allVolumes, skipped);
+            return armVolumes;
         }
 
         private static List<PartitionImageInput> BuildPartitionInputs(
@@ -211,7 +225,10 @@ namespace Corpus
                     }
                     if (liveVol.TryGetValue(rec.PartitionNumber, out var live))
                     {
-                        var src = openLive(lifetime, rec, live == null ? null : byVolume[live]);
+                        BitLockerCaptureScope? liveScope = null;
+                        if (live != null)
+                            byVolume.TryGetValue(live, out liveScope);
+                        var src = openLive(lifetime, rec, liveScope);
                         created.Add(src);
                         inputs.Add(new PartitionImageInput(
                             rec.PartitionNumber, rec.Name, rec.TypeGuid, rec.UniqueGuid,
@@ -246,8 +263,11 @@ namespace Corpus
         // exFAT, unknown-sniff) enters the VSS set — VSS itself refuses
         // unsupported filesystems loud, and a live-read fallback would
         // silently downgrade crash-consistency.
+        private static bool IsEsp(PartitionRecord rec) =>
+            string.Equals(rec.TypeGuid, EspTypeGuid, StringComparison.OrdinalIgnoreCase);
+
         private static bool IsLiveRead(PartitionRecord rec) =>
-            string.Equals(rec.TypeGuid, EspTypeGuid, StringComparison.OrdinalIgnoreCase)
+            IsEsp(rec)
             || string.Equals(rec.Filesystem, "fat32", StringComparison.OrdinalIgnoreCase)
             || string.Equals(rec.Filesystem, "fat12", StringComparison.OrdinalIgnoreCase)
             || string.Equals(rec.Filesystem, "fat16", StringComparison.OrdinalIgnoreCase);
@@ -842,6 +862,8 @@ namespace Corpus
         public byte[] GetRecordBytes(ulong fileRef) => Mft.GetRecordBytes(fileRef);
 
         byte[]? IMftVolume.GetMftAllocationBitmap() => Mft.GetMftAllocationBitmap();
+
+        Func<long, byte[]>? IMftVolume.ClusterReader => Mft.ClusterReader;
 
         // §9 design B, disk path: same live-view RECORD reader as
         // VssBlockSource, over this partition's live volume (letter,

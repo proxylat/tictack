@@ -61,16 +61,10 @@ namespace Corpus
                 index = n;
             }
             var compress = WimCompression.Max;
-            if (!string.IsNullOrEmpty(compressFlag))
-            {
-                if (compressFlag.Equals("max", StringComparison.OrdinalIgnoreCase)) compress = WimCompression.Max;
-                else if (compressFlag.Equals("recovery", StringComparison.OrdinalIgnoreCase)) compress = WimCompression.Recovery;
-                else
-                {
-                    log.Error("invalid --compress (want max|recovery, got: " + compressFlag + ")");
-                    return 1;
-                }
-            }
+            if (!CompressArgs.TryParseOptional(compressFlag, log, out var parsedCompress))
+                return 1;
+            if (parsedCompress.HasValue)
+                compress = parsedCompress.Value;
             else if (dest.EndsWith(".esd", StringComparison.OrdinalIgnoreCase))
             {
                 compress = WimCompression.Recovery;
@@ -83,14 +77,19 @@ namespace Corpus
         // wimlib optimize: dedupe (+ optional recompress) in place.
         // No DISM equivalent exists — the Windows runner refuses naming
         // wimlib as the path. Sizes + reclaimed bytes logged by the op.
-        private static int RunOptimizeWim(string? wimPath, bool recompress, ILogger log)
+        private static int RunOptimizeWim(string? wimPath, bool recompress, string? compressFlag, ILogger log)
         {
             if (string.IsNullOrEmpty(wimPath) || IsBare(wimPath))
             {
-                log.Error("--optimize-wim requires --wim <file> [--recompress] (bare flag refuses)");
+                log.Error("--optimize-wim requires --wim <file> [--recompress] [--compress none|fast|max|recovery] (bare flag refuses)");
                 return 1;
             }
-            WimOptimize.Optimize(wimPath, recompress, CreateWimRunner(), log);
+            if (!CompressArgs.TryParseOptional(compressFlag, log, out var compress))
+                return 1;
+            if (compress.HasValue)
+                WimOptimize.Optimize(wimPath, compress.Value, CreateWimRunner(), log);
+            else
+                WimOptimize.Optimize(wimPath, recompress, CreateWimRunner(), log);
             return 0;
         }
 
@@ -160,11 +159,16 @@ namespace Corpus
         // + bcdboot, from the live OS or WinPE — no boot.wim needed. Index
         // rule mirrors --convert (single→default, multi→require). Refuses
         // the live-OS volume; /CheckIntegrity covers the WIM, not the write.
-        private static int RunApply(string? wimPath, string? indexFlag, string? targetDir, ILogger log)
+        private static int RunApply(string? wimPath, string? indexFlag, string? targetDir, string? espDrive, ILogger log)
         {
             if (string.IsNullOrEmpty(wimPath) || IsBare(wimPath) || string.IsNullOrEmpty(targetDir) || IsBare(targetDir))
             {
                 log.Error("--apply requires --wim <image> --target <dir> (bare flag refuses)");
+                return 1;
+            }
+            if (espDrive != null && IsBare(espDrive))
+            {
+                log.Error("--esp requires a drive letter (bare flag refuses)");
                 return 1;
             }
             int? index = null;
@@ -177,7 +181,8 @@ namespace Corpus
                 }
                 index = n;
             }
-            WimApply.Apply(wimPath, index, targetDir, CreateWimRunner(), log);
+            IWimApplyBootRunner? boot = OperatingSystem.IsWindows() ? new BcdbootRunner(log, espDrive) : null;
+            WimApply.Apply(wimPath, index, targetDir, CreateWimRunner(), log, boot);
             return 0;
         }
 
