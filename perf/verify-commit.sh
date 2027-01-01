@@ -135,7 +135,7 @@ if [ "$RUN_MODE" != "perf" ]; then
   (
     require_tool semgrep
     semgrep --config r/csharp --metrics off --severity ERROR --severity WARNING --disable-version-check --disable-nosem \
-      --timeout 15 --timeout-threshold 0 \
+      --timeout 60 --timeout-threshold 0 \
       --exclude-rule csharp.lang.security.sqli.csharp-sqli.csharp-sqli \
       --exclude-rule csharp.dotnet-core.path-traversal.runtime-req-file-taint.runtime-req-file-taint \
       --error src corpus

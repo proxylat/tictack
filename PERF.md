@@ -6,7 +6,7 @@ Every report prints raw numbers (min, median, average, max, standard deviation, 
 
 1. Static checks run on every commit and pull request: zero-warning builds, formatting, Semgrep, 12 `ast-grep` rules, workflow lint, and local code-structure delta checks.
 2. Tests cover TicTack, Corpus, soak runs, and fuzzing smoke seeds, with automatic hang dumps if a test stalls.
-3. Perf runs in CI mode (`./perf/run-perf.sh --mode ci`) test 500-file full-durability sync and a 32 MiB Corpus workload, capturing runtime counters, GC pauses, heap growth, stacks, CPU, memory, and disk I/O.
+3. Perf runs in CI mode (`./perf/run-perf.sh --mode ci`) pre-warm `TicTackSv` and `Corpus` once, then test 500-file full-durability sync and a 32 MiB Corpus workload, capturing runtime counters, GC pauses, heap growth, stacks, CPU, memory, and disk I/O. On Linux, `ProcessHardening.Apply` sets `PR_SET_DUMPABLE=0`, which restricts `/proc/<pid>/io` to root after startup; non-root runs record `io_bytes` and `io_rate_mbps` as `null` instead of truncated startup page-cache reads.
 4. Summary output prints tables to stdout and compares against the saved baseline.
 
 Dedicated lab runs (`./perf/linux/capture-lab.sh` on Linux, `.\perf\windows\capture-lab.ps1` on Windows) test 3,000 files and a 256 MiB Corpus workload with automatic dumps, hardware CPU counters, eBPF, `fio`, Valgrind (Linux NativeAOT), WPR/WPA, Procmon, PerfView, RAMMap, and microbenchmarks (written under `perf-out/<run>/bare/bdn`, or `perf-out/bdn` standalone).

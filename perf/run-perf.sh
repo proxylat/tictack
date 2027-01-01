@@ -159,7 +159,8 @@ PY
 measure_proc() {
     local wid="$1" target="$2" name="$3" phase="$4" payload_bytes="$5" cmd="$6" depth="${7:-full}" timeout_sec="${8:-0}"
     local logf="$BARE_DIR/${wid}.log"
-    local t0 t1 elapsed_ms pid c_pid="" g_pid="" s_pid="" peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0
+    local t0 t1 elapsed_ms pid c_pid="" g_pid="" s_pid="" peak_kb=0 peak_anon_kb=0 threads=0 fds=0 cpu_ticks=0 io_bytes=0 majflt=0 read_proc_io=0
+    if [ "$(id -u)" -eq 0 ]; then read_proc_io=1; fi
 
     printf "  -> Running %s (%s)..." "$target" "$name"
     t0=$(date +%s%N)
@@ -206,7 +207,8 @@ measure_proc() {
             if [ "$st" -gt "$cpu_ticks" ]; then cpu_ticks=$st; fi
             if [ "$mf" -gt "$majflt" ]; then majflt=$mf; fi
         fi
-        if [ -r "/proc/$pid/io" ]; then
+        # PR_SET_DUMPABLE=0 makes /proc/<pid>/io root-only after startup; skip non-root reads to avoid truncated startup faults.
+        if [ "$read_proc_io" -eq 1 ] && [ -r "/proc/$pid/io" ]; then
             local iob
             iob=$(awk '/^(read_bytes|write_bytes):/{s+=$2} END{printf "%d", s+0}' "/proc/$pid/io" 2>/dev/null | tr -dc '0-9' || true)
             iob=${iob:-0}
@@ -343,8 +345,8 @@ print(json.dumps({
     "cpu_all_pct": $cpu_all,
     "private_mb": $priv_mb,
     "peak_ws_mb": $peak_mb,
-    "io_bytes": $io_bytes,
-    "io_rate_mbps": $io_rate if $io_bytes > 0 else None,
+    "io_bytes": $io_bytes if $read_proc_io == 1 else None,
+    "io_rate_mbps": $io_rate if ($read_proc_io == 1 and $io_bytes > 0) else None,
     "hard_fault_bytes": $hf_bytes,
     "handles": $fds,
     "threads": $threads,
@@ -358,6 +360,50 @@ if [ "$MODE" = "lab" ]; then
 else
     TT_IDLE_S=5; TT_FILES=500; TT_DUR="full"; CP_MB=32
 fi
+
+prewarm_tictack() {
+    local tt_cmd="$1" d="$WORK_ROOT/tt-prewarm"
+    mkdir -p "$d/src" "$d/dst" "$d/state"
+    cat >"$d/cfg.yaml" <<EOF
+sources:
+  - path: '$d/src'
+    destination: '$d/dst'
+    state_db_path: '$d/state'
+    debounce_seconds: 1
+logging:
+  level: warning
+  path: '$d/tictack.log'
+  console: false
+  os_notifications: false
+  os_prompts: false
+EOF
+    chmod 700 "$d"
+    chmod 600 "$d/cfg.yaml"
+    bash -c "exec $tt_cmd --once --config '$d/cfg.yaml'" >/dev/null 2>&1 || { echo "ERROR: TicTack pre-warm failed" >&2; exit 1; }
+    rm -rf "$d"
+}
+
+prewarm_corpus() {
+    local src_vol="$1" d="$WORK_ROOT/cp-prewarm"
+    mkdir -p "$d/store" "$d/state"
+    head -c 4194304 "$src_vol" >"$d/vol.raw"
+    cat >"$d/corpus.yaml" <<EOF
+store_path: '$d/store'
+state_db_path: '$d/state'
+chunk_mib: 4
+compression:
+  level: 3
+logging:
+  level: info
+  console: false
+  os_notifications: false
+  os_prompts: false
+EOF
+    chmod 700 "$d"
+    chmod 600 "$d/corpus.yaml"
+    "$DOTNET" "$CORPUS_DLL" --config "$d/corpus.yaml" --image --volume "$d/vol.raw" --name prewarm --inline --full >/dev/null 2>&1 || { echo "ERROR: Corpus pre-warm failed" >&2; exit 1; }
+    rm -rf "$d"
+}
 
 run_tictack_workloads() {
     local kind="$1" tt_cmd="$2"
@@ -381,6 +427,7 @@ chmod 700 "$TT_IDLE_DIR"
 chmod 600 "$TT_IDLE_DIR/cfg.yaml"
 
 TT_CMD="$tt_cmd"
+prewarm_tictack "$TT_CMD"
 
 measure_proc "tt-idle" "TicTackSv" "idle" "idle" 0 \
     "$TT_CMD --cli --config '$TT_IDLE_DIR/cfg.yaml'" "full" "$TT_IDLE_S"
@@ -491,6 +538,7 @@ retention:
 EOF
 chmod 700 "$CP_DIR"
 chmod 600 "$CP_DIR/corpus.yaml"
+prewarm_corpus "$CP_DIR/vol.raw"
 
 measure_proc "cp-full" "Corpus" "image-full-${CP_MB}MiB" "load" "$CP_BYTES" \
     "'$DOTNET' '$CORPUS_DLL' --config '$CP_DIR/corpus.yaml' --image --volume '$CP_DIR/vol.raw' --name bench --inline --full" "full"

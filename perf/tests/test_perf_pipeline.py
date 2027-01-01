@@ -88,6 +88,14 @@ class PerfPipelineTests(unittest.TestCase):
     def test_ripwire_warn_only(self):
         self.assertEqual(delta.classify("warn_no_increase", 0.0, 3.0, "ci"), "WARN")
 
+    def test_null_io_bytes_omitted_from_metrics(self):
+        metrics = delta.extract_metrics({
+            "workloads": [{"target": "TicTackSv", "name": "idle", "phase": "idle",
+                           "io_bytes": None, "io_rate_mbps": None}],
+        })
+        self.assertNotIn(("TicTackSv:idle", "io_bytes"), metrics)
+        self.assertNotIn(("TicTackSv:idle", "io_rate_mbps"), metrics)
+
     def test_quality_none_ripwire_renders_skip(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
