@@ -276,7 +276,7 @@ jobs:
           merge-multiple: true
       - name: Sign Windows binaries via SignPath.io (when configured)
         if: steps.credentials.outputs.signpath == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
@@ -316,7 +316,7 @@ jobs:
             awk '{printf "| `%s` | `%s` |\n", $2, toupper($1)}' dist/SHA256SUMS.txt
           } > release-notes.md
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/*
@@ -393,7 +393,7 @@ jobs:
           path: dist
       - name: Sign Windows binaries via SignPath.io (when configured)
         if: steps.credentials.outputs.signpath == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
@@ -433,7 +433,7 @@ jobs:
             awk '{printf "| `%s` | `%s` |\n", $2, toupper($1)}' dist/SHA256SUMS.txt
           } > release-notes.md
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/*
