@@ -199,11 +199,11 @@ namespace TicTack
                 DurableIo.CommitTempFile(oldDst, newDst, overwrite: false);
                 if (!CopyAction.FlushDirectory(newDir) || !CopyAction.FlushDirectory(Path.GetDirectoryName(oldDst)))
                 {
-                    _log.Warn("Move replay directory sync failed, deferring state update: " + rel + CopyAction.DirSyncDetail());
+                    _log.Warn(Clean("Move replay directory sync failed, deferring state update: " + rel + CopyAction.DirSyncDetail()));
                     return false;
                 }
             }
-            catch (Exception ex) { _log.Debug("Move replay failed, copying: " + rel + " (" + ex.Message + ")"); return false; }
+            catch (Exception ex) { _log.Debug(Clean("Move replay failed, copying: " + rel + " (" + ex.Message + ")")); return false; }
             _deletions.SuppressPath(Path.Combine(_config.Path, donorRel));
             try
             {
@@ -211,9 +211,9 @@ namespace TicTack
                 await _stateDb!.DeleteAsync(donorRel);
                 await QueueStateUpsertAsync(rel, snap.Length, snap.LastWriteTimeUtcTicks, fileId, ctime, CancellationToken.None);
             }
-            catch (Exception ex) { _log.Debug("Move replay state update failed: " + rel + " (" + ex.Message + ")"); }
+            catch (Exception ex) { _log.Debug(Clean("Move replay state update failed: " + rel + " (" + ex.Message + ")")); }
             _churn.ReportRename();
-            _log.Info("Replayed move: " + donorRel + " -> " + rel + " [" + _config.Path + "]");
+            _log.Info(Clean("Replayed move: " + donorRel + " -> " + rel + " [" + _config.Path + "]"));
             return true;
         }
 
@@ -230,7 +230,7 @@ namespace TicTack
             await FlushPendingUpsertsAsync(CancellationToken.None);
             IReadOnlyList<(string path, long size, long mtime)> donors;
             try { donors = await _stateDb!.FindByFileIdAsync(fileId); }
-            catch (Exception ex) { _log.Debug("Move lookup failed, copying: " + rel + " (" + ex.Message + ")"); return null; }
+            catch (Exception ex) { _log.Debug(Clean("Move lookup failed, copying: " + rel + " (" + ex.Message + ")")); return null; }
             string? donorRel = null;
             foreach (var d in donors)
             {
@@ -246,6 +246,9 @@ namespace TicTack
             catch { return null; }
             return donorRel;
         }
+
+        private static string Clean(string? s) =>
+            string.IsNullOrEmpty(s) ? string.Empty : s.Replace('\r', ' ').Replace('\n', ' ');
 
         // Shared copy flow for InitialSyncAsync and ProcessEvent: version the previous destination, copy, re-read the.
         private async Task<FileSnapshot?> ExecuteCopyAsync(
