@@ -389,7 +389,7 @@ jobs:
         with:
           persist-credentials: false
       - name: OSV-Scanner dependency audit
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
 
   py-lint:
     needs: changes
@@ -478,7 +478,9 @@ jobs:
           run_dir=$(ls -1dt perf-out/*/ 2>/dev/null | head -1 || true)
           [ -n "$run_dir" ] || exit 0
           for f in "${run_dir}jit/SUMMARY.md" "${run_dir}aot/SUMMARY.md" "${run_dir}SUMMARY.md"; do
-            [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"
+            if [ -f "$f" ]; then
+              cat "$f" >> "$GITHUB_STEP_SUMMARY"
+            fi
           done
       - name: Upload perf artifacts
         if: always()
@@ -526,7 +528,7 @@ jobs:
             "$GITLEAKS_DIR/gitleaks" git --redact --verbose --ignore-gitleaks-allow
           fi
       - name: TruffleHog secret scan
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
         with:
           extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
 
