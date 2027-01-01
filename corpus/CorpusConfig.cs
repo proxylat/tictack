@@ -44,6 +44,33 @@ namespace Corpus
         }
     }
 
+    public class CorpusOvfConfig
+    {
+        public string? TargetVm { get; set; }
+        public string? Controller { get; set; }
+        public string? HardwareVersion { get; set; }
+        public string? GuestOs { get; set; }
+        public string? GuestOsId { get; set; }
+        public bool? Uefi { get; set; }
+        public int? Cpus { get; set; }
+        public int? RamMb { get; set; }
+        public string? NetworkMode { get; set; }
+        public string? NicModel { get; set; }
+        public bool? Sound { get; set; }
+        public string? SoundDev { get; set; }
+        public bool? SoundAutoDetect { get; set; }
+        public bool? Usb { get; set; }
+        public bool? UsbOnVbox { get; set; }
+        public int? VramMb { get; set; }
+        public bool? SvgaAutoDetect { get; set; }
+        public bool? Enable3d { get; set; }
+        public bool? Tpm { get; set; }
+        public bool? SecureBoot { get; set; }
+        public bool? ToolsSyncTime { get; set; }
+        public bool? EmitVmwConfigOnVbox { get; set; }
+        public string? VmdkVirtualHwVersion { get; set; }
+    }
+
     public class CorpusRetentionConfig
     {
         public int KeepLast { get; set; }
@@ -118,6 +145,8 @@ namespace Corpus
         // Optional pre-freeze / post-thaw commands bracketing DoSnapshotSet.
         public string PreFreeze { get; set; } = string.Empty;
         public string PostThaw { get; set; } = string.Empty;
+        // Optional OVF/OVA export defaults (CLI flags override any field set here).
+        public CorpusOvfConfig? Ovf { get; set; }
 
         public CorpusConfig()
         {
@@ -201,6 +230,53 @@ namespace Corpus
             }
             valid &= ValidateRetention(cfg.Retention ?? new CorpusRetentionConfig(), log);
             valid &= ValidateTuning(cfg, log);
+            if (cfg.Ovf != null)
+                valid &= ValidateOvf(cfg.Ovf, log);
+            return valid;
+        }
+
+        private static bool ValidateOvf(CorpusOvfConfig ovf, ILogger log)
+        {
+            var valid = true;
+            if (ovf.Cpus is < 1 or > 64)
+            {
+                log.Error("ovf.cpus must be 1..64 (got: " + ovf.Cpus + ")");
+                valid = false;
+            }
+            if (ovf.RamMb is < 512 or > 262144)
+            {
+                log.Error("ovf.ram_mb must be 512..262144 (got: " + ovf.RamMb + ")");
+                valid = false;
+            }
+            if (ovf.VramMb is < 16 or > 2048)
+            {
+                log.Error("ovf.vram_mb must be 16..2048 (got: " + ovf.VramMb + ")");
+                valid = false;
+            }
+            if (!string.IsNullOrWhiteSpace(ovf.TargetVm)
+                && ovf.TargetVm.Trim().ToLowerInvariant() is not ("vmware" or "vbox" or "virtualbox"))
+            {
+                log.Error("ovf.target_vm must be vmware or vbox (got: " + ovf.TargetVm + ")");
+                valid = false;
+            }
+            if (!string.IsNullOrWhiteSpace(ovf.Controller)
+                && ovf.Controller.Trim().ToLowerInvariant() is not ("auto" or "nvme" or "ahci" or "sata" or "scsi" or "lsisas" or "pvscsi" or "pscsi"))
+            {
+                log.Error("ovf.controller must be auto|nvme|ahci|sata|scsi|lsisas|pvscsi|pscsi (got: " + ovf.Controller + ")");
+                valid = false;
+            }
+            if (!string.IsNullOrWhiteSpace(ovf.NetworkMode)
+                && ovf.NetworkMode.Trim().ToLowerInvariant() is not ("nat" or "bridged" or "bridge" or "hostonly" or "host-only" or "none" or "off" or "disabled"))
+            {
+                log.Error("ovf.network_mode must be nat|bridged|hostonly|none (got: " + ovf.NetworkMode + ")");
+                valid = false;
+            }
+            if (!string.IsNullOrWhiteSpace(ovf.NicModel)
+                && ovf.NicModel.Trim().ToLowerInvariant() is not ("e1000e" or "vmxnet3"))
+            {
+                log.Error("ovf.nic_model must be e1000e or vmxnet3 (got: " + ovf.NicModel + ")");
+                valid = false;
+            }
             return valid;
         }
 

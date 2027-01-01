@@ -43,7 +43,13 @@ namespace Corpus
         bool Enable3d = false,
         bool EnableTpm = false,
         bool EnableSecureBoot = false,
-        string TargetVm = "vmware")
+        string TargetVm = "vmware",
+        string SoundDev = "hdaudio",
+        bool SoundAutoDetect = true,
+        bool SvgaAutoDetect = true,
+        bool ToolsSyncTime = true,
+        bool EmitVmwConfig = true,
+        string VmdkVirtualHwVersion = "14")
     {
         public static OvfVmProfile Resolve(
             bool uefi = true,
@@ -51,16 +57,24 @@ namespace Corpus
             string? detectedController = null,
             string? hardwareVersion = null,
             string? guestOs = null,
+            string? guestOsId = null,
             int? cpus = null,
             int? memoryMb = null,
             string? networkMode = null,
             string? nicModel = null,
             bool enableSound = true,
+            string? soundDev = null,
+            bool soundAutoDetect = true,
             bool enableUsb = true,
+            bool usbOnVbox = false,
             int? vramMb = null,
+            bool svgaAutoDetect = true,
             bool enable3d = false,
             bool enableTpm = false,
             bool enableSecureBoot = false,
+            bool toolsSyncTime = true,
+            bool? emitVmwConfigOnVbox = null,
+            string? vmdkVirtualHwVersion = null,
             string? targetVm = null)
         {
             var target = NormalizeTarget(targetVm);
@@ -74,29 +88,38 @@ namespace Corpus
             var osType = !string.IsNullOrWhiteSpace(guestOs)
                 ? guestOs.Trim()
                 : DetectGuestOs(uefi);
+            var osId = !string.IsNullOrWhiteSpace(guestOsId) ? guestOsId.Trim() : "102";
             var (sysCpus, sysRamMb) = DetectHostCpuAndRam();
             var finalCpus = Math.Clamp(cpus is > 0 ? cpus.Value : sysCpus, 1, 64);
             var finalRam = Math.Clamp(memoryMb is > 0 ? memoryMb.Value : sysRamMb, 512, 262144);
             var net = NormalizeNetworkMode(networkMode);
             var nic = NormalizeNicModel(nicModel);
             var vram = Math.Clamp(vramMb is > 0 ? vramMb.Value : 128, 16, 2048);
+            var sndDev = !string.IsNullOrWhiteSpace(soundDev) ? soundDev.Trim() : "hdaudio";
+            var vmdkHw = !string.IsNullOrWhiteSpace(vmdkVirtualHwVersion) ? vmdkVirtualHwVersion.Trim() : "14";
             return new OvfVmProfile(
                 Uefi: uefi,
                 StorageController: ctrl,
                 HardwareVersion: hw,
                 GuestOsType: osType,
-                GuestOsId: "102",
+                GuestOsId: osId,
                 CpuCount: finalCpus,
                 MemoryMb: finalRam,
                 NetworkMode: net,
                 NicModel: nic,
                 EnableSound: enableSound,
-                EnableUsb: enableUsb && !isVbox,
+                EnableUsb: enableUsb && (!isVbox || usbOnVbox),
                 VramMb: vram,
                 Enable3d: enable3d,
                 EnableTpm: enableTpm,
                 EnableSecureBoot: enableSecureBoot,
-                TargetVm: target);
+                TargetVm: target,
+                SoundDev: sndDev,
+                SoundAutoDetect: soundAutoDetect,
+                SvgaAutoDetect: svgaAutoDetect,
+                ToolsSyncTime: toolsSyncTime,
+                EmitVmwConfig: !isVbox || (emitVmwConfigOnVbox ?? false),
+                VmdkVirtualHwVersion: vmdkHw);
         }
 
         internal static string NormalizeTarget(string? raw) =>
@@ -223,7 +246,9 @@ namespace Corpus
 
         private const int IoBufferBytes = 4 * 1024 * 1024;
 
-        public static VmdkExportResult ExportVmdk(string vmdkPath, long volumeLength, Action<Stream> writeContent)
+        public static VmdkExportResult ExportVmdk(
+            string vmdkPath, long volumeLength, Action<Stream> writeContent,
+            string adapterType = "lsilogic", string virtualHwVersion = "14")
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(vmdkPath);
             ArgumentNullException.ThrowIfNull(writeContent);
@@ -233,7 +258,7 @@ namespace Corpus
                 Directory.CreateDirectory(dir);
             using var file = new FileStream(vmdkPath, FileMode.Create, FileAccess.Write, FileShare.Read, IoBufferBytes, FileOptions.SequentialScan);
             using var hashStream = new HashingWriteStream(file);
-            using var vmdk = new StreamOptimizedVmdkStream(hashStream, capacity, Path.GetFileName(vmdkPath));
+            using var vmdk = new StreamOptimizedVmdkStream(hashStream, capacity, Path.GetFileName(vmdkPath), adapterType, virtualHwVersion);
             writeContent(vmdk);
             vmdk.Finish();
             file.Flush(true);
@@ -266,7 +291,7 @@ namespace Corpus
             var ovfPath = Path.Combine(dir, stem + ".ovf");
             var mfPath = Path.Combine(dir, stem + ".mf");
 
-            var vmdk = ExportVmdk(vmdkPath, volumeLength, writeContent);
+            var vmdk = ExportVmdk(vmdkPath, volumeLength, writeContent, MapVmdkAdapterType(profile.StorageController), profile.VmdkVirtualHwVersion);
             var ovfXml = OvfXmlBuilder.Build(stem, Path.GetFileName(vmdkPath), vmdk.CapacityBytes, vmdk.PopulatedBytes, vmdk.FileBytes, profile);
             var ovfBytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(ovfXml);
             File.WriteAllBytes(ovfPath, ovfBytes);
@@ -363,11 +388,22 @@ namespace Corpus
             {
                 "nvme" => "nvme",
                 "lsisas" => "lsisas",
+                "pvscsi" or "pscsi" => "pvscsi",
                 "scsi" => "scsi",
                 "sata" or "ahci" => "ahci",
                 _ => "ahci",
             };
         }
+
+        internal static string MapVmdkAdapterType(string? controller) =>
+            (controller?.Trim().ToLowerInvariant()) switch
+            {
+                "pvscsi" or "pscsi" => "pvscsi",
+                "lsisas" => "lsilogicsas",
+                "ahci" or "sata" => "ahci",
+                "nvme" => "nvme",
+                _ => "lsilogic",
+            };
 
         public static OvfExportResult ExportDiskPlanDirect(
             string format, string outPath, string vmName, DiskCapturePlan plan,
@@ -396,7 +432,7 @@ namespace Corpus
             {
                 return format switch
                 {
-                    "vmdk" => WrapVmdkResult(outPath, ExportVmdk(outPath, capacity, writer)),
+                    "vmdk" => WrapVmdkResult(outPath, ExportVmdk(outPath, capacity, writer, MapVmdkAdapterType(resolved.StorageController), resolved.VmdkVirtualHwVersion)),
                     "ovf" => ExportOvf(outPath, vmName, capacity, writer, resolved),
                     "ova" => ExportOva(outPath, vmName, capacity, writer, resolved),
                     _ => throw new ArgumentOutOfRangeException(nameof(format)),
@@ -606,17 +642,19 @@ namespace Corpus
                 WriteUsbXhciController(w, ovfNs, rasdNs);
             if (profile.EnableTpm)
                 WriteVirtualTpm(w, ovfNs, rasdNs);
+            if (!profile.EmitVmwConfig)
+                return;
             if (profile.EnableSound)
             {
                 WriteVmwConfig(w, ovfNs, vmwNs, "sound.present", "true");
-                WriteVmwConfig(w, ovfNs, vmwNs, "sound.virtualDev", "hdaudio");
-                WriteVmwConfig(w, ovfNs, vmwNs, "sound.autoDetect", "true");
+                WriteVmwConfig(w, ovfNs, vmwNs, "sound.virtualDev", profile.SoundDev);
+                WriteVmwConfig(w, ovfNs, vmwNs, "sound.autoDetect", profile.SoundAutoDetect ? "true" : "false");
             }
-            WriteVmwConfig(w, ovfNs, vmwNs, "svga.autodetect", "true");
+            WriteVmwConfig(w, ovfNs, vmwNs, "svga.autodetect", profile.SvgaAutoDetect ? "true" : "false");
             WriteVmwConfig(w, ovfNs, vmwNs, "svga.vramSize", ((long)profile.VramMb * 1024L * 1024L).ToString(CultureInfo.InvariantCulture));
             if (profile.Enable3d)
                 WriteVmwConfig(w, ovfNs, vmwNs, "mks.enable3d", "true");
-            WriteVmwConfig(w, ovfNs, vmwNs, "tools.syncTime", "TRUE");
+            WriteVmwConfig(w, ovfNs, vmwNs, "tools.syncTime", profile.ToolsSyncTime ? "TRUE" : "FALSE");
             if (profile.Uefi)
                 WriteVmwConfig(w, ovfNs, vmwNs, "firmware", "efi");
             if (profile.EnableSecureBoot)
@@ -677,6 +715,9 @@ namespace Corpus
                 case "lsisas":
                     WriteHardwareItem(w, ovfNs, rasdNs, "SCSI Controller", "3", "6", resourceSubType: "lsilogicsas", address: "0");
                     break;
+                case "pvscsi":
+                    WriteHardwareItem(w, ovfNs, rasdNs, "SCSI Controller", "3", "6", resourceSubType: "pvscsi", address: "0");
+                    break;
                 case "nvme":
                     WriteHardwareItem(w, ovfNs, rasdNs, "NVMe Controller", "3", "20", resourceSubType: "vmware.nvme.controller", address: "0");
                     break;
@@ -733,7 +774,7 @@ namespace Corpus
 
         public long PopulatedBytes { get; private set; }
 
-        public StreamOptimizedVmdkStream(Stream dest, long capacityBytes, string diskFileName)
+        public StreamOptimizedVmdkStream(Stream dest, long capacityBytes, string diskFileName, string adapterType = "lsilogic", string virtualHwVersion = "14")
         {
             _dest = dest;
             _capacityBytes = capacityBytes;
@@ -741,7 +782,7 @@ namespace Corpus
             _totalGrains = capacityBytes / OvfExporter.GrainBytes;
             var numGts = (int)((_totalGrains + OvfExporter.GtesPerGt - 1) / OvfExporter.GtesPerGt);
             _gd = new uint[numGts];
-            WritePreamble(diskFileName);
+            WritePreamble(diskFileName, adapterType, virtualHwVersion);
         }
 
         public override bool CanRead => false;
@@ -894,10 +935,10 @@ namespace Corpus
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
 
-        private void WritePreamble(string diskFileName)
+        private void WritePreamble(string diskFileName, string adapterType, string virtualHwVersion)
         {
             WriteSectors(BuildHeader(OvfExporter.GdAtEnd));
-            var desc = BuildDescriptor(diskFileName);
+            var desc = BuildDescriptor(diskFileName, adapterType, virtualHwVersion);
             WriteSectors(desc);
             var padSectors = (int)(OvfExporter.OverHeadSectors - _currentSector);
             for (var i = 0; i < padSectors; i++)
@@ -927,7 +968,7 @@ namespace Corpus
             return hdr;
         }
 
-        private byte[] BuildDescriptor(string diskFileName)
+        private byte[] BuildDescriptor(string diskFileName, string adapterType, string virtualHwVersion)
         {
             var cylinders = Math.Max(1ul, _capacitySectors / (255ul * 63ul));
             var text = string.Create(CultureInfo.InvariantCulture,
@@ -939,8 +980,8 @@ namespace Corpus
                 $"# Extent description\n" +
                 $"RW {_capacitySectors} SPARSE \"{diskFileName}\"\n\n" +
                 $"# The Disk Data Base\n#DDB\n\n" +
-                $"ddb.virtualHWVersion = \"14\"\n" +
-                $"ddb.adapterType = \"lsilogic\"\n" +
+                $"ddb.virtualHWVersion = \"{virtualHwVersion}\"\n" +
+                $"ddb.adapterType = \"{adapterType}\"\n" +
                 $"ddb.geometry.cylinders = \"{cylinders}\"\n" +
                 $"ddb.geometry.heads = \"255\"\n" +
                 $"ddb.geometry.sectors = \"63\"\n");

@@ -30,9 +30,9 @@ namespace Corpus
             public int ChainGen, NbdPort, BootGen;
             public string? WindowsDir, NicDir, GpuDir, Firmware, VhdxFlag, VmNameFlag, BootTimeoutFlag, BootMemoryFlag;
             public string? ToVhdx, ToWim, ToEsd, ToVmdk, ToOvf, ToOva, VhdxWriter, Controller, BudgetBytes, ExtractPaths, CloneFrom, RetryLockFlag, SplitSwm;
-            public string? HwVersion, GuestOs, NetMode, NicModel, TargetVm;
+            public string? HwVersion, GuestOs, GuestOsId, NetMode, NicModel, TargetVm, SoundDev, VmdkHwVersion;
             public int? Cpus, RamMb, VramMb;
-            public bool NoSound, NoUsb, Enable3d, EnableTpm, EnableSecureBoot;
+            public bool? Uefi, Sound, SoundAutoDetect, Usb, UsbOnVbox, SvgaAutoDetect, Enable3d, EnableTpm, EnableSecureBoot, ToolsSyncTime, VboxVmwConfig;
             public bool Zstd, Append, BufferedIo, SkipIfUnchanged, OptimizeVhd, Recompress, TrimResetBase, TrimNoHibernate, Commit, Discard, SkipRecovery;
             public readonly List<string> TrimFeatures = new();
             public readonly List<string> TrimPackages = new();
@@ -203,12 +203,31 @@ namespace Corpus
             ["--ahci"] = c => c.Controller = "ahci",
             ["--scsi"] = c => c.Controller = "scsi",
             ["--lsisas"] = c => c.Controller = "lsisas",
+            ["--pvscsi"] = c => c.Controller = "pvscsi",
+            ["--pscsi"] = c => c.Controller = "pvscsi",
             ["--vbox"] = c => c.TargetVm = "vbox",
-            ["--no-sound"] = c => c.NoSound = true,
-            ["--no-usb"] = c => c.NoUsb = true,
+            ["--uefi"] = c => c.Uefi = true,
+            ["--bios"] = c => c.Uefi = false,
+            ["--sound"] = c => c.Sound = true,
+            ["--no-sound"] = c => c.Sound = false,
+            ["--sound-autodetect"] = c => c.SoundAutoDetect = true,
+            ["--no-sound-autodetect"] = c => c.SoundAutoDetect = false,
+            ["--usb"] = c => c.Usb = true,
+            ["--no-usb"] = c => c.Usb = false,
+            ["--vbox-usb"] = c => c.UsbOnVbox = true,
+            ["--no-vbox-usb"] = c => c.UsbOnVbox = false,
+            ["--svga-autodetect"] = c => c.SvgaAutoDetect = true,
+            ["--no-svga-autodetect"] = c => c.SvgaAutoDetect = false,
             ["--3d"] = c => c.Enable3d = true,
+            ["--no-3d"] = c => c.Enable3d = false,
             ["--tpm"] = c => c.EnableTpm = true,
+            ["--no-tpm"] = c => c.EnableTpm = false,
             ["--secure-boot"] = c => c.EnableSecureBoot = true,
+            ["--no-secure-boot"] = c => c.EnableSecureBoot = false,
+            ["--tools-synctime"] = c => c.ToolsSyncTime = true,
+            ["--no-tools-synctime"] = c => c.ToolsSyncTime = false,
+            ["--vbox-vmw-config"] = c => c.VboxVmwConfig = true,
+            ["--no-vbox-vmw-config"] = c => c.VboxVmwConfig = false,
         };
 
         private static bool TryParseBoolOrSpecialFlag(string flag, string[] args, ref int i, CliArgs cli)
@@ -258,8 +277,11 @@ namespace Corpus
             ["--controller"] = (c, v) => c.Controller = v,
             ["--hw-version"] = (c, v) => c.HwVersion = v,
             ["--guest-os"] = (c, v) => c.GuestOs = v,
+            ["--guest-os-id"] = (c, v) => c.GuestOsId = v,
             ["--net"] = (c, v) => c.NetMode = v,
             ["--nic"] = (c, v) => c.NicModel = v,
+            ["--sound-dev"] = (c, v) => c.SoundDev = v,
+            ["--vmdk-hw-version"] = (c, v) => c.VmdkHwVersion = v,
             ["--target-vm"] = (c, v) => c.TargetVm = v,
             ["--cpus"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)) c.Cpus = n; },
             ["--ram-mb"] = (c, v) => { if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)) c.RamMb = n; },

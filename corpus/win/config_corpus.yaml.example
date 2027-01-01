@@ -88,3 +88,29 @@ retention:
 # Scheduled GC/optimize cadence (service host only; manual --gc is unchanged).
 #gc_daily_at: '02:00'
 #optimize_every: '00:15:00'
+
+# Default OVF/OVA export profile (CLI flags override any key set here).
+#ovf:
+#  target_vm: vmware           # vmware | vbox
+#  controller: auto            # auto | nvme | ahci | sata | scsi | lsisas | pvscsi | pscsi
+#  hardware_version: vmx-22    # e.g. vmx-22 | virtualbox-2.2
+#  guest_os: windows11_64Guest
+#  guest_os_id: '102'
+#  uefi: true                  # null/omit = lane default (true disk/direct, false volume)
+#  cpus: 2                     # 1..64
+#  ram_mb: 4096                # 512..262144
+#  network_mode: nat           # nat | bridged | hostonly | none
+#  nic_model: e1000e           # e1000e | vmxnet3
+#  sound: true
+#  sound_dev: hdaudio
+#  sound_auto_detect: true
+#  usb: true
+#  usb_on_vbox: false
+#  vram_mb: 128                # 16..2048
+#  svga_auto_detect: true
+#  enable_3d: false
+#  tpm: false
+#  secure_boot: false
+#  tools_sync_time: true
+#  emit_vmw_config_on_vbox: false
+#  vmdk_virtual_hw_version: '14'

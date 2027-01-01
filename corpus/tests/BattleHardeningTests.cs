@@ -223,11 +223,13 @@ namespace Corpus.Tests
         }
 
         [Theory]
-        [InlineData("ahci", "AHCI", "20")]
-        [InlineData("lsisas", "lsilogicsas", "6")]
-        [InlineData("nvme", "vmware.nvme.controller", "20")]
-        [InlineData("scsi", "lsilogic", "6")]
-        public void ExportOvf_AllControllers_EmitExpectedSubtypeAndPassQemuImg(string controller, string expectedSubtype, string expectedResourceType)
+        [InlineData("ahci", "AHCI", "20", "ahci")]
+        [InlineData("lsisas", "lsilogicsas", "6", "lsilogicsas")]
+        [InlineData("nvme", "vmware.nvme.controller", "20", "nvme")]
+        [InlineData("scsi", "lsilogic", "6", "lsilogic")]
+        [InlineData("pvscsi", "pvscsi", "6", "pvscsi")]
+        [InlineData("pscsi", "pvscsi", "6", "pvscsi")]
+        public void ExportOvf_AllControllers_EmitExpectedSubtypeAndPassQemuImg(string controller, string expectedSubtype, string expectedResourceType, string expectedAdapterType)
         {
             var imgPath = Path.Combine(_root, $"ctrl-{controller}.img");
             File.WriteAllBytes(imgPath, MakePattern(1024 * 1024, 9));
@@ -241,6 +243,14 @@ namespace Corpus.Tests
             Assert.Contains($"<rasd:ResourceSubType>{expectedSubtype}</rasd:ResourceSubType>", ovfXml, StringComparison.Ordinal);
             Assert.Contains($"<rasd:ResourceType>{expectedResourceType}</rasd:ResourceType>", ovfXml, StringComparison.Ordinal);
             Assert.Contains("<rasd:Address>0</rasd:Address>", ovfXml, StringComparison.Ordinal);
+            var descBuf = new byte[1024];
+            using (var vfs = File.OpenRead(res.VmdkPath))
+            {
+                vfs.Seek(512, SeekOrigin.Begin);
+                _ = vfs.ReadAtLeast(descBuf, descBuf.Length, throwOnEndOfStream: false);
+            }
+            var descText = System.Text.Encoding.ASCII.GetString(descBuf);
+            Assert.Contains($"ddb.adapterType = \"{expectedAdapterType}\"", descText, StringComparison.Ordinal);
             if (File.Exists("/usr/bin/qemu-img"))
                 Assert.Equal(0, RunExternal("/usr/bin/qemu-img", $"check \"{res.VmdkPath}\"").ExitCode);
         }
@@ -298,6 +308,32 @@ namespace Corpus.Tests
             Assert.Contains("<rasd:ResourceSubType>AHCI</rasd:ResourceSubType>", ovfVbox, StringComparison.Ordinal);
             Assert.Contains("<rasd:Connection>Bridged</rasd:Connection>", ovfVbox, StringComparison.Ordinal);
             Assert.DoesNotContain("vmware.usb.xhci", ovfVbox, StringComparison.Ordinal);
+            Assert.DoesNotContain("vmw:key=", ovfVbox, StringComparison.Ordinal);
+
+            // VirtualBox explicit opt-in for USB xHCI + vmw:Config
+            var vboxOpt = OvfVmProfile.Resolve(uefi: true, targetVm: "vbox", usbOnVbox: true, emitVmwConfigOnVbox: true,
+                soundDev: "sb16", soundAutoDetect: false, svgaAutoDetect: false, toolsSyncTime: false,
+                guestOsId: "103", vmdkVirtualHwVersion: "21");
+            var resVboxOpt = store.ExportDiskOvf(layout.Generation, Path.Combine(_root, "ovf-vbox-opt"), false, vboxOpt);
+            var ovfVboxOpt = File.ReadAllText(resVboxOpt.OvfPath);
+            Assert.Contains("<rasd:ResourceSubType>vmware.usb.xhci</rasd:ResourceSubType>", ovfVboxOpt, StringComparison.Ordinal);
+            Assert.Contains("ovf:id=\"103\"", ovfVboxOpt, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"sound.virtualDev\" vmw:value=\"sb16\"", ovfVboxOpt, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"sound.autoDetect\" vmw:value=\"false\"", ovfVboxOpt, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"svga.autodetect\" vmw:value=\"false\"", ovfVboxOpt, StringComparison.Ordinal);
+            Assert.Contains("vmw:key=\"tools.syncTime\" vmw:value=\"FALSE\"", ovfVboxOpt, StringComparison.Ordinal);
+
+            // CorpusConfig ovf: YAML round-trip + validation bounds
+            var cfgPath = Path.Combine(_root, "ovf-cfg.yaml");
+            File.WriteAllText(cfgPath, "store_path: '" + _storeDir.Replace("'", "''") + "'\novf:\n  controller: pscsi\n  usb_on_vbox: true\n  vmdk_virtual_hw_version: '21'\n");
+            var loadedCfg = CorpusConfig.Load(cfgPath);
+            Assert.NotNull(loadedCfg?.Ovf);
+            Assert.True(CorpusConfig.Validate(loadedCfg!, _log));
+            Assert.Equal("pscsi", loadedCfg!.Ovf!.Controller);
+            Assert.True(loadedCfg.Ovf.UsbOnVbox);
+            Assert.Equal("21", loadedCfg.Ovf.VmdkVirtualHwVersion);
+            loadedCfg.Ovf.Controller = "bogus";
+            Assert.False(CorpusConfig.Validate(loadedCfg, _log));
 
             // Opt-in TPM + Secure Boot + VmxNet3 + HostOnly + custom CPU/RAM + VMware version mapping
             Assert.Equal("vmx-22", OvfVmProfile.MapVmwareVersionToVmx("25H2"));
