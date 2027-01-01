@@ -122,9 +122,10 @@ namespace TicTack
                             continue;
                         }
                         SweepDebounced();
-                        await _deletions.FlushAsync(token);
-                        needsCheckpoint = await MaybeCheckpointOnIdleAsync(needsCheckpoint, token);
-                        await WaitForSignal(token);
+                        var deleteWait = await _deletions.FlushIfDueAsync(token);
+                        if (!deleteWait.HasValue)
+                            needsCheckpoint = await MaybeCheckpointOnIdleAsync(needsCheckpoint, token);
+                        await WaitForSignal(token, deleteWait);
                     }
                 }
             }
@@ -418,9 +419,15 @@ namespace TicTack
                 return tmp;
             }, ct);
 
-        private async Task WaitForSignal(CancellationToken token)
+        private async Task WaitForSignal(CancellationToken token, TimeSpan? timeout = null)
         {
-            try { await _signal.WaitAsync(token); }
+            try
+            {
+                if (timeout.HasValue)
+                    await _signal.WaitAsync(timeout.Value, token);
+                else
+                    await _signal.WaitAsync(token);
+            }
             catch (OperationCanceledException) { }
         }
 

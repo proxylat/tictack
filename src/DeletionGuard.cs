@@ -22,9 +22,13 @@ namespace TicTack
         private readonly ChurnMonitor? _churn;
         private static readonly StringComparison PathComparison =
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        private const long MovePairGraceMs = 250;
+        private const long MovePairMaxWaitMs = 2000;
         private readonly List<PendingDeletion> _pendingDeletions = new List<PendingDeletion>();
         private readonly HashSet<string> _suppressedPaths = new HashSet<string>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        private long _batchStartMs;
+        private long _lastAddMs;
 
         public DeletionGuard(
             SourceConfig config,
@@ -48,6 +52,10 @@ namespace TicTack
         {
             if (_suppressedPaths.Remove(deletion.Path))
                 return;
+            var nowMs = Environment.TickCount64;
+            if (_pendingDeletions.Count == 0)
+                _batchStartMs = nowMs;
+            _lastAddMs = nowMs;
             _pendingDeletions.Add(deletion);
         }
 
@@ -61,6 +69,28 @@ namespace TicTack
         {
             if (!CancelPath(sourcePath))
                 _suppressedPaths.Add(sourcePath);
+        }
+
+        // Holds deletions briefly so split Deleted+Created move events can pair before archiving or dropping donor state.
+        public async Task<TimeSpan?> FlushIfDueAsync(CancellationToken ct)
+        {
+            if (_pendingDeletions.Count == 0)
+            {
+                _suppressedPaths.Clear();
+                return null;
+            }
+            if (_churn != null && _churn.IsHeld())
+            {
+                _log.Debug("Spike hold active, keeping deletion batch queued.");
+                return null;
+            }
+            var nowMs = Environment.TickCount64;
+            var idleLeftMs = MovePairGraceMs - (nowMs - _lastAddMs);
+            var capLeftMs = MovePairMaxWaitMs - (nowMs - _batchStartMs);
+            if (idleLeftMs > 0 && capLeftMs > 0)
+                return TimeSpan.FromMilliseconds(Math.Min(idleLeftMs, capLeftMs));
+            await FlushAsync(ct);
+            return null;
         }
 
         public async Task FlushAsync(CancellationToken ct)

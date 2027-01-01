@@ -1,5 +1,7 @@
 using System;
+using System.Buffers;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 
 namespace Corpus.Tests;
@@ -45,6 +47,23 @@ public sealed class CorpusGcSoakTests : IDisposable
             fs.Write(buf, 0, buf.Length);
     }
 
+    private static void PrewarmCompressionPool()
+    {
+        // ArrayPool<byte>.Shared retains 1 MiB (Decode) and 2 MiB (Encode) buffers across full GCs;
+        // rent once for Store's worker counts so bucket fill lands in baseline, not the leak delta.
+        const int chunkBytes = 1024 * 1024;
+        var encodeCount = ChunkPipeline.ResolveWorkers(0);
+        var decodeCount = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        var encodeBound = checked((int)ZstandardEncoder.GetMaxCompressedLength(chunkBytes));
+        var rented = new List<byte[]>(encodeCount + decodeCount);
+        for (int i = 0; i < encodeCount; i++)
+            rented.Add(ArrayPool<byte>.Shared.Rent(encodeBound));
+        for (int i = 0; i < decodeCount; i++)
+            rented.Add(ArrayPool<byte>.Shared.Rent(chunkBytes));
+        foreach (var buf in rented)
+            ArrayPool<byte>.Shared.Return(buf);
+    }
+
     [Fact]
     public void StoreCycles_HeapStableAfterFullGC()
     {
@@ -54,17 +73,19 @@ public sealed class CorpusGcSoakTests : IDisposable
         var outRaw = Path.Combine(_dir, "out.raw");
         var log = new TestLogger();
 
+        PrewarmCompressionPool();
         WriteVolume(volPath, 8, 0);
         using (var warmStore = new Store(storeDir, dbPath, 1, 3, log))
         using (var src = new FileBlockSource(volPath))
         {
             warmStore.Image(src, "warm");
             warmStore.Export(1, outRaw);
+            Assert.True(warmStore.Verify(1));
         }
 
         var baseline = FullGcHeapBytes();
 
-        for (int c = 1; c <= 3; c++)
+        for (int c = 1; c <= 6; c++)
         {
             WriteVolume(volPath, 8, (byte)c);
             using var store = new Store(storeDir, dbPath, 1, 3, log);

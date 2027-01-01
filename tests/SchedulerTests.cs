@@ -967,8 +967,10 @@ public class SchedulerTests
             Assert.True(File.Exists(outFile), "Boot replay should have run pending watch file");
             Assert.Contains("missed.txt", TryReadAllText(outFile));
 
-            await Task.Delay(150);
             using var verifyStore = new JobRunStore(Path.Combine(stateDir, "jobs.db"));
+            var clearDeadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < clearDeadline && verifyStore.GetPendingWatchFiles("replay-job").Count > 0)
+                await Task.Delay(50);
             Assert.Empty(verifyStore.GetPendingWatchFiles("replay-job"));
         }
         finally { try { Directory.Delete(root, true); } catch { } }

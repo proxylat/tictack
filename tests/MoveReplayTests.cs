@@ -186,12 +186,14 @@ public class MoveReplayTests : IDisposable
         var srcB = Path.Combine(dirB, "big.bin");
         File.Move(srcA, srcB);
         _monitor.Fire(ChangeType.Deleted, srcA);
+        // Pause so ProcessLoop hits idle between split Deleted/Created events; the grace window must hold srcA.
+        await Task.Delay(50);
         _monitor.Fire(ChangeType.Created, srcB);
 
         var dstB = Path.Combine(_dstDir, "dirB", "big.bin");
         WaitFor(() => File.Exists(dstB), "replayed move");
         await WaitForAsync(async () => await db.GetSizeAsync(Path.Combine("dirB", "big.bin")) != null, "moved state");
-        await Task.Delay(100);
+        await Task.Delay(350);
 
         Assert.Equal("big-payload", File.ReadAllText(dstB));
         Assert.False(File.Exists(Path.Combine(_dstDir, "dirA", "big.bin")));
