@@ -139,6 +139,7 @@ namespace TicTack
         // Bulk-cleanup shortcut: when a would-be-blocked batch has this share (percent) of its paths under one parent.
         public double BulkCleanupPercent { get; set; }
         public int DeleteHoldDays { get; set; }
+        public int DeleteGraceMs { get; set; } = 250;
 
         // Full content routine-check cadence in days: when due, files whose size+mtime look unchanged are still.
         public int FullRoutineCheckDays { get; set; }
@@ -652,6 +653,11 @@ namespace TicTack
             if (src.Sync.StateDbCacheKb != 0 && src.Sync.StateDbCacheKb < 500)
             {
                 log.Error("state_db_cache_kb must be 0 (default) or >= 500 for source: " + src.Path);
+                valid = false;
+            }
+            if (src.Sync.DeleteGraceMs < 0 || src.Sync.DeleteGraceMs > 10000)
+            {
+                log.Error("delete_grace_ms must be 0..10000 for source: " + src.Path);
                 valid = false;
             }
             return valid;

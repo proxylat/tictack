@@ -561,6 +561,7 @@
         <tr><td><code>delete_threshold_percent:</code></td><td><code>50</code></td><td>Hold deletion burst if batch &ge; N% of known files (requires 50+ known files; unknown baseline fails closed)</td></tr>
         <tr><td><code>bulk_cleanup_percent:</code></td><td><code>0</code> (off)</td><td>Allow a localized deletion burst when one parent folder owns &ge; N% of the batch (requires 10+ files)</td></tr>
         <tr><td><code>delete_hold_days:</code></td><td><code>7</code></td><td>Days to hold blocked deletion bursts in SQLite before expiring</td></tr>
+        <tr><td><code>delete_grace_ms:</code></td><td><code>250</code></td><td>Hold window (<code>0..10000</code> ms) before executing deletes so split move events pair and rapid deletes batch into one threshold check even at <code>debounce_seconds: 0</code> (<code>0</code> disables)</td></tr>
         <tr><td><code>full_routine_check_days:</code></td><td><code>14</code></td><td>Days between full byte-comparison checks of unchanged files (<code>0</code> disables)</td></tr>
         <tr><td><code>routine_check_days:</code></td><td><code>0</code> (off)</td><td>Days between random destination hash-verify sample checks (<code>0</code> disables)</td></tr>
         <tr><td><code>routine_check_files:</code></td><td><code>10</code></td><td>Number of destination files re-hashed per routine sample check</td></tr>

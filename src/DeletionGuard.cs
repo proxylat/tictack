@@ -22,7 +22,7 @@ namespace TicTack
         private readonly ChurnMonitor? _churn;
         private static readonly StringComparison PathComparison =
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        private const long MovePairGraceMs = 250;
+        private readonly long _graceMs;
         private const long MovePairMaxWaitMs = 2000;
         private readonly List<PendingDeletion> _pendingDeletions = new List<PendingDeletion>();
         private readonly HashSet<string> _suppressedPaths = new HashSet<string>(
@@ -46,6 +46,7 @@ namespace TicTack
             _log = log;
             _onDefer = onDefer;
             _churn = churn;
+            _graceMs = Math.Max(0, config.Sync?.DeleteGraceMs ?? 250);
         }
 
         public void Add(PendingDeletion deletion)
@@ -85,9 +86,9 @@ namespace TicTack
                 return null;
             }
             var nowMs = Environment.TickCount64;
-            var idleLeftMs = MovePairGraceMs - (nowMs - _lastAddMs);
+            var idleLeftMs = _graceMs - (nowMs - _lastAddMs);
             var capLeftMs = MovePairMaxWaitMs - (nowMs - _batchStartMs);
-            if (idleLeftMs > 0 && capLeftMs > 0)
+            if (_graceMs > 0 && idleLeftMs > 0 && capLeftMs > 0)
                 return TimeSpan.FromMilliseconds(Math.Min(idleLeftMs, capLeftMs));
             await FlushAsync(ct);
             return null;
