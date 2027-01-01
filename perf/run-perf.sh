@@ -190,19 +190,24 @@ measure_proc() {
     local stack_taken=0 dump_taken=0 timed_out=0
     while kill -0 "$pid" 2>/dev/null; do
         if [ -r "/proc/$pid/status" ]; then
-            local rss anon th fd
-            rss=$(awk '/^VmRSS:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
-            anon=$(awk '/^RssAnon:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
-            th=$(awk '/^Threads:/{print $2; exit}' "/proc/$pid/status" 2>/dev/null | tr -dc '0-9' || true)
+            local status_vals rss anon th fd
+            status_vals=$(awk '
+                /^VmHWM:/{hwm=$2}
+                /^VmRSS:/{rss=$2}
+                /^RssAnon:/{anon=$2}
+                /^Threads:/{th=$2}
+                END{print (hwm>rss?hwm:rss)+0, anon+0, th+0}
+            ' "/proc/$pid/status" 2>/dev/null || true)
+            read -r rss anon th <<<"${status_vals:-0 0 0}"
             fd=$(ls "/proc/$pid/fd" 2>/dev/null | wc -l | tr -dc '0-9' || true)
             rss=${rss:-0}; anon=${anon:-0}; th=${th:-0}; fd=${fd:-0}
             if [ "$rss" -gt "$peak_kb" ]; then peak_kb=$rss; fi
             if [ "$anon" -gt "$peak_anon_kb" ]; then peak_anon_kb=$anon; fi
             if [ "$th" -gt "$threads" ]; then threads=$th; fi
             if [ "$fd" -gt "$fds" ]; then fds=$fd; fi
-            local st mf
-            st=$(awk '{print $14+$15; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9' || true)
-            mf=$(awk '{print $12; exit}' "/proc/$pid/stat" 2>/dev/null | tr -dc '0-9' || true)
+            local stat_vals st mf
+            stat_vals=$(awk '{print $14+$15, $12; exit}' "/proc/$pid/stat" 2>/dev/null || true)
+            read -r st mf <<<"${stat_vals:-0 0}"
             st=${st:-0}; mf=${mf:-0}
             if [ "$st" -gt "$cpu_ticks" ]; then cpu_ticks=$st; fi
             if [ "$mf" -gt "$majflt" ]; then majflt=$mf; fi
@@ -257,7 +262,7 @@ measure_proc() {
                 break
             fi
         fi
-        sleep 0.2
+        sleep 0.02
     done
 
     local rc=0

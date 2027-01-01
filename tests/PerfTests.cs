@@ -172,10 +172,28 @@ public sealed class PerfTests
     [Fact]
     public async Task HashVerification_AllocationStaysNearSizeMode()
     {
-        var sizeAlloc = await SyncAllocAsync(4, 8 * 1024 * 1024, hash: false);
-        var hashAlloc = await SyncAllocAsync(4, 8 * 1024 * 1024, hash: true);
+        // Warm both modes before sampling so one-time JIT/static init does not skew hash vs size.
+        await SyncAllocAsync(1, 4096, hash: false);
+        await SyncAllocAsync(1, 4096, hash: true);
 
-        EmitMetric("hash_vs_size_extra_alloc_bytes", "bytes", Math.Max(0, hashAlloc - sizeAlloc));
+        const int rounds = 3;
+        var sizeSamples = new long[rounds];
+        var hashSamples = new long[rounds];
+        var diffSamples = new long[rounds];
+        for (int i = 0; i < rounds; i++)
+        {
+            sizeSamples[i] = await SyncAllocAsync(4, 8 * 1024 * 1024, hash: false);
+            hashSamples[i] = await SyncAllocAsync(4, 8 * 1024 * 1024, hash: true);
+            diffSamples[i] = hashSamples[i] - sizeSamples[i];
+        }
+        Array.Sort(sizeSamples);
+        Array.Sort(hashSamples);
+        Array.Sort(diffSamples);
+
+        var sizeAlloc = sizeSamples[rounds / 2];
+        var hashAlloc = hashSamples[rounds / 2];
+        var extraAlloc = Math.Max(0, diffSamples[rounds / 2]);
+        EmitMetric("hash_vs_size_extra_alloc_bytes", "bytes", extraAlloc);
         Assert.True(hashAlloc <= sizeAlloc + 16 * 1024 * 1024,
             $"hash mode allocated {hashAlloc} bytes vs size mode {sizeAlloc}");
     }

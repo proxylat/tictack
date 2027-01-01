@@ -64,7 +64,9 @@ def extract_metrics(summary):
         name = m.get("name", "?")
         val = m.get("value")
         if val is not None:
-            if "alloc" in name or "opens" in name:
+            if "extra_alloc" in name:
+                kind = "alloc_diff"
+            elif "alloc" in name or "opens" in name:
                 kind = "alloc"
             elif name.endswith("_ms"):
                 kind = "unit_latency"
@@ -82,6 +84,17 @@ def classify(kind, base_v, cur_v, mode):
         return "REGR" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
     if kind == "warn_no_increase":
         return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
+    if kind == "alloc_diff":
+        limit = 16384.0 if mode == "lab" else 65536.0
+        warn_limit = 8192.0 if mode == "lab" else 16384.0
+        delta = cur_v - base_v
+        if delta >= limit:
+            return "REGR"
+        if delta >= warn_limit:
+            return "WARN"
+        if delta <= -limit:
+            return "IMPROVED"
+        return "PASS"
     if base_v <= 0:
         if cur_v <= 0:
             return "PASS"
@@ -301,6 +314,8 @@ def main(argv):
     print(table)
     if regressions:
         print(f"FAILED: {len(regressions)} regression(s) exceeded {args.mode} gate.", file=sys.stderr)
+        for suite, metric, base_v, cur_v, pct in regressions:
+            print(f"  REGR {suite} {metric}: {fmt_num(base_v, 2)} -> {fmt_num(cur_v, 2)} ({pct:+.1f}%)", file=sys.stderr)
         sys.exit(1)
     if auto_ratchet:
         _maybe_auto_ratchet(args, table)

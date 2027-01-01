@@ -96,6 +96,13 @@ class PerfPipelineTests(unittest.TestCase):
         self.assertNotIn(("TicTackSv:idle", "io_bytes"), metrics)
         self.assertNotIn(("TicTackSv:idle", "io_rate_mbps"), metrics)
 
+    def test_alloc_diff_uses_absolute_floor(self):
+        self.assertEqual(delta.classify("alloc_diff", 0.0, 5080.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("alloc_diff", 0.0, 20000.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("alloc_diff", 0.0, 70000.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("alloc_diff", 0.0, 5080.0, "lab"), "PASS")
+        self.assertEqual(delta.classify("alloc_diff", 0.0, 20000.0, "lab"), "REGR")
+
     def test_quality_none_ripwire_renders_skip(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
