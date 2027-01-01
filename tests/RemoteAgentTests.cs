@@ -108,7 +108,7 @@ namespace TicTack.Tests
 
             var psk = RemoteProto.ResolvePsk("vm-sync-psk", null, null);
             var log = new NullLogger();
-            var tlsOpts = new RemoteTlsOptions(UseRsa4096: !System.Security.Cryptography.MLDsa.IsSupported, AllowTls12: false);
+            var tlsOpts = new RemoteTlsOptions(UseRsa4096: false, AllowTls12: false, UseEcdsaP384: OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported);
             using var agent = new RemoteAgentServer(_remoteRoot, "127.0.0.1:0", "127.0.0.1", 4, useTls: true, psk: psk, log: log, tlsOptions: tlsOpts);
             agent.Start();
 
@@ -129,7 +129,7 @@ namespace TicTack.Tests
                     Host = $"127.0.0.1:{agent.LocalPort}",
                     Destination = _destDir,
                     Tls = true,
-                    TlsRsa4096Override = !System.Security.Cryptography.MLDsa.IsSupported,
+                    TlsEcdsaP384Override = OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported,
                     Psk = "vm-sync-psk",
                 }
             };

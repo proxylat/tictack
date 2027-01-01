@@ -274,11 +274,15 @@ namespace TicTack
 
         public static X509Certificate2 CreateEphemeralCert(RemoteTlsOptions options = default)
         {
+            if (options.UseRsa4096 && options.UseEcdsaP384)
+                throw new ArgumentException("Cannot enable both RSA-4096 and ECDSA-P384 TLS overrides.", nameof(options));
             var notBefore = DateTimeOffset.UtcNow.AddDays(-1);
             var notAfter = DateTimeOffset.UtcNow.AddYears(1);
             using var selfSigned = options.UseRsa4096
                 ? CreateRsaCert(notBefore, notAfter)
-                : CreateMlDsaCert(notBefore, notAfter);
+                : options.UseEcdsaP384
+                    ? CreateEcdsaP384Cert(notBefore, notAfter)
+                    : CreateMlDsaCert(notBefore, notAfter);
             return X509CertificateLoader.LoadPkcs12(selfSigned.Export(X509ContentType.Pkcs12), null);
         }
 
@@ -286,9 +290,16 @@ namespace TicTack
         {
             if (!MLDsa.IsSupported)
                 throw new PlatformNotSupportedException(
-                    "ML-DSA-87 is not supported by this OS crypto library. Set remote_sync.tls_rsa4096_override: true to use an RSA-4096 certificate.");
+                    "ML-DSA-87 is not supported by this OS crypto library. Set remote_sync.tls_ecdsa_p384_override: true or remote_sync.tls_rsa4096_override: true.");
             using var key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa87);
             return new CertificateRequest("CN=TicTackRemote", key).CreateSelfSigned(notBefore, notAfter);
+        }
+
+        private static X509Certificate2 CreateEcdsaP384Cert(DateTimeOffset notBefore, DateTimeOffset notAfter)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+            return new CertificateRequest("CN=TicTackRemote", key, HashAlgorithmName.SHA384)
+                .CreateSelfSigned(notBefore, notAfter);
         }
 
         private static X509Certificate2 CreateRsaCert(DateTimeOffset notBefore, DateTimeOffset notAfter)
