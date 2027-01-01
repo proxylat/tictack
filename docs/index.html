@@ -1501,7 +1501,7 @@ DEDICATED LAB RUNS (pre-release or heavy sync/VSS/NTFS/AOT changes)
       <table>
         <tr><th>Check</th><th>Scope</th><th>What it catches</th></tr>
         <tr><td>Zero-warning builds</td><td>TicTack, Corpus, tests</td><td>Compiler warnings, analyzer issues, and style mismatches fail the build</td></tr>
-        <tr><td>Structural rules (12 rules)</td><td>TicTack and Corpus</td><td>Blocks warning suppressions, shell execution, TLS bypasses, TLS 1.2, banned elliptic curves (P-256, P-384, P-521, Brainpool), secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs</td></tr>
+        <tr><td>Structural rules (12 rules)</td><td>TicTack and Corpus</td><td>Blocks warning suppressions, shell execution, TLS bypasses, TLS 1.2, banned elliptic curves (P-256, P-521, Brainpool), secret logging, sync-over-async calls, explicit GC calls, uncompiled regexes, slow hex formatting, and unfinished stubs</td></tr>
         <tr><td>Semgrep and workflow lint</td><td>C# code and GitHub Actions</td><td>Blocking C# security scan (inline ignores disabled), plus workflow security and SHA-pin verification</td></tr>
         <tr><td>Secrets and commit policy</td><td>Every push and PR</td><td>Gitleaks and TruffleHog secret scans; warns on long subjects, type prefixes, or large diffs</td></tr>
         <tr><td>Dependency advisories</td><td>NuGet lockfiles</td><td>MSBuild NuGet audit on build plus <code>osv-scanner</code> in CI</td></tr>
