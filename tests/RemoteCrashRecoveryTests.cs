@@ -40,7 +40,7 @@ namespace TicTack.Tests
             var v1 = Encoding.UTF8.GetBytes("version-1-intact-payload");
             File.WriteAllBytes(srcFile, v1);
 
-            var tlsOpts = new RemoteTlsOptions(UseRsa4096: !System.Security.Cryptography.MLDsa.IsSupported, AllowTls12: false);
+            var tlsOpts = new RemoteTlsOptions(UseRsa4096: false, AllowTls12: false, UseEcdsaP384: OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported);
             var agent1 = new RemoteAgentServer(_vmRoot, "127.0.0.1:0", "127.0.0.1", 8, useTls: true, psk: psk, log: log, tlsOptions: tlsOpts);
             agent1.Start();
             int port = agent1.LocalPort;
@@ -117,7 +117,7 @@ namespace TicTack.Tests
                 File.WriteAllBytes(Path.Combine(_vmRoot, $"file_{i:D2}.bin"), data);
             }
 
-            var tlsOpts = new RemoteTlsOptions(UseRsa4096: !System.Security.Cryptography.MLDsa.IsSupported, AllowTls12: false);
+            var tlsOpts = new RemoteTlsOptions(UseRsa4096: false, AllowTls12: false, UseEcdsaP384: OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported);
             using var agent = new RemoteAgentServer(_vmRoot, "127.0.0.1:0", "127.0.0.1", 8, useTls: true, psk: psk, log: log, tlsOptions: tlsOpts);
             agent.Start();
 
@@ -150,7 +150,7 @@ namespace TicTack.Tests
             new Random(313).NextBytes(payload);
             File.WriteAllBytes(srcFile, payload);
 
-            var tlsOpts = new RemoteTlsOptions(UseRsa4096: !System.Security.Cryptography.MLDsa.IsSupported, AllowTls12: false);
+            var tlsOpts = new RemoteTlsOptions(UseRsa4096: false, AllowTls12: false, UseEcdsaP384: OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported);
             using var agent = new RemoteAgentServer(_vmRoot, "127.0.0.1:0", "127.0.0.1", 8, useTls: true, psk: psk, log: log, tlsOptions: tlsOpts);
             agent.Start();
 
@@ -202,7 +202,7 @@ namespace TicTack.Tests
                 Host = $"127.0.0.1:{port}",
                 Destination = _hostDest,
                 Tls = true,
-                TlsRsa4096Override = !System.Security.Cryptography.MLDsa.IsSupported,
+                TlsEcdsaP384Override = OperatingSystem.IsWindows() || !System.Security.Cryptography.MLDsa.IsSupported,
                 Psk = "crash-psk",
             }
         };

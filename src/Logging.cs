@@ -17,21 +17,20 @@ namespace TicTack
         private readonly LogLevel _minLevel;
         public ConsoleLogger(LogLevel minLevel = LogLevel.Info) { _minLevel = minLevel; }
 
-        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", msg, ConsoleColor.Gray); }
-        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", msg, ConsoleColor.White); }
-        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", msg, ConsoleColor.Yellow); }
+        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", LogLevelParser.Clean(msg), ConsoleColor.Gray); }
+        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", LogLevelParser.Clean(msg), ConsoleColor.White); }
+        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", LogLevelParser.Clean(msg), ConsoleColor.Yellow); }
         public void Error(string msg, Exception? ex = null)
         {
             if (_minLevel <= LogLevel.Error)
             {
-                Write("ERR", msg, ConsoleColor.Red);
-                if (ex != null) Write("ERR", ex.ToString(), ConsoleColor.DarkRed);
+                Write("ERR", LogLevelParser.Clean(msg), ConsoleColor.Red);
+                if (ex != null) Write("ERR", LogLevelParser.Clean(ex.ToString()), ConsoleColor.DarkRed);
             }
         }
 
         private static void Write(string level, string msg, ConsoleColor color)
         {
-            msg = LogLevelParser.Clean(msg);
             var orig = Console.ForegroundColor;
             Console.ForegroundColor = color;
             Console.WriteLine("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "] [" + level + "] " + msg);
@@ -80,22 +79,21 @@ namespace TicTack
             catch { }
         }
 
-        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", msg); }
-        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", msg); }
-        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", msg); }
+        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", LogLevelParser.Clean(msg)); }
+        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", LogLevelParser.Clean(msg)); }
+        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", LogLevelParser.Clean(msg)); }
         public void Error(string msg, Exception? ex = null)
         {
             if (_minLevel <= LogLevel.Error)
             {
-                Write("ERR", msg);
-                if (ex != null) Write("ERR", ex.ToString());
+                Write("ERR", LogLevelParser.Clean(msg));
+                if (ex != null) Write("ERR", LogLevelParser.Clean(ex.ToString()));
             }
         }
 
         private void Write(string level, string msg)
         {
             if (LoggingPaths.HasUnresolvedLabels(_logPath)) return;
-            msg = LogLevelParser.Clean(msg);
             var now = DateTime.Now;
             lock (_lock)
             {
@@ -269,20 +267,19 @@ namespace TicTack
             catch { }
         }
 
-        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", msg); }
-        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", msg); }
-        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", msg); }
+        public void Debug(string msg) { if (_minLevel <= LogLevel.Debug) Write("DBG", LogLevelParser.Clean(msg)); }
+        public void Info(string msg) { if (_minLevel <= LogLevel.Info) Write("INF", LogLevelParser.Clean(msg)); }
+        public void Warn(string msg) { if (_minLevel <= LogLevel.Warn) Write("WRN", LogLevelParser.Clean(msg)); }
         public void Error(string msg, Exception? ex = null)
         {
             if (_minLevel > LogLevel.Error) return;
-            Write("ERR", msg);
-            if (ex != null) Write("ERR", ex.ToString());
+            Write("ERR", LogLevelParser.Clean(msg));
+            if (ex != null) Write("ERR", LogLevelParser.Clean(ex.ToString()));
         }
 
         private void Write(string level, string msg)
         {
             if (LoggingPaths.HasUnresolvedLabels(_path)) return;
-            msg = LogLevelParser.Clean(msg);
             var now = DateTime.Now;
             lock (_lock)
             {
@@ -327,10 +324,10 @@ namespace TicTack
             _writer = Task.Run(WriteLoopAsync);
         }
 
-        public void Debug(string msg) => Enqueue(LogLevel.Debug, msg, null);
-        public void Info(string msg) => Enqueue(LogLevel.Info, msg, null);
-        public void Warn(string msg) => Enqueue(LogLevel.Warn, msg, null);
-        public void Error(string msg, Exception? ex = null) => Enqueue(LogLevel.Error, msg, ex);
+        public void Debug(string msg) => Enqueue(LogLevel.Debug, LogLevelParser.Clean(msg), null);
+        public void Info(string msg) => Enqueue(LogLevel.Info, LogLevelParser.Clean(msg), null);
+        public void Warn(string msg) => Enqueue(LogLevel.Warn, LogLevelParser.Clean(msg), null);
+        public void Error(string msg, Exception? ex = null) => Enqueue(LogLevel.Error, LogLevelParser.Clean(msg), ex);
 
         private void Enqueue(LogLevel level, string msg, Exception? ex)
         {
@@ -351,12 +348,13 @@ namespace TicTack
 
         private void Write(Entry entry)
         {
+            var msg = LogLevelParser.Clean(entry.Message);
             switch (entry.Level)
             {
-                case LogLevel.Debug: _inner.Debug(entry.Message); break;
-                case LogLevel.Info: _inner.Info(entry.Message); break;
-                case LogLevel.Warn: _inner.Warn(entry.Message); break;
-                default: _inner.Error(entry.Message, entry.Exception); break;
+                case LogLevel.Debug: _inner.Debug(msg); break;
+                case LogLevel.Info: _inner.Info(msg); break;
+                case LogLevel.Warn: _inner.Warn(msg); break;
+                default: _inner.Error(msg, entry.Exception); break;
             }
         }
 
@@ -508,20 +506,19 @@ namespace TicTack
             _capacity = Math.Max(1, capacity);
         }
 
-        public void Debug(string msg) => Record(LogLevel.Debug, msg, null);
-        public void Info(string msg) => Record(LogLevel.Info, msg, null);
-        public void Warn(string msg) => Record(LogLevel.Warn, msg, null);
-        public void Error(string msg, Exception? ex = null) => Record(LogLevel.Error, msg, ex);
+        public void Debug(string msg) => Record(LogLevel.Debug, LogLevelParser.Clean(msg), null);
+        public void Info(string msg) => Record(LogLevel.Info, LogLevelParser.Clean(msg), null);
+        public void Warn(string msg) => Record(LogLevel.Warn, LogLevelParser.Clean(msg), null);
+        public void Error(string msg, Exception? ex = null) => Record(LogLevel.Error, LogLevelParser.Clean(msg), ex);
 
         private void Record(LogLevel level, string msg, Exception? ex)
         {
-            var clean = LogLevelParser.Clean(msg);
-            Forward(_console, level, clean, ex);
-            Forward(_eventLog, level, clean, ex);
+            Forward(_console, level, msg, ex);
+            Forward(_eventLog, level, msg, ex);
             lock (_lock)
             {
                 if (_buffer.Count < _capacity)
-                    _buffer.Add((level, clean, ex));
+                    _buffer.Add((level, msg, ex));
             }
         }
 

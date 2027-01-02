@@ -79,6 +79,9 @@ namespace TicTack.Tests
                 bannedTcp.Connect("127.0.0.1", agent.LocalPort);
                 Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(bannedTcp.GetStream(), bannedTcp.Client, psk));
             }
+            Assert.Contains(log.Warnings, w => w.Contains("banning peer", StringComparison.Ordinal));
+            Assert.Contains(log.Warnings, w => w.Contains("dropped banned peer", StringComparison.Ordinal));
+            Assert.DoesNotContain(log.Warnings, w => w.Contains("max_clients", StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]
@@ -106,6 +109,9 @@ namespace TicTack.Tests
                 bannedTcp.Connect("127.0.0.1", agent.LocalPort);
                 Assert.ThrowsAny<Exception>(() => RemoteProto.AuthClient(bannedTcp.GetStream(), bannedTcp.Client, psk));
             }
+            Assert.Contains(log.Warnings, w => w.Contains("banning peer", StringComparison.Ordinal));
+            Assert.Contains(log.Warnings, w => w.Contains("dropped banned peer", StringComparison.Ordinal));
+            Assert.DoesNotContain(log.Warnings, w => w.Contains("max_clients", StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]
@@ -241,9 +247,10 @@ namespace TicTack.Tests
         private sealed class ListLogger : ILogger
         {
             public List<string> Errors { get; } = new List<string>();
+            public System.Collections.Concurrent.ConcurrentQueue<string> Warnings { get; } = new();
             public void Debug(string msg) { }
             public void Info(string msg) { }
-            public void Warn(string msg) { }
+            public void Warn(string msg) => Warnings.Enqueue(msg);
             public void Error(string msg, Exception? ex = null) => Errors.Add(msg);
         }
 

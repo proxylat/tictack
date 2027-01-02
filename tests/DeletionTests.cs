@@ -192,4 +192,22 @@ public class DeletionTests : IDisposable
         var deletion = DeletionStrategyFactory.Create(null!, _dstDir);
         Assert.IsType<ArchiveDeletion>(deletion);
     }
+
+    [Fact]
+    public async Task DeletionGuard_ZeroGrace_FlushesImmediately()
+    {
+        var file = Dst("immediate.txt");
+        File.WriteAllText(file, "bye");
+        var log = new RecordingLogger();
+        var cfg = new SourceConfig { Path = _srcDir, Destination = _dstDir, Sync = new SyncConfig { DeleteGraceMs = 0, DeleteThresholdPercent = 0 } };
+        using var deferred = new DeferredDeletion(Path.Combine(_baseDir, "def"), "p", 7, log);
+        var deleter = new TrackedDeleter(new MirrorDeletion(), null, log);
+        var guard = new DeletionGuard(cfg, null, deleter, deferred, log, () => { });
+
+        guard.Add(new DeletionGuard.PendingDeletion { Path = Path.Combine(_srcDir, "immediate.txt"), DestPath = file, SizeBytes = 3 });
+        var wait = await guard.FlushIfDueAsync(CancellationToken.None);
+
+        Assert.Null(wait);
+        Assert.False(File.Exists(file));
+    }
 }

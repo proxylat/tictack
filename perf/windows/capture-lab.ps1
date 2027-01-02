@@ -32,7 +32,7 @@ $hasWpr = [bool]($wprExe -and (Test-Path $wprExe))
 $wpaExp = "$env:ProgramFiles\Windows Kits\10\Windows Performance Toolkit\wpaexporter.exe"
 if (-not (Test-Path $wpaExp)) { $wpaExp = "${env:ProgramFiles(x86)}\Windows Kits\10\Windows Performance Toolkit\wpaexporter.exe" }
 
-if (-not $ToolsDir -and (Test-Path 'D:\TOOLS-TESTS')) { $ToolsDir = 'D:\TOOLS-TESTS' }
+if (-not $ToolsDir) { $ToolsDir = '' }
 $pmExe = if ($ToolsDir) { Join-Path $ToolsDir 'Procmon.exe' } else { '' }
 if (-not $pmExe -or -not (Test-Path $pmExe)) { $c = Get-Command Procmon64.exe,Procmon.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $pmExe = $c.Source } else { $pmExe = '' } }
 $pmConfig = ''

@@ -124,24 +124,35 @@ namespace Corpus
             return 0;
         }
 
-        private static OvfVmProfile BuildOvfProfile(CliArgs cli, bool uefi, string? detectedController = null) =>
-            OvfVmProfile.Resolve(
-                uefi: uefi,
-                controller: cli.Controller,
+        private static OvfVmProfile BuildOvfProfile(CorpusConfig cfg, CliArgs cli, bool defaultUefi, string? detectedController = null)
+        {
+            var ovf = cfg.Ovf;
+            return OvfVmProfile.Resolve(
+                uefi: cli.Uefi ?? ovf?.Uefi ?? defaultUefi,
+                controller: cli.Controller ?? ovf?.Controller,
                 detectedController: detectedController,
-                hardwareVersion: cli.HwVersion,
-                guestOs: cli.GuestOs,
-                cpus: cli.Cpus,
-                memoryMb: cli.RamMb,
-                networkMode: cli.NetMode,
-                nicModel: cli.NicModel,
-                enableSound: !cli.NoSound,
-                enableUsb: !cli.NoUsb,
-                vramMb: cli.VramMb,
-                enable3d: cli.Enable3d,
-                enableTpm: cli.EnableTpm,
-                enableSecureBoot: cli.EnableSecureBoot,
-                targetVm: cli.TargetVm);
+                hardwareVersion: cli.HwVersion ?? ovf?.HardwareVersion,
+                guestOs: cli.GuestOs ?? ovf?.GuestOs,
+                guestOsId: cli.GuestOsId ?? ovf?.GuestOsId,
+                cpus: cli.Cpus ?? ovf?.Cpus,
+                memoryMb: cli.RamMb ?? ovf?.RamMb,
+                networkMode: cli.NetMode ?? ovf?.NetworkMode,
+                nicModel: cli.NicModel ?? ovf?.NicModel,
+                enableSound: cli.Sound ?? ovf?.Sound ?? true,
+                soundDev: cli.SoundDev ?? ovf?.SoundDev,
+                soundAutoDetect: cli.SoundAutoDetect ?? ovf?.SoundAutoDetect ?? true,
+                enableUsb: cli.Usb ?? ovf?.Usb ?? true,
+                usbOnVbox: cli.UsbOnVbox ?? ovf?.UsbOnVbox ?? false,
+                vramMb: cli.VramMb ?? ovf?.VramMb,
+                svgaAutoDetect: cli.SvgaAutoDetect ?? ovf?.SvgaAutoDetect ?? true,
+                enable3d: cli.Enable3d ?? ovf?.Enable3d ?? false,
+                enableTpm: cli.EnableTpm ?? ovf?.Tpm ?? false,
+                enableSecureBoot: cli.EnableSecureBoot ?? ovf?.SecureBoot ?? false,
+                toolsSyncTime: cli.ToolsSyncTime ?? ovf?.ToolsSyncTime ?? true,
+                emitVmwConfigOnVbox: cli.VboxVmwConfig ?? ovf?.EmitVmwConfigOnVbox,
+                vmdkVirtualHwVersion: cli.VmdkHwVersion ?? ovf?.VmdkVirtualHwVersion,
+                targetVm: cli.TargetVm ?? ovf?.TargetVm);
+        }
 
         private static int RunOvfFamilyExport(string verb, CorpusConfig cfg, CliArgs cli, ILogger log)
         {
@@ -161,7 +172,7 @@ namespace Corpus
                     return 1;
                 }
                 var layout = store.GetLayout(layoutGen);
-                var profile = BuildOvfProfile(cli, uefi: true, detectedController: layout.StorageController);
+                var profile = BuildOvfProfile(cfg, cli, defaultUefi: true, detectedController: layout.StorageController);
                 return RunOvfExportTarget(verb, cli.OutPath, sidecarLevel, log,
                     () => store.ExportDiskVmdk(layoutGen, cli.OutPath, cli.SkipRecovery),
                     () => store.ExportDiskOvf(layoutGen, cli.OutPath, cli.SkipRecovery, profile),
@@ -172,7 +183,7 @@ namespace Corpus
                 log.Error($"--{verb} requires (--snapshot <gen> | --layout <gen>) --out <path>");
                 return 1;
             }
-            var volProfile = BuildOvfProfile(cli, uefi: false);
+            var volProfile = BuildOvfProfile(cfg, cli, defaultUefi: false);
             return RunOvfExportTarget(verb, cli.OutPath, sidecarLevel, log,
                 () => store.ExportVmdk(gen, cli.OutPath),
                 () => store.ExportOvf(gen, cli.OutPath, volProfile),
@@ -209,7 +220,7 @@ namespace Corpus
             using var source = OpenSource(cli.Volume, log, !cli.BufferedIo, cfg);
             var excl = ResolveImageExclusions(cfg, source, cli.Volume, cli.CliExcludes, log);
             var vmName = Path.GetFileNameWithoutExtension(outPath);
-            var volProfile = BuildOvfProfile(cli, uefi: false);
+            var volProfile = BuildOvfProfile(cfg, cli, defaultUefi: false);
             var res = format switch
             {
                 "vmdk" => new OvfExportResult("", outPath, "", OvfExporter.AlignedCapacity(source.Length), 0, OvfExporter.ExportVmdk(outPath, source.Length, s => OvfExporter.StreamBlockSource(source, s, 0, excl)).FileBytes),
@@ -261,7 +272,7 @@ namespace Corpus
             var excludes = Store.MergeExclusionNames(cfg.Exclude, cli.CliExcludes);
             var plan = DiskCapture.BuildPlan(diskNumber, log, !cli.BufferedIo, cfg.StrictVssWriters, cli.SkipRecovery, includeParts, onlyVolumes);
             var vmName = Path.GetFileNameWithoutExtension(outPath);
-            var profile = BuildOvfProfile(cli, uefi: true, detectedController: plan.StorageController);
+            var profile = BuildOvfProfile(cfg, cli, defaultUefi: true, detectedController: plan.StorageController);
             var res = OvfExporter.ExportDiskPlanDirect(format, outPath, vmName, plan, excludes, log, profile);
             if (sidecarLevel.HasValue)
                 SingleFileBackup.CompressSidecar(format == "ovf" ? res.VmdkPath : outPath, log, sidecarLevel.Value);

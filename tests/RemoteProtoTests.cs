@@ -58,6 +58,7 @@ namespace TicTack.Tests
             Assert.Equal(SslProtocols.Tls13, default(RemoteTlsOptions).Protocols);
             Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, new RemoteTlsOptions(false, true).Protocols);
             Assert.Equal(SslProtocols.Tls13, new RemoteTlsOptions(true, false).Protocols);
+            Assert.Equal(SslProtocols.Tls13, new RemoteTlsOptions(false, false, true).Protocols);
         }
 
         [Fact]
@@ -92,6 +93,22 @@ namespace TicTack.Tests
             Assert.NotNull(rsa);
             Assert.Equal(4096, rsa!.KeySize);
             Assert.Null(cert.GetECDsaPublicKey());
+        }
+
+        [Fact]
+        public void EcdsaP384Override_ProducesP384_NoRsaKey()
+        {
+            using var cert = RemoteProto.CreateEphemeralCert(new RemoteTlsOptions(false, false, UseEcdsaP384: true));
+            using var ecdsa = cert.GetECDsaPublicKey();
+            Assert.NotNull(ecdsa);
+            Assert.Equal(384, ecdsa!.KeySize);
+            Assert.Null(cert.GetRSAPublicKey());
+        }
+
+        [Fact]
+        public void CreateEphemeralCert_BothOverrides_Throws()
+        {
+            Assert.Throws<ArgumentException>(() => RemoteProto.CreateEphemeralCert(new RemoteTlsOptions(true, false, true)));
         }
     }
 }

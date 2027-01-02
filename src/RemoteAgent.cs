@@ -232,11 +232,11 @@ namespace TicTack
             sock.SendTimeout = 30000;
         }
 
-        private Stream HandshakeAndAuth(Socket sock, IPAddress? peerAddr, out Socket? rawSock)
+        private void HandshakeAndAuth(Socket sock, IPAddress? peerAddr, out Stream stream, out Socket? rawSock)
         {
             rawSock = null;
             var net = new NetworkStream(sock, ownsSocket: true);
-            Stream stream;
+            stream = net;
             byte[]? channelBinding = null;
             if (_useTls && _cert != null)
             {
@@ -253,7 +253,6 @@ namespace TicTack
             }
             else
             {
-                stream = net;
                 rawSock = sock;
             }
 
@@ -264,10 +263,8 @@ namespace TicTack
             catch (Exception ex) when (ex is AuthenticationException || ex is InvalidDataException)
             {
                 RecordAuthFailure(peerAddr);
-                stream.Dispose();
                 throw;
             }
-            return stream;
         }
 
         private void HandleClient(int id, Socket sock, CancellationToken ct)
@@ -278,7 +275,7 @@ namespace TicTack
             try
             {
                 ConfigureClientSocket(sock);
-                stream = HandshakeAndAuth(sock, peerAddr, out var rawSock);
+                HandshakeAndAuth(sock, peerAddr, out stream, out var rawSock);
                 sock.ReceiveTimeout = 60000;
                 ClientLoop(id, sock, stream, rawSock, ct);
             }
@@ -299,9 +296,10 @@ namespace TicTack
             {
                 _subscribers.TryRemove(id, out _);
                 _subscriberSocks.TryRemove(id, out _);
+                // Release slot before closing the socket so immediate reconnects never trip max_clients.
+                Interlocked.Decrement(ref _activeClients);
                 try { stream?.Dispose(); } catch { }
                 CloseQuiet(sock);
-                Interlocked.Decrement(ref _activeClients);
             }
         }
 

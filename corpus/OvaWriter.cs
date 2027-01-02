@@ -48,7 +48,8 @@ namespace Corpus
                 long populatedBytes;
                 string vmdkHash;
                 using (var hashStream = new HashingWriteStream(fs))
-                using (var vmdk = new StreamOptimizedVmdkStream(hashStream, slots.Capacity, slots.VmdkName))
+                using (var vmdk = new StreamOptimizedVmdkStream(hashStream, slots.Capacity, slots.VmdkName,
+                    OvfExporter.MapVmdkAdapterType(profile.StorageController), profile.VmdkVirtualHwVersion))
                 {
                     writeContent(vmdk);
                     vmdk.Finish();

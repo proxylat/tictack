@@ -617,4 +617,63 @@ logging:
         };
         Assert.True(Config.Validate(withJobs, new RecordingLogger()));
     }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(250, true)]
+    [InlineData(10000, true)]
+    [InlineData(10001, false)]
+    public void Validate_DeleteGraceMsBounds(int graceMs, bool expectedValid)
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), "tictack-grace-" + Guid.NewGuid().ToString("N"));
+        var srcDir = Path.Combine(tmpRoot, "src");
+        var dstDir = Path.Combine(tmpRoot, "dst");
+        Directory.CreateDirectory(srcDir);
+        Directory.CreateDirectory(dstDir);
+        try
+        {
+            var cfg = new TicTackConfig
+            {
+                Sources = new List<SourceConfig>
+                {
+                    new SourceConfig
+                    {
+                        Path = srcDir,
+                        Destination = dstDir,
+                        Sync = new SyncConfig { DeleteGraceMs = graceMs }
+                    }
+                }
+            };
+            Assert.Equal(expectedValid, Config.Validate(cfg, new RecordingLogger()));
+        }
+        finally { try { Directory.Delete(tmpRoot, true); } catch { } }
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    public void Validate_RemoteTlsOverridesMutuallyExclusive(bool rsaOverride, bool ecdsaOverride, bool expectedValid)
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), "tictack-tls-cfg-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpRoot);
+        try
+        {
+            var cfg = new TicTackConfig
+            {
+                RemoteSync = new RemoteSystemConfig
+                {
+                    Listen = "127.0.0.1:27200",
+                    Root = tmpRoot,
+                    Psk = "0123456789abcdef0123456789abcdef",
+                    TlsRsa4096Override = rsaOverride,
+                    TlsEcdsaP384Override = ecdsaOverride,
+                }
+            };
+            Assert.Equal(expectedValid, Config.Validate(cfg, new RecordingLogger()));
+        }
+        finally { try { Directory.Delete(tmpRoot, true); } catch { } }
+    }
 }

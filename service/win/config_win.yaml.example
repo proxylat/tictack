@@ -41,6 +41,7 @@ sources:
       delete_threshold_size_gb: 50
       delete_threshold_percent: 50
       delete_hold_days: 7
+      # delete_grace_ms: 250  # holds deletes briefly so split move events pair and rapid deletes batch into one threshold check even at debounce_seconds: 0 (0 disables)
       # bulk_cleanup_percent: 80  # one folder owning >=80% of a 10+ file batch = cleanup, proceeds (absent = off)
       # full_routine_check_days: 14  # byte-compare everything this often; <=0 disables
       # spike_window_minutes: 60  # ransomware-shaped spikes freeze syncing until you delete .tictack-churn-hold

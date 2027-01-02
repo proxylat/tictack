@@ -35,11 +35,12 @@ public sealed class ImageProgressTests : IDisposable
     {
         private readonly object _gate = new();
         public readonly List<string> Lines = new();
-        private void Add(string line) { lock (_gate) Lines.Add((line ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ')); }
-        public void Debug(string msg) => Add("DBG:" + msg);
-        public void Info(string msg) => Add("INF:" + msg);
-        public void Warn(string msg) => Add("WRN:" + msg);
-        public void Error(string msg, Exception? ex = null) => Add("ERR:" + msg);
+        private static string Clean(string? s) => (s ?? string.Empty).Replace('\r', ' ').Replace('\n', ' ');
+        private void Add(string line) { lock (_gate) Lines.Add(line); }
+        public void Debug(string msg) => Add("DBG:" + Clean(msg));
+        public void Info(string msg) => Add("INF:" + Clean(msg));
+        public void Warn(string msg) => Add("WRN:" + Clean(msg));
+        public void Error(string msg, Exception? ex = null) => Add("ERR:" + Clean(msg));
     }
 
     private static readonly Regex ProgressLine =

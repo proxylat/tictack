@@ -298,8 +298,7 @@ public class MoveReplayTests : IDisposable
         pipeline.QueueParityCheck();
 
         var moved = Path.Combine(_dstDir, "y", "f.bin");
-        WaitFor(() => File.Exists(moved), "parity move replay");
-        await Task.Delay(100);
+        WaitFor(() => File.Exists(moved) && _log.Messages.Any(m => m.Contains("Replayed move")), "parity move replay");
 
         Assert.Equal("parity-payload", File.ReadAllText(moved));
         Assert.False(File.Exists(Path.Combine(_dstDir, "x", "f.bin")));

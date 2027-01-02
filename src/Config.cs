@@ -10,9 +10,9 @@ using YamlDotNet.Serialization.NamingConventions;
 
 namespace TicTack
 {
-    // Both flags default to off: TLS 1.3 with an ML-DSA-87 (FIPS 204) certificate.
+    // Default flags keep TLS 1.3 with an ML-DSA-87 (FIPS 204) certificate.
     // Each flag is an explicit opt-in. There is no automatic fallback.
-    public readonly record struct RemoteTlsOptions(bool UseRsa4096, bool AllowTls12)
+    public readonly record struct RemoteTlsOptions(bool UseRsa4096, bool AllowTls12, bool UseEcdsaP384 = false)
     {
         public System.Security.Authentication.SslProtocols Protocols => AllowTls12
             ? System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13
@@ -139,6 +139,7 @@ namespace TicTack
         // Bulk-cleanup shortcut: when a would-be-blocked batch has this share (percent) of its paths under one parent.
         public double BulkCleanupPercent { get; set; }
         public int DeleteHoldDays { get; set; }
+        public int DeleteGraceMs { get; set; } = 250;
 
         // Full content routine-check cadence in days: when due, files whose size+mtime look unchanged are still.
         public int FullRoutineCheckDays { get; set; }
@@ -654,6 +655,11 @@ namespace TicTack
                 log.Error("state_db_cache_kb must be 0 (default) or >= 500 for source: " + src.Path);
                 valid = false;
             }
+            if (src.Sync.DeleteGraceMs < 0 || src.Sync.DeleteGraceMs > 10000)
+            {
+                log.Error("delete_grace_ms must be 0..10000 for source: " + src.Path);
+                valid = false;
+            }
             return valid;
         }
 
@@ -863,6 +869,11 @@ namespace TicTack
         private static bool ValidateRemoteSystem(TicTackConfig cfg, RemoteSystemConfig rs, Dictionary<string, string> destinations, ILogger log)
         {
             bool valid = true;
+            if (rs.TlsRsa4096Override && rs.TlsEcdsaP384Override)
+            {
+                log.Error("remote_sync.tls_rsa4096_override and remote_sync.tls_ecdsa_p384_override cannot both be true");
+                valid = false;
+            }
             if ((rs.HasAgent || rs.HasClient) && !ValidateRemoteAuth(cfg, rs, log))
                 valid = false;
             if (rs.HasAgent)
@@ -1038,6 +1049,7 @@ namespace TicTack
         public bool Tls { get; set; } = true;
         // Explicit opt-ins only. Defaults: TLS 1.3 with an ML-DSA-87 certificate.
         public bool TlsRsa4096Override { get; set; }
+        public bool TlsEcdsaP384Override { get; set; }
         public bool TlsTls12Override { get; set; }
         public string? ServerSpkiPin { get; set; }
         public string? Psk { get; set; }
@@ -1051,7 +1063,7 @@ namespace TicTack
         public SyncConfig? Sync { get; set; }
 
         [YamlIgnore]
-        public RemoteTlsOptions TlsOptions => new(TlsRsa4096Override, TlsTls12Override);
+        public RemoteTlsOptions TlsOptions => new(TlsRsa4096Override, TlsTls12Override, TlsEcdsaP384Override);
 
         [YamlIgnore]
         public bool HasAgent => !string.IsNullOrWhiteSpace(Listen) || !string.IsNullOrWhiteSpace(Root);

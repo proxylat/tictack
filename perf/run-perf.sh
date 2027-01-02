@@ -111,7 +111,13 @@ build_release_bins() {
         AOT_BIN="$REPO_ROOT/service/linux/TicTackSv"
     else
         echo "=== [1b/5] Publish Linux NativeAOT ==="
-        if ! "$DOTNET" publish "$REPO_ROOT/src/TicTack.csproj" -c Release -r linux-x64 -p:PublishAot=true -o "$AOT_DIR" -v q --nologo >"$build_log_dir/build-tictack-aot.log" 2>&1; then
+        local src_lock="$REPO_ROOT/src/packages.lock.json"
+        local src_lock_bak="$BASE_OUT_DIR/src.packages.lock.json.bak"
+        local pub_rc=0
+        if [ -f "$src_lock" ]; then cp -f "$src_lock" "$src_lock_bak"; fi
+        "$DOTNET" publish "$REPO_ROOT/src/TicTack.csproj" -p:PublishProfile=Aot -r linux-x64 -o "$AOT_DIR" -v q --nologo >"$build_log_dir/build-tictack-aot.log" 2>&1 || pub_rc=$?
+        if [ -f "$src_lock_bak" ]; then mv -f "$src_lock_bak" "$src_lock"; fi
+        if [ "$pub_rc" -ne 0 ]; then
             echo "ERROR: Linux NativeAOT publish failed (see $build_log_dir/build-tictack-aot.log)" >&2
             exit 1
         fi
